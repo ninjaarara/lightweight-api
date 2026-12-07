@@ -196,6 +196,8 @@ export default function AdminPage() {
                   <article className="admin-stat"><span>Memory used</span><strong>{hostMetrics.memory_used_percent != null ? `${hostMetrics.memory_used_percent.toFixed(1)}%` : "—"}</strong><small>Available memory basis</small></article>
                   <article className="admin-stat"><span>Filesystem used</span><strong>{hostMetrics.filesystem_used_percent != null ? `${hostMetrics.filesystem_used_percent.toFixed(1)}%` : "—"}</strong><small>Maximum mounted filesystem</small></article>
                   <article className="admin-stat"><span>Network throughput</span><strong>{hostMetrics.network_receive_bytes_per_second != null ? `${(hostMetrics.network_receive_bytes_per_second / 1024 / 1024).toFixed(2)} MB/s` : "—"}</strong><small>RX · TX {hostMetrics.network_transmit_bytes_per_second != null ? `${(hostMetrics.network_transmit_bytes_per_second / 1024 / 1024).toFixed(2)} MB/s` : "—"}</small></article>
+                  <article className="admin-stat"><span>Nginx request rate</span><strong>{hostMetrics.nginx_requests_per_second != null ? hostMetrics.nginx_requests_per_second.toFixed(1) : "—"}</strong><small>HTTP requests / second</small></article>
+                  <article className="admin-stat"><span>Active connections</span><strong>{hostMetrics.nginx_connections_active ?? "—"}</strong><small>Waiting {hostMetrics.nginx_connections_waiting ?? "—"}</small></article>
                 </div>
               ) : <p className="admin-empty">Host metrics are unavailable. Configure Node Exporter, Prometheus and PROMETHEUS_URL using the host-monitoring runbook; the dashboard never substitutes sample values.</p>}
             </section>
