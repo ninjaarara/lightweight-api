@@ -166,12 +166,13 @@ async fn login(State(s): State<AppState>, headers: HeaderMap, Json(input): Json<
         .execute(&s.db).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session maintenance failed"))?;
     let session_token = Uuid::new_v4().to_string();
     let csrf_token = Uuid::new_v4().to_string();
-    sqlx::query("INSERT INTO app.admin_sessions (admin_id, token_hash, csrf_hash, expires_at) VALUES ($1, $2, $3, now() + ($4 * interval '1 second'))")
+    let agent = headers.get("user-agent").and_then(|v| v.to_str().ok()).unwrap_or("");
+    sqlx::query("INSERT INTO app.admin_sessions (admin_id, token_hash, csrf_hash, expires_at, user_agent) VALUES ($1, $2, $3, now() + ($4 * interval '1 second'), $5)")
         .bind(id).bind(digest(&session_token)).bind(digest(&csrf_token)).bind(SESSION_TTL_SECONDS)
+        .bind(agent.chars().take(512).collect::<String>())
         .execute(&s.db).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "could not create session"))?;
     sqlx::query("UPDATE app.admin_users SET last_login_at = now() WHERE id = $1").bind(id).execute(&s.db).await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "could not update login timestamp"))?;
-    let agent = headers.get("user-agent").and_then(|v| v.to_str().ok()).unwrap_or("");
     sqlx::query("INSERT INTO app.admin_audit_events (admin_id, event_type, user_agent) VALUES ($1, 'auth.login', $2)")
         .bind(id).bind(agent.chars().take(512).collect::<String>()).execute(&s.db).await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "could not record audit event"))?;
@@ -238,6 +239,96 @@ async fn logout(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<(Sta
     response_headers.append(SET_COOKIE, HeaderValue::from_str(&format!("{CSRF_COOKIE}=; Max-Age=0; Path=/; SameSite=Lax{flags}"))
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "cookie error"))?);
     Ok((StatusCode::NO_CONTENT, response_headers))
+}
+
+async fn csrf_session(s: &AppState, headers: &HeaderMap) -> ApiResult<(Uuid, String)> {
+    let token = cookie_value(headers, SESSION_COOKIE)
+        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "unauthorized"))?;
+    let csrf_cookie = cookie_value(headers, CSRF_COOKIE)
+        .ok_or_else(|| err(StatusCode::FORBIDDEN, "csrf validation failed"))?;
+    let csrf_header = headers.get("x-csrf-token").and_then(|v| v.to_str().ok())
+        .ok_or_else(|| err(StatusCode::FORBIDDEN, "csrf validation failed"))?;
+    if csrf_cookie.as_bytes().ct_eq(csrf_header.as_bytes()).unwrap_u8() != 1 {
+        return Err(err(StatusCode::FORBIDDEN, "csrf validation failed"));
+    }
+    let row = sqlx::query("SELECT admin_id FROM app.admin_sessions WHERE token_hash=$1 AND csrf_hash=$2 AND expires_at > now()")
+        .bind(digest(&token)).bind(digest(&csrf_cookie)).fetch_optional(&s.db).await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session validation unavailable"))?
+        .ok_or_else(|| err(StatusCode::FORBIDDEN, "csrf validation failed"))?;
+    let admin_id: Uuid = row.try_get("admin_id")
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session validation unavailable"))?;
+    Ok((admin_id, digest(&token)))
+}
+
+#[derive(Deserialize)]
+struct ChangePasswordInput { current_password: String, new_password: String }
+
+async fn change_password(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<ChangePasswordInput>,
+) -> ApiResult<StatusCode> {
+    require_admin(&headers, &s)?;
+    if input.new_password.len() < 12 || input.new_password.len() > 1024 {
+        return Err(err(StatusCode::BAD_REQUEST, "new password must be 12-1024 characters"));
+    }
+    let (admin_id, current_session_hash) = csrf_session(&s, &headers).await?;
+    let row = sqlx::query("SELECT password_hash FROM app.admin_users WHERE id=$1")
+        .bind(admin_id).fetch_one(&s.db).await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "password lookup failed"))?;
+    let current_hash: String = row.try_get("password_hash")
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "password lookup failed"))?;
+    let parsed = PasswordHash::new(&current_hash)
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "password hash invalid"))?;
+    if Argon2::default().verify_password(input.current_password.as_bytes(), &parsed).is_err() {
+        return Err(err(StatusCode::FORBIDDEN, "current password is incorrect"));
+    }
+    let salt = SaltString::encode_b64(Uuid::new_v4().as_bytes())
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "password hashing failed"))?;
+    let password_hash = Argon2::default().hash_password(input.new_password.as_bytes(), &salt)
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "password hashing failed"))?.to_string();
+    sqlx::query("UPDATE app.admin_users SET password_hash=$2, updated_at=now() WHERE id=$1")
+        .bind(admin_id).bind(password_hash).execute(&s.db).await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "password update failed"))?;
+    sqlx::query("DELETE FROM app.admin_sessions WHERE admin_id=$1 AND token_hash<>$2")
+        .bind(admin_id).bind(current_session_hash).execute(&s.db).await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session revocation failed"))?;
+    record_audit(&s.db, &headers, "auth.password_change", serde_json::json!({"revoked_other_sessions": true}))
+        .await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "audit write failed"))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn admin_sessions(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<Json<Vec<Value>>> {
+    require_admin(&headers, &s)?;
+    let token = cookie_value(&headers, SESSION_COOKIE)
+        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "unauthorized"))?;
+    let current_hash = digest(&token);
+    let admin_id: Uuid = sqlx::query_scalar("SELECT admin_id FROM app.admin_sessions WHERE token_hash=$1 AND expires_at > now()")
+        .bind(&current_hash).fetch_optional(&s.db).await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session lookup failed"))?
+        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "unauthorized"))?;
+    let rows = sqlx::query("SELECT jsonb_build_object('id', id, 'created_at', created_at, 'expires_at', expires_at, 'last_seen_at', last_seen_at, 'user_agent', user_agent, 'current', token_hash=$2) AS item FROM app.admin_sessions WHERE admin_id=$1 AND expires_at > now() ORDER BY created_at DESC")
+        .bind(admin_id).bind(current_hash).fetch_all(&s.db).await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session query failed"))?;
+    Ok(Json(rows.into_iter().map(|row| row.get::<Value, _>("item")).collect()))
+}
+
+async fn revoke_admin_session(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(session_id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    require_admin(&headers, &s)?;
+    let (admin_id, current_session_hash) = csrf_session(&s, &headers).await?;
+    let deleted = sqlx::query("DELETE FROM app.admin_sessions WHERE id=$1 AND admin_id=$2 AND token_hash<>$3 RETURNING id")
+        .bind(session_id).bind(admin_id).bind(current_session_hash).fetch_optional(&s.db).await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session revocation failed"))?;
+    if deleted.is_none() {
+        return Err(err(StatusCode::NOT_FOUND, "session not found or is the current session"));
+    }
+    record_audit(&s.db, &headers, "auth.session_revoke", serde_json::json!({"session_id": session_id}))
+        .await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "audit write failed"))?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]
@@ -458,6 +549,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/v1/auth/me", get(admin_me))
         .route("/api/v1/auth/verify-csrf", post(verify_csrf))
         .route("/api/v1/auth/logout", post(logout))
+        .route("/api/v1/auth/password", post(change_password))
+        .route("/api/v1/admin/sessions", get(admin_sessions))
+        .route("/api/v1/admin/sessions/{id}", axum::routing::delete(revoke_admin_session))
         .route("/api/v1/resources", get(list_resources).post(create_resource))
         .route("/api/v1/resources/{id}", patch(update_resource).delete(delete_resource))
         .route("/api/v1/admin/overview", get(admin_overview))
