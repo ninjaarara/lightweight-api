@@ -38,3 +38,7 @@ Keep the API behind Nginx and TLS. Restrict `/metrics` to the local collector or
 Failed login attempts are written as `auth.login_failed` audit events (username and user-agent metadata only; no password is recorded). Successful login, logout, password change, session revocation and resource create/update/delete events are also audited.
 
 The Admin workspace displays active sessions and allows revoking other sessions; the current session is protected from accidental self-revocation. Changing the administrator password requires the current password and revokes every other active session. Resource create, update and delete operations are recorded as audit events with the resource ID/name metadata. Session metadata stores the user agent; client IP attribution is intentionally not enabled until trusted-proxy handling is configured.
+
+## Lost-password recovery
+
+There is deliberately no unauthenticated HTTP reset route. Operators with trusted host access can use the offline `admin-reset-password` binary to update the Argon2id hash, revoke all active sessions and record an audit event. Follow [the password recovery runbook](../operations/admin-password-recovery.md).
