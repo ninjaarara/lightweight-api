@@ -69,3 +69,7 @@ The frontend currently exports a static status/landing page. A secure interactiv
 This is a platform starter, not a complete multi-user product or turnkey production deployment. Before public exposure, implement user identity/OIDC or secure sessions, RBAC and audit trails; add tenant/ownership boundaries if multi-tenant; configure TLS and trusted proxy handling; add real rate-limit policy, CrowdSec parsers/bouncer and nftables rules; configure remote/off-host encrypted backups and restore drills; add dashboard authentication; and validate resource limits against the target VPS. The single bootstrap admin token is not a substitute for multi-user authentication.
 
 Do not expose PostgreSQL, `/metrics`, or admin endpoints directly to the public internet. Volumetric DDoS mitigation must be provided upstream by the hosting provider or edge network.
+
+## Melolo integration
+
+The unofficial Melolo connector is documented in [docs/integrations/melolo.md](docs/integrations/melolo.md). It exposes authenticated search, categories, catalog discovery, series metadata, episode listing, fresh stream URL lookup, and app book/video metadata. Stream URLs are returned as metadata; video bytes are not proxied.
