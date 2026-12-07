@@ -34,6 +34,7 @@ Netdata is intended for host/service monitoring. The API exposes a small Prometh
 | POST | `/api/v1/auth/verify-csrf` | Session + CSRF |
 | POST | `/api/v1/auth/logout` | Session + CSRF |
 | GET | `/api/v1/admin/overview` | Bearer (legacy) |
+| GET | `/api/v1/admin/audit` | Bearer (legacy) |
 
 See [OpenAPI](shared/openapi/openapi.yaml), [resource API](docs/api/resources.md) and [authentication notes](docs/api/authentication.md).
 
@@ -73,7 +74,7 @@ For a Node runtime deployment, install the frontend dependencies, build the appl
 
 ## Production readiness gaps
 
-This is a platform starter, not a complete multi-user product or turnkey production deployment. Before public exposure, implement user identity/OIDC or secure sessions, RBAC and audit trails; add tenant/ownership boundaries if multi-tenant; configure TLS and trusted proxy handling; add real rate-limit policy, CrowdSec parsers/bouncer and nftables rules; configure remote/off-host encrypted backups and restore drills; add dashboard authentication; and validate resource limits against the target VPS. The single bootstrap admin token is not a substitute for multi-user authentication.
+This is a platform starter, not a turnkey production deployment. Before public exposure, finish TLS and trusted-proxy configuration, extend audit coverage to all sensitive mutations, add role-based authorization if more administrators are introduced, configure CrowdSec/nftables and upstream DDoS protection, establish encrypted off-host backups and restore drills, and validate resource limits against the target host. The initial session flow supports one administrator; it is not yet a multi-user identity system.
 
 Do not expose PostgreSQL, `/metrics`, or admin endpoints directly to the public internet. Volumetric DDoS mitigation must be provided upstream by the hosting provider or edge network.
 
