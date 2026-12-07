@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 type AdminUser = { id: string; username: string; role: string };
 type Resource = { id: string; name: string; data: Record<string, unknown>; created_at: string };
 type AuditEvent = { id: number; event_type: string; created_at: string; username: string | null; metadata: Record<string, unknown> };
+type Monitoring = { generated_at: number; request_total: number; requests_in_flight: number; latency: { average_ms: number | null; p95_ms: number | null; observations: number }; status_counts: Record<string, number>; database_pool: { size: number; idle: number } };
 
 function csrfToken() {
   return document.cookie.split("; ").find((item) => item.startsWith("lapi_csrf="))?.split("=")[1] ?? "";
@@ -24,6 +25,7 @@ export default function AdminPage() {
   const [resources, setResources] = useState<Resource[]>([]);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [overview, setOverview] = useState<{ resources: number; database: string } | null>(null);
+  const [monitoring, setMonitoring] = useState<Monitoring | null>(null);
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -38,15 +40,17 @@ export default function AdminPage() {
       if (!identity.ok) throw new Error("Unable to validate administrator session.");
       setUser(await identity.json());
 
-      const [overviewResponse, resourcesResponse, auditResponse] = await Promise.all([
+      const [overviewResponse, resourcesResponse, auditResponse, monitoringResponse] = await Promise.all([
         adminFetch("overview"),
         adminFetch("resources?limit=50"),
         adminFetch("audit?limit=20"),
+        adminFetch("monitoring"),
       ]);
-      if (!overviewResponse.ok || !resourcesResponse.ok || !auditResponse.ok) throw new Error("Unable to load API administration data.");
+      if (!overviewResponse.ok || !resourcesResponse.ok || !auditResponse.ok || !monitoringResponse.ok) throw new Error("Unable to load API administration data.");
       setOverview(await overviewResponse.json());
       setResources(await resourcesResponse.json());
       setAuditEvents(await auditResponse.json());
+      setMonitoring(await monitoringResponse.json());
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "An unexpected error occurred.");
     } finally {
@@ -55,6 +59,17 @@ export default function AdminPage() {
   }, [router]);
 
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    if (!user) return;
+    const refresh = async () => {
+      const response = await adminFetch("monitoring");
+      if (response.ok) setMonitoring(await response.json());
+      else if (response.status === 401) router.replace("/admin/login/");
+    };
+    const timer = window.setInterval(() => { void refresh(); }, 10000);
+    return () => window.clearInterval(timer);
+  }, [user, router]);
 
   async function createResource(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -113,7 +128,8 @@ export default function AdminPage() {
             <div className="admin-stat-grid">
               <article className="admin-stat"><span>API resources</span><strong>{overview?.resources ?? "—"}</strong><small>Current database count</small></article>
               <article className="admin-stat"><span>Database</span><strong className="admin-status">{overview?.database ?? "—"}</strong><small>Backend-reported state</small></article>
-              <article className="admin-stat"><span>Signed in as</span><strong className="admin-stat-user">{user?.username ?? "—"}</strong><small>Role: {user?.role ?? "—"}</small></article>
+              <article className="admin-stat"><span>Requests observed</span><strong>{monitoring?.request_total.toLocaleString() ?? "—"}</strong><small>{monitoring?.requests_in_flight ?? "—"} currently in flight · refresh 10s</small></article>
+              <article className="admin-stat"><span>API latency p95</span><strong>{monitoring?.latency.p95_ms != null ? `${monitoring.latency.p95_ms.toFixed(1)} ms` : "—"}</strong><small>Average {monitoring?.latency.average_ms != null ? `${monitoring.latency.average_ms.toFixed(1)} ms` : "—"} · {monitoring?.latency.observations ?? 0} samples</small></article>
             </div>
 
             <section className="admin-panel">
@@ -142,7 +158,7 @@ export default function AdminPage() {
                 {auditEvents.length === 0 && <p className="admin-empty">No audit events recorded yet.</p>}
               </div>
             </section>
-            <p className="admin-footnote">Host metrics, traffic analytics, rate-limit events and system controls are being added in subsequent milestones.</p>
+            <p className="admin-footnote">Request and latency telemetry refreshes every 10 seconds. Host CPU, RAM, disk, network and upstream security events require a configured host collector and are not represented as live values yet.</p>
           </>
         )}
       </div>
