@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Lightweight API
   version: 0.1.0
-  description: Starter REST API. Resource and admin routes require a Bearer admin token.
+  description: REST API platform with bootstrap Bearer authentication for existing API operations and cookie sessions for the single-admin browser identity flow.
 servers:
   - url: http://127.0.0.1:8080
 security:
@@ -33,6 +33,45 @@ paths:
       summary: API identity
       responses:
         "200": { description: API metadata }
+  /api/v1/auth/login:
+    post:
+      security: []
+      summary: Create a single-admin browser session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string, minLength: 1, maxLength: 80 }
+                password: { type: string, format: password, minLength: 1, maxLength: 1024 }
+      responses:
+        "200": { description: Authenticated; sets HttpOnly session and CSRF cookies }
+        "401": { description: Invalid credentials }
+        "429": { description: Login rate limit exceeded }
+  /api/v1/auth/me:
+    get:
+      security:
+        - sessionCookie: []
+      summary: Return the current administrator identity
+      responses:
+        "200": { description: Current administrator }
+        "401": { description: Missing, expired or invalid session }
+  /api/v1/auth/logout:
+    post:
+      security:
+        - sessionCookie: []
+      parameters:
+        - in: header
+          name: X-CSRF-Token
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: Session revoked and cookies expired }
+        "401": { description: Missing or invalid session }
+        "403": { description: CSRF validation failed }
   /api/v1/resources:
     get:
       summary: List resources
@@ -236,6 +275,10 @@ paths:
         "502": { description: Upstream error }
 components:
   securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: lapi_session
     bearerAuth:
       type: http
       scheme: bearer
