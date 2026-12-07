@@ -66,7 +66,7 @@ npm install
 npm run build
 ```
 
-The public frontend includes a product landing page, documentation overview, local quickstart and API reference overview. Public routes are statically rendered. The backend now has the single-admin identity/session foundation; the secure interactive Admin console remains disabled until the Next.js server runtime and same-origin BFF are implemented. Never embed the admin bearer token in client-side JavaScript.
+The Next.js application now runs as a Node.js service behind Nginx. Public Home and Docs routes are rendered by Next.js; the protected Admin workspace uses a same-origin server-side BFF. The BFF validates the backend session before proxying resource operations with the server-only bootstrap token. Never embed the admin bearer token in client-side JavaScript.
 
 ## Production readiness gaps
 
