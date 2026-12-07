@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 type AdminUser = { id: string; username: string; role: string };
 type Resource = { id: string; name: string; data: Record<string, unknown>; created_at: string };
 type AuditEvent = { id: number; event_type: string; created_at: string; username: string | null; metadata: Record<string, unknown> };
-type Monitoring = { generated_at: number; request_total: number; requests_in_flight: number; latency: { average_ms: number | null; p95_ms: number | null; observations: number }; status_counts: Record<string, number>; database_pool: { size: number; idle: number } };
+type Monitoring = { generated_at: number; request_total: number; requests_in_flight: number; latency: { average_ms: number | null; p50_ms: number | null; p95_ms: number | null; p99_ms: number | null; observations: number }; status_counts: Record<string, number>; database_pool: { size: number; idle: number } };
 
 function csrfToken() {
   return document.cookie.split("; ").find((item) => item.startsWith("lapi_csrf="))?.split("=")[1] ?? "";
@@ -129,7 +129,7 @@ export default function AdminPage() {
               <article className="admin-stat"><span>API resources</span><strong>{overview?.resources ?? "—"}</strong><small>Current database count</small></article>
               <article className="admin-stat"><span>Database</span><strong className="admin-status">{overview?.database ?? "—"}</strong><small>Backend-reported state</small></article>
               <article className="admin-stat"><span>Requests observed</span><strong>{monitoring?.request_total.toLocaleString() ?? "—"}</strong><small>{monitoring?.requests_in_flight ?? "—"} currently in flight · refresh 10s</small></article>
-              <article className="admin-stat"><span>API latency p95</span><strong>{monitoring?.latency.p95_ms != null ? `${monitoring.latency.p95_ms.toFixed(1)} ms` : "—"}</strong><small>Average {monitoring?.latency.average_ms != null ? `${monitoring.latency.average_ms.toFixed(1)} ms` : "—"} · {monitoring?.latency.observations ?? 0} samples</small></article>
+              <article className="admin-stat"><span>API latency p95</span><strong>{monitoring?.latency.p95_ms != null ? `${monitoring.latency.p95_ms.toFixed(1)} ms` : "—"}</strong><small>p50 {monitoring?.latency.p50_ms != null ? `${monitoring.latency.p50_ms.toFixed(1)} ms` : "—"} · p99 {monitoring?.latency.p99_ms != null ? `${monitoring.latency.p99_ms.toFixed(1)} ms` : "—"}</small></article>
             </div>
 
             <section className="admin-panel">
