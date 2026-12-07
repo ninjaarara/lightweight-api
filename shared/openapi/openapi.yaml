@@ -36,7 +36,7 @@ paths:
   /api/v1/auth/login:
     post:
       security: []
-      summary: Create a single-admin browser session
+      summary: Internal BFF upstream: create a single-admin browser session; direct public access is denied by Nginx
       requestBody:
         required: true
         content:
