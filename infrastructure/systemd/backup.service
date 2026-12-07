@@ -1,0 +1,9 @@
+[Unit]
+Description=Backup Lightweight API PostgreSQL database
+
+[Service]
+Type=oneshot
+User=lightweight-api
+Group=lightweight-api
+EnvironmentFile=/etc/lightweight-api/backup.env
+ExecStart=/opt/lightweight-api/scripts/backup.sh
