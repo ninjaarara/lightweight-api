@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 type AdminUser = { id: string; username: string; role: string };
 type Resource = { id: string; name: string; data: Record<string, unknown>; created_at: string };
 type AuditEvent = { id: number; event_type: string; created_at: string; username: string | null; metadata: Record<string, unknown> };
+type AdminSession = { id: string; created_at: string; expires_at: string; last_seen_at: string; user_agent: string | null; current: boolean };
 type Monitoring = { generated_at: number; request_total: number; requests_in_flight: number; latency: { average_ms: number | null; p50_ms: number | null; p95_ms: number | null; p99_ms: number | null; observations: number }; status_counts: Record<string, number>; database_pool: { size: number; idle: number } };
 
 function csrfToken() {
@@ -24,6 +25,10 @@ export default function AdminPage() {
   const [user, setUser] = useState<AdminUser | null>(null);
   const [resources, setResources] = useState<Resource[]>([]);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
+  const [sessions, setSessions] = useState<AdminSession[]>([]);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [passwordBusy, setPasswordBusy] = useState(false);
   const [overview, setOverview] = useState<{ resources: number; database: string } | null>(null);
   const [monitoring, setMonitoring] = useState<Monitoring | null>(null);
   const [name, setName] = useState("");
@@ -40,17 +45,19 @@ export default function AdminPage() {
       if (!identity.ok) throw new Error("Unable to validate administrator session.");
       setUser(await identity.json());
 
-      const [overviewResponse, resourcesResponse, auditResponse, monitoringResponse] = await Promise.all([
+      const [overviewResponse, resourcesResponse, auditResponse, monitoringResponse, sessionsResponse] = await Promise.all([
         adminFetch("overview"),
         adminFetch("resources?limit=50"),
-        adminFetch("audit?limit=20"),
+        adminFetch("audit?limit=30"),
         adminFetch("monitoring"),
+        adminFetch("sessions"),
       ]);
-      if (!overviewResponse.ok || !resourcesResponse.ok || !auditResponse.ok || !monitoringResponse.ok) throw new Error("Unable to load API administration data.");
+      if (!overviewResponse.ok || !resourcesResponse.ok || !auditResponse.ok || !monitoringResponse.ok || !sessionsResponse.ok) throw new Error("Unable to load API administration data.");
       setOverview(await overviewResponse.json());
       setResources(await resourcesResponse.json());
       setAuditEvents(await auditResponse.json());
       setMonitoring(await monitoringResponse.json());
+      setSessions(await sessionsResponse.json());
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "An unexpected error occurred.");
     } finally {
@@ -106,6 +113,38 @@ export default function AdminPage() {
     router.refresh();
   }
 
+  async function changePassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (newPassword.length < 12) { setError("New password must contain at least 12 characters."); return; }
+    setPasswordBusy(true);
+    setError("");
+    try {
+      const response = await adminFetch("password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error ?? "Password could not be changed.");
+      }
+      setCurrentPassword("");
+      setNewPassword("");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Password could not be changed.");
+    } finally {
+      setPasswordBusy(false);
+    }
+  }
+
+  async function revokeSession(id: string) {
+    if (!window.confirm("Revoke this administrator session?")) return;
+    const response = await adminFetch(`sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (!response.ok) { setError("Session could not be revoked."); return; }
+    await load();
+  }
+
   return (
     <main className="admin-page">
       <div className="admin-container">
@@ -156,14 +195,30 @@ export default function AdminPage() {
                 </table>
               </div>
             </section>
+            <section className="admin-panel">
+              <div className="admin-section-heading"><div><div className="eyebrow">SECURITY / SESSIONS</div><h2>Active administrator sessions</h2><p>Revoke sessions that you no longer recognize. The current session cannot be revoked here.</p></div><span className="admin-count">{sessions.length} active</span></div>
+              <div className="admin-audit-list">
+                {sessions.map((session) => <div className="admin-audit-row" key={session.id}><span className="admin-audit-indicator" /><div><strong>{session.current ? "Current session" : "Other session"}</strong><small>{session.user_agent ?? "Unknown client"} · expires {new Date(session.expires_at).toLocaleString()}</small></div>{!session.current && <button className="admin-delete" type="button" onClick={() => void revokeSession(session.id)}>Revoke</button>}</div>)}
+                {sessions.length === 0 && <p className="admin-empty">No active sessions.</p>}
+              </div>
+            </section>
+            <section className="admin-panel">
+              <div className="admin-section-heading"><div><div className="eyebrow">ACCOUNT SECURITY</div><h2>Change administrator password</h2><p>Changing the password revokes every other active session.</p></div></div>
+              <form className="admin-create-form" onSubmit={changePassword}>
+                <label htmlFor="current-password">Current password</label>
+                <div><input id="current-password" type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required /></div>
+                <label htmlFor="new-password">New password</label>
+                <div><input id="new-password" type="password" autoComplete="new-password" minLength={12} maxLength={1024} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required /><button className="button button-primary" type="submit" disabled={passwordBusy}>{passwordBusy ? "Updating…" : "Update password"}</button></div>
+              </form>
+            </section>
             <section className="admin-panel admin-audit-panel">
-              <div className="admin-section-heading"><div><div className="eyebrow">SECURITY / AUDIT</div><h2>Recent activity</h2><p>Authentication and session events recorded by the API.</p></div><span className="admin-count">{auditEvents.length} events</span></div>
+              <div className="admin-section-heading"><div><div className="eyebrow">SECURITY / AUDIT</div><h2>Recent activity</h2><p>Authentication, session and resource-management events.</p></div><span className="admin-count">{auditEvents.length} events</span></div>
               <div className="admin-audit-list">
                 {auditEvents.map((event) => <div className="admin-audit-row" key={event.id}><span className="admin-audit-indicator" /><div><strong>{event.event_type}</strong><small>{event.username ?? "System"} · {new Date(event.created_at).toLocaleString()}</small></div></div>)}
                 {auditEvents.length === 0 && <p className="admin-empty">No audit events recorded yet.</p>}
               </div>
             </section>
-            <p className="admin-footnote">Request and latency telemetry refreshes every 10 seconds. Host CPU, RAM, disk, network and upstream security events require a configured host collector and are not represented as live values yet.</p>
+            <p className="admin-footnote">Application telemetry refreshes every 10 seconds. Host CPU, RAM, disk and network metrics are collected through the private Node Exporter/Prometheus setup described in the operations runbook; they are not fabricated by the application process.</p>
           </>
         )}
       </div>
