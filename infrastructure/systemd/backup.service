@@ -1,5 +1,7 @@
 [Unit]
-Description=Backup Lightweight API PostgreSQL database
+Description=Encrypted backup of Lightweight API PostgreSQL database
+Wants=network-online.target
+After=network-online.target
 
 [Service]
 Type=oneshot
@@ -7,3 +9,14 @@ User=lightweight-api
 Group=lightweight-api
 EnvironmentFile=/etc/lightweight-api/backup.env
 ExecStart=/usr/bin/bash /opt/lightweight-api/scripts/backup.sh
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ReadWritePaths=/var/backups/lightweight-api
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
