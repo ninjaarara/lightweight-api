@@ -89,3 +89,138 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
+
+  /api/v1/melolo/categories:
+    get:
+      summary: Melolo app categories
+      responses:
+        "200": { description: Category payload }
+        "401": { description: Unauthorized }
+        "502": { description: Upstream error }
+  /api/v1/melolo/search:
+    get:
+      summary: Search Melolo app catalog
+      parameters:
+        - in: query
+          name: q
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 120 }
+        - in: query
+          name: offset
+          schema: { type: integer, minimum: 0 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 30 }
+        - in: query
+          name: language
+          schema: { type: string, default: en }
+        - in: query
+          name: region
+          schema: { type: string, default: ID }
+      responses:
+        "200": { description: Search results }
+        "401": { description: Unauthorized }
+        "502": { description: Upstream error }
+  /api/v1/melolo/catalog:
+    get:
+      summary: Discover drama slugs from the public sitemap
+      parameters:
+        - in: query
+          name: q
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 40 }
+        - in: query
+          name: dubbed_only
+          schema: { type: boolean, default: false }
+      responses:
+        "200": { description: Catalog entries }
+        "401": { description: Unauthorized }
+        "502": { description: Catalog unavailable }
+  /api/v1/melolo/series/{slug}:
+    get:
+      summary: Get series metadata
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema: { type: string }
+        - in: query
+          name: language
+          schema: { type: string, default: id }
+      responses:
+        "200": { description: Series metadata }
+        "401": { description: Unauthorized }
+        "502": { description: Upstream error }
+  /api/v1/melolo/series/{slug}/episodes:
+    get:
+      summary: List series episodes
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema: { type: string }
+        - in: query
+          name: language
+          schema: { type: string, default: id }
+      responses:
+        "200": { description: Series and episode list }
+        "401": { description: Unauthorized }
+        "502": { description: Upstream error }
+  /api/v1/melolo/series/{slug}/episodes/{episode_id}/stream:
+    get:
+      summary: Resolve a fresh stream URL for one episode
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema: { type: string }
+        - in: path
+          name: episode_id
+          required: true
+          schema: { type: string }
+        - in: query
+          name: language
+          schema: { type: string, default: id }
+      responses:
+        "200": { description: Stream URL and required Referer }
+        "401": { description: Unauthorized }
+        "404": { description: Episode or stream not found }
+        "502": { description: Upstream error }
+  /api/v1/melolo/books/{book_id}:
+    get:
+      summary: Get app book metadata
+      parameters:
+        - in: path
+          name: book_id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Book detail }
+        "401": { description: Unauthorized }
+        "502": { description: Upstream error }
+  /api/v1/melolo/books/{book_id}/directory:
+    get:
+      summary: Get app book episode directory
+      parameters:
+        - in: path
+          name: book_id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Book directory }
+        "401": { description: Unauthorized }
+        "502": { description: Upstream error }
+  /api/v1/melolo/app/series/{series_id}:
+    get:
+      summary: Get app player video detail
+      parameters:
+        - in: path
+          name: series_id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Video detail }
+        "401": { description: Unauthorized }
+        "502": { description: Upstream error }
