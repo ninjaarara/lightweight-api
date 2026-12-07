@@ -535,8 +535,10 @@ async fn admin_host_metrics(State(s): State<AppState>, headers: HeaderMap) -> Ap
         prometheus_instant_query(&s.http, base, "sum(rate(node_network_transmit_bytes_total{device!~\"lo|veth.*|docker.*|br-.*\"}[5m]))")
     );
 
+    let available = cpu.is_some() || memory.is_some() || disk.is_some() || receive.is_some() || transmit.is_some();
     Ok(Json(serde_json::json!({
         "configured": true,
+        "available": available,
         "generated_at": generated_at,
         "cpu_usage_percent": cpu,
         "memory_used_percent": memory,
