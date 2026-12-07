@@ -186,7 +186,7 @@ async fn stream(State(s): State<MeloloState>, headers: HeaderMap, Path((slug, ep
     let data = series_data(&s, &slug, p.language.as_deref().unwrap_or("id"), Some(&episode_id)).await?;
     let episodes = data.get("data").and_then(Value::as_array).and_then(|a| a.first())
         .and_then(|x| x.get("episode_list")).and_then(Value::as_array);
-    let item = episodes.and_then(|xs| xs.iter().find(|x| x.get("episode_id").and_then(Value::as_str) == Some(&episode_id)));
+    let item = episodes.and_then(|xs| xs.iter().find(|x| x.get("episode_id").map(|v| v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string())).as_deref() == Some(episode_id.as_str())));
     let Some(item) = item else { return Err(error(StatusCode::NOT_FOUND, "episode not found")); };
     let stream_url = item.get("url").and_then(Value::as_str).unwrap_or("");
     if stream_url.is_empty() { return Err(error(StatusCode::NOT_FOUND, "stream URL unavailable")); }
@@ -322,7 +322,7 @@ async fn video_detail(State(s): State<MeloloState>, headers: HeaderMap, Path(ser
 }
 
 pub fn router(token: Arc<String>) -> Router {
-    let http = Client::builder().timeout(std::time::Duration::from_secs(20)).redirect(Policy::none()).user_agent(UA).build()
+    let http = Client::builder().connect_timeout(std::time::Duration::from_secs(10)).redirect(Policy::none()).user_agent(UA).build()
         .expect("valid reqwest client configuration");
     let state = MeloloState { http, token };
     Router::new()
