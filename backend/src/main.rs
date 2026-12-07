@@ -32,7 +32,7 @@ fn authorized(headers: &HeaderMap, expected: &str) -> bool {
     token.as_bytes().ct_eq(expected.as_bytes()).into()
 }
 fn require_admin(headers: &HeaderMap, state: &AppState) -> ApiResult<()> {
-    if authorized(headers, &state.admin_token) { Ok(()) } else { Err(err(StatusCode::UNAUTHORIZED, "unauthorized")) }
+    if authorized(headers, state.admin_token.as_str()) { Ok(()) } else { Err(err(StatusCode::UNAUTHORIZED, "unauthorized")) }
 }
 
 #[derive(Deserialize)]
