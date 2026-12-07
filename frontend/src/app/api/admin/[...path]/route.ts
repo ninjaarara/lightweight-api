@@ -36,6 +36,9 @@ export async function GET(request: NextRequest, context: RouteContext) {
     const query = request.nextUrl.searchParams.toString();
     return backendAdminRequest(request, `/api/v1/admin/audit${query ? `?${query}` : ""}`, "GET");
   }
+  if (target === "sessions") {
+    return backendAdminRequest(request, "/api/v1/admin/sessions", "GET");
+  }
   return NextResponse.json({ error: "not found" }, { status: 404 });
 }
 
@@ -84,6 +87,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
   if (target === "resources") {
     return backendAdminRequest(request, "/api/v1/resources", "POST");
   }
+  if (target === "password") {
+    return backendAdminRequest(request, "/api/v1/auth/password", "POST");
+  }
   return NextResponse.json({ error: "not found" }, { status: 404 });
 }
 
@@ -97,8 +103,9 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
 export async function DELETE(request: NextRequest, context: RouteContext) {
   const { path } = await context.params;
-  if (path.length !== 2 || path[0] !== "resources") {
+  if (path.length !== 2 || !["resources", "sessions"].includes(path[0])) {
     return NextResponse.json({ error: "not found" }, { status: 404 });
   }
-  return backendAdminRequest(request, `/api/v1/resources/${encodeURIComponent(path[1])}`, "DELETE");
+  const target = path[0] === "resources" ? "/api/v1/resources" : "/api/v1/admin/sessions";
+  return backendAdminRequest(request, `${target}/${encodeURIComponent(path[1])}`, "DELETE");
 }
