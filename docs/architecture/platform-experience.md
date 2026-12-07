@@ -13,7 +13,7 @@ The initial product has one administrator. Keep the authorization model extensib
 
 The current frontend uses Next.js static export. That is appropriate for public-only pages, but it cannot safely host server-side authentication, protected server components or same-origin route handlers.
 
-The target is a **single Next.js Node.js runtime behind Nginx**:
+The implementation now uses a **single Next.js Node.js runtime behind Nginx**:
 
 1. Public routes (/, /docs/*) remain statically rendered at build time where possible.
 2. Admin routes (/admin/*) are dynamically rendered and require a server-validated session.
@@ -21,7 +21,7 @@ The target is a **single Next.js Node.js runtime behind Nginx**:
 4. The BFF calls Rust over a private loopback/private network connection. Browser JavaScript never receives the bootstrap API token or backend service credentials.
 5. Nginx terminates TLS, applies request limits and routes the frontend and API to their respective local services.
 
-Do not enable the Admin UI until this runtime migration and the backend session API are implemented together.
+The first protected Admin workspace is now implemented against this boundary. Keep any future privileged route behind the same server-side session validation and CSRF checks.
 
 ## Authentication boundary
 
