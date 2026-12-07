@@ -1,6 +1,7 @@
 use axum::{
     extract::{Path, Query, State},
-    http::{header::AUTHORIZATION, HeaderMap, StatusCode},
+    body::Body,
+    http::{header::{AUTHORIZATION, RANGE, CONTENT_TYPE, CONTENT_LENGTH, CONTENT_RANGE, ACCEPT_RANGES, ETAG, LAST_MODIFIED, CACHE_CONTROL}, HeaderMap, HeaderValue, Response, StatusCode},
     routing::get,
     Json, Router,
 };
@@ -8,7 +9,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use subtle::ConstantTimeEq;
-use reqwest::Client;
+use reqwest::{redirect::Policy, Client};
+use futures_util::StreamExt;
 
 const API_BASE: &str = "https://api.tmtreader.com";
 const CATALOG_BASE: &str = "https://melolo.com";
@@ -199,6 +201,82 @@ async fn stream(State(s): State<MeloloState>, headers: HeaderMap, Path((slug, ep
     })))
 }
 
+fn allowed_stream_url(raw: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(raw) else { return false };
+    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() || url.port().is_some() {
+        return false;
+    }
+    let Some(host) = url.host_str() else { return false };
+    const ALLOWED: &[&str] = &[
+        "melolo.com", "tmtreader.com", "byteoversea.com", "ibytedtos.com",
+        "tiktokcdn.com", "tiktokv.com", "bytecdn.cn", "bytedance.com",
+        "snssdk.com",
+    ];
+    ALLOWED.iter().any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))
+}
+
+async fn resolve_stream_url(
+    s: &MeloloState,
+    slug: &str,
+    episode_id: &str,
+    language: &str,
+) -> Result<String, (StatusCode, Json<Value>)> {
+    let data = series_data(s, slug, language, Some(episode_id)).await?;
+    let list = data.get("data").and_then(Value::as_array).and_then(|a| a.first())
+        .and_then(|x| x.get("episode_list")).and_then(Value::as_array);
+    let item = list.and_then(|xs| xs.iter().find(|x| {
+        x.get("episode_id")
+            .map(|v| v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string()))
+            .as_deref() == Some(episode_id)
+    }));
+    let Some(item) = item else { return Err(error(StatusCode::NOT_FOUND, "episode not found")); };
+    let stream_url = item.get("url").and_then(Value::as_str).unwrap_or("");
+    if stream_url.is_empty() { return Err(error(StatusCode::NOT_FOUND, "stream URL unavailable")); }
+    if !allowed_stream_url(stream_url) {
+        return Err(error(StatusCode::BAD_GATEWAY, "upstream stream host is not allowlisted"));
+    }
+    Ok(stream_url.to_owned())
+}
+
+async fn stream_proxy(
+    State(s): State<MeloloState>,
+    headers: HeaderMap,
+    Path((slug, episode_id)): Path<(String, String)>,
+    Query(p): Query<LanguageQuery>,
+) -> Result<Response<Body>, (StatusCode, Json<Value>)> {
+    check_auth(&headers, &s)?;
+    if !valid_slug(&slug) || !valid_id(&episode_id) {
+        return Err(error(StatusCode::BAD_REQUEST, "invalid slug or episode id"));
+    }
+
+    let stream_url = resolve_stream_url(&s, &slug, &episode_id, p.language.as_deref().unwrap_or("id")).await?;
+    let mut request = s.http.get(&stream_url)
+        .header("Referer", format!("{CATALOG_BASE}/"))
+        .header("User-Agent", UA);
+    if let Some(range) = headers.get(RANGE) {
+        request = request.header(RANGE, range);
+    }
+
+    let upstream = request.send().await
+        .map_err(|_| error(StatusCode::BAD_GATEWAY, "stream upstream unavailable"))?;
+    let status = upstream.status();
+    if !(status.is_success() || status == StatusCode::PARTIAL_CONTENT) {
+        return Err(error(StatusCode::BAD_GATEWAY, "stream upstream rejected the request"));
+    }
+
+    let mut builder = Response::builder().status(status);
+    for name in [CONTENT_TYPE, CONTENT_LENGTH, CONTENT_RANGE, ACCEPT_RANGES, ETAG, LAST_MODIFIED, CACHE_CONTROL] {
+        if let Some(value) = upstream.headers().get(&name) {
+            if let Ok(value) = HeaderValue::from_bytes(value.as_bytes()) {
+                builder = builder.header(name, value);
+            }
+        }
+    }
+    builder = builder.header("X-Content-Type-Options", "nosniff");
+    let body = Body::from_stream(upstream.bytes_stream());
+    builder.body(body).map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "could not build stream response"))
+}
+
 async fn book_detail(State(s): State<MeloloState>, headers: HeaderMap, Path(book_id): Path<String>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     check_auth(&headers, &s)?;
     if !valid_id(&book_id) { return Err(error(StatusCode::BAD_REQUEST, "invalid book id")); }
@@ -225,7 +303,7 @@ async fn video_detail(State(s): State<MeloloState>, headers: HeaderMap, Path(ser
 }
 
 pub fn router(token: Arc<String>) -> Router {
-    let http = Client::builder().timeout(std::time::Duration::from_secs(20)).user_agent(UA).build()
+    let http = Client::builder().timeout(std::time::Duration::from_secs(20)).redirect(Policy::none()).user_agent(UA).build()
         .expect("valid reqwest client configuration");
     let state = MeloloState { http, token };
     Router::new()
@@ -235,6 +313,7 @@ pub fn router(token: Arc<String>) -> Router {
         .route("/api/v1/melolo/series/{slug}", get(series))
         .route("/api/v1/melolo/series/{slug}/episodes", get(episodes))
         .route("/api/v1/melolo/series/{slug}/episodes/{episode_id}/stream", get(stream))
+        .route("/api/v1/melolo/series/{slug}/episodes/{episode_id}/proxy", get(stream_proxy))
         .route("/api/v1/melolo/books/{book_id}", get(book_detail))
         .route("/api/v1/melolo/books/{book_id}/directory", get(directory))
         .route("/api/v1/melolo/app/series/{series_id}", get(video_detail))
