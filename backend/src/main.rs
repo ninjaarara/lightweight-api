@@ -49,7 +49,7 @@ async fn ready(State(s): State<AppState>) -> ApiResult<Json<Value>> {
     Ok(Json(serde_json::json!({"status":"ready","database":"ok"})))
 }
 async fn metrics(State(s): State<AppState>) -> String {
-    format!("api_up 1\\ndb_pool_connections {{state=\\\"idle\\\"}} {}\\ndb_pool_connections {{state=\\\"size\\\"}} {}\\n", s.db.num_idle(), s.db.size())
+    format!("api_up 1\\ndb_pool_connections_idle {}\\ndb_pool_connections_size {}\\n", s.db.num_idle(), s.db.size())
 }
 async fn list_resources(State(s): State<AppState>, headers: HeaderMap, Query(p): Query<Pagination>) -> ApiResult<Json<Vec<Value>>> {\n    require_admin(&headers, &s)?;
     let limit = p.limit.unwrap_or(50).clamp(1, 100);
