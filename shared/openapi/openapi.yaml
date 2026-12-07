@@ -84,19 +84,6 @@ paths:
       responses:
         "200": { description: Overview }
         "401": { description: Unauthorized }
-components:
-  securitySchemes:
-    bearerAuth:
-      type: http
-      scheme: bearer
-
-
-components:
-  securitySchemes:
-    bearerAuth:
-      type: http
-      scheme: bearer
-
   /api/v1/melolo/categories:
     get:
       summary: Melolo app categories
@@ -255,3 +242,8 @@ components:
         "401": { description: Unauthorized }
         "404": { description: Episode or stream not found }
         "502": { description: Upstream stream error }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
