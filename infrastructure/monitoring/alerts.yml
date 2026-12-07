@@ -56,3 +56,12 @@ groups:
         annotations:
           summary: Host filesystem usage is above 85 percent
           description: Check backup retention and available disk capacity.
+
+      - alert: LightweightApiNginxWaitingConnectionsHigh
+        expr: nginx_connections_waiting > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Nginx waiting connections are elevated
+          description: Review traffic patterns, upstream saturation and possible connection abuse; tune the threshold for the host.
