@@ -36,9 +36,10 @@ Prometheus and Node Exporter provide application and host telemetry. CrowdSec is
 | PATCH/DELETE | `/api/v1/resources/{uuid}` | Bearer |
 | POST | `/api/admin/login` | Same-origin BFF (rate-limited) |
 | POST | `/api/v1/auth/login` | Internal BFF upstream only |
-| GET | `/api/v1/auth/me` | Session cookie |
-| POST | `/api/v1/auth/verify-csrf` | Session + CSRF |
-| POST | `/api/v1/auth/logout` | Session + CSRF |
+| GET | `/api/v1/auth/me` | Internal BFF upstream |
+| POST | `/api/v1/auth/verify-csrf` | Internal BFF upstream |
+| POST | `/api/v1/auth/logout` | Internal BFF upstream |
+| POST | `/api/v1/auth/password` | Internal BFF upstream |
 | POST | `/api/v1/auth/password` | Bearer + Session + CSRF |
 | GET | `/api/v1/admin/overview` | Bearer (BFF only) |
 | GET | `/api/v1/admin/audit` | Bearer (BFF only) |
@@ -85,7 +86,7 @@ For a Node runtime deployment, install the frontend dependencies, build the appl
 
 ## Production readiness gaps
 
-This is a platform starter, not a turnkey production deployment. Before public exposure, provision the domain-specific TLS certificate and enable the supplied HTTPS Nginx template, configure trusted-proxy handling, install and tune CrowdSec (and any firewall bouncer) in detection-only mode before enforcement, configure the encrypted off-host backup recipient/remote and complete a staging restore drill, and validate resource limits against the target host. The initial session flow supports one administrator; it is not yet a multi-user identity system. Prometheus, Node Exporter and CrowdSec are deployment services and must be installed/configured on the target host.
+This is a platform starter, not a turnkey production deployment. Before public exposure, replace the HTTP Nginx site with the supplied HTTPS template (do not enable both site files simultaneously), provision the domain-specific TLS certificate, configure trusted-proxy handling, install and tune CrowdSec (and any firewall bouncer) in detection-only mode before enforcement, configure the encrypted off-host backup recipient/remote and complete a staging restore drill, and validate resource limits against the target host. The initial session flow supports one administrator; it is not yet a multi-user identity system. Prometheus, Node Exporter and CrowdSec are deployment services and must be installed/configured on the target host.
 
 Do not expose PostgreSQL, `/metrics`, or admin endpoints directly to the public internet. Volumetric DDoS mitigation must be provided upstream by the hosting provider or edge network.
 
