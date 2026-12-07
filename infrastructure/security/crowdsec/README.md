@@ -6,16 +6,13 @@ CrowdSec is an optional host-level detection and remediation layer. It complemen
 
 1. Install CrowdSec using the official package repository for the target Linux distribution.
 2. Install the Nginx collection: `cscli collections install crowdsecurity/nginx`.
-3. Add the Nginx access and error logs to `/etc/crowdsec/acquis.yaml`:
+3. Install the repository acquisition file at `/etc/crowdsec/acquis.d/lightweight-api.yaml`:
 
-```yaml
-filenames:
-  - /var/log/nginx/access.log
-  - /var/log/nginx/error.log
-  - /var/log/nginx/security-events.log
-labels:
-  type: nginx
+```sh
+sudo install -m 0644 infrastructure/security/crowdsec/acquis.yaml /etc/crowdsec/acquis.d/lightweight-api.yaml
 ```
+
+The acquisition file reads the standard Nginx access and error logs using the supported Nginx parser. The separate `security-events.log` is a compact local audit stream; do not feed it to the standard parser unless you install a matching custom parser.
 
 4. Validate the acquisition configuration and restart CrowdSec.
 5. Inspect decisions and parser health before enabling remediation:
