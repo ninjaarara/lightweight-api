@@ -1,7 +1,31 @@
 # Authentication and access control
 
-The current starter uses one static Bearer token from `ADMIN_API_TOKEN` to protect all resource CRUD and admin overview endpoints. Generate at least 32 random bytes, store the token in a root-readable environment file, and never place it in frontend JavaScript, source control, URLs, logs, or browser local storage.
+## Current API bootstrap token
 
-This is a bootstrap mechanism, not a multi-user identity system. Before public production use, replace it with per-user identities, password hashing or an external OIDC provider, short-lived signed sessions/tokens, role-based authorization, token rotation and audit trails. Add CSRF protection if cookie sessions are introduced.
+The existing `ADMIN_API_TOKEN` protects resource CRUD and the legacy admin overview endpoint. Generate at least 32 random bytes, store the token in a root-readable environment file, and never place it in frontend JavaScript, source control, URLs, logs, or browser local storage.
 
-The API binds to loopback by default. Keep it behind Nginx and TLS. Restrict `/metrics` to the local collector or a private network.
+## Single administrator session API
+
+A separate browser-session flow is being introduced for the internal Admin application:
+
+- `POST /api/v1/auth/login` accepts a username and password.
+- `GET /api/v1/auth/me` validates the opaque session cookie and returns the administrator identity.
+- `POST /api/v1/auth/logout` revokes the current session and expires both cookies.
+
+Provision the first administrator by setting `ADMIN_USERNAME` and `ADMIN_PASSWORD` when the service first starts after migration `0002_admin_identity.sql` is applied. The password must be at least 12 characters. Provisioning runs only when the administrator table is empty; subsequent restarts do not overwrite the existing password.
+
+The password is stored as an Argon2id password hash. The API generates an opaque session identifier and a separate CSRF token. Only SHA-256 digests of those values are stored in PostgreSQL. The session cookie is HttpOnly; the CSRF cookie is readable by the same-origin frontend so it can be sent in the `X-CSRF-Token` header for logout.
+
+Cookies use `SameSite=Lax`, an eight-hour lifetime and the `Secure` attribute by default. Keep `COOKIE_SECURE=true` behind HTTPS. Set it to false only for local HTTP development. The API binds to loopback by default and should remain behind Nginx.
+
+Nginx has a dedicated low-rate limit for the login endpoint. This is an edge control, not a replacement for a future distributed login-attempt policy.
+
+## Important boundary
+
+The session endpoints are the identity foundation for the Admin BFF. Existing resource CRUD and legacy admin overview still use the bootstrap Bearer token. Do not call those endpoints directly from browser JavaScript and do not enable the Admin UI until the server-side BFF validates the session before proxying requests.
+
+This is a single-admin implementation. The database includes an actor role field for a future RBAC extension, but there is no user self-registration or multi-user role management.
+
+## Production requirements
+
+Keep the API behind Nginx and TLS. Restrict `/metrics` to the local collector or a private network. Add trusted-proxy IP handling before persisting client addresses. Rotate bootstrap credentials after moving operations to the session-based BFF.
