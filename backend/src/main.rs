@@ -106,6 +106,27 @@ fn require_admin(headers: &HeaderMap, state: &AppState) -> ApiResult<()> {
 fn digest(value: &str) -> String {
     format!("{:x}", Sha256::digest(value.as_bytes()))
 }
+
+fn audit_actor(headers: &HeaderMap) -> Option<Uuid> {
+    headers.get("x-admin-actor")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| Uuid::parse_str(value).ok())
+}
+
+async fn record_audit(
+    db: &PgPool,
+    headers: &HeaderMap,
+    event_type: &str,
+    metadata: Value,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO app.admin_audit_events (admin_id, event_type, metadata) VALUES ($1, $2, $3)")
+        .bind(audit_actor(headers))
+        .bind(event_type)
+        .bind(metadata)
+        .execute(db)
+        .await?;
+    Ok(())
+}
 fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
     headers.get(COOKIE)?.to_str().ok()?.split(';').find_map(|part| {
         let (key, value) = part.trim().split_once('=')?;
@@ -260,7 +281,12 @@ async fn create_resource(State(s): State<AppState>, headers: HeaderMap, Json(inp
     if name.is_empty() || name.len() > 160 { return Err(err(StatusCode::BAD_REQUEST, "name must be 1-160 characters")); }
     let row = sqlx::query("INSERT INTO app.resources (name, data) VALUES ($1, $2) RETURNING jsonb_build_object('id', id, 'name', name, 'data', data, 'created_at', created_at) AS item")
         .bind(name).bind(input.data).fetch_one(&s.db).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
-    Ok((StatusCode::CREATED, Json(row.get("item"))))
+    let item: Value = row.get("item");
+    record_audit(&s.db, &headers, "resource.create", serde_json::json!({
+        "resource_id": item.get("id"),
+        "resource_name": item.get("name")
+    })).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "audit write failed"))?;
+    Ok((StatusCode::CREATED, Json(item)))
 }
 async fn update_resource(State(s): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>, Json(input): Json<UpdateResource>) -> ApiResult<Json<Value>> {
     require_admin(&headers, &s)?;
@@ -268,12 +294,22 @@ async fn update_resource(State(s): State<AppState>, headers: HeaderMap, Path(id)
     let row = sqlx::query("UPDATE app.resources SET name=COALESCE($2,name), data=COALESCE($3,data), updated_at=now() WHERE id=$1 RETURNING jsonb_build_object('id',id,'name',name,'data',data,'created_at',created_at,'updated_at',updated_at) AS item")
         .bind(id).bind(input.name.map(|n| n.trim().to_owned())).bind(input.data).fetch_optional(&s.db).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "resource not found"))?;
-    Ok(Json(row.get("item")))
+    let item: Value = row.get("item");
+    record_audit(&s.db, &headers, "resource.update", serde_json::json!({
+        "resource_id": id,
+        "resource_name": item.get("name")
+    })).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "audit write failed"))?;
+    Ok(Json(item))
 }
 async fn delete_resource(State(s): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
     require_admin(&headers, &s)?;
-    let result = sqlx::query("DELETE FROM app.resources WHERE id=$1").bind(id).execute(&s.db).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
-    if result.rows_affected() == 0 { return Err(err(StatusCode::NOT_FOUND, "resource not found")); }
+    let deleted = sqlx::query("DELETE FROM app.resources WHERE id=$1 RETURNING name").bind(id).fetch_optional(&s.db).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
+    let Some(row) = deleted else { return Err(err(StatusCode::NOT_FOUND, "resource not found")); };
+    let name: String = row.try_get("name").map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
+    record_audit(&s.db, &headers, "resource.delete", serde_json::json!({
+        "resource_id": id,
+        "resource_name": name
+    })).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "audit write failed"))?;
     Ok(StatusCode::NO_CONTENT)
 }
 async fn admin_overview(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
