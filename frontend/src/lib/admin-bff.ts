@@ -1,0 +1,84 @@
+import "server-only";
+
+import { NextRequest, NextResponse } from "next/server";
+
+const API_BASE = (process.env.API_INTERNAL_URL ?? "http://127.0.0.1:8080").replace(/\/$/, "");
+
+export function cookieValue(request: NextRequest, name: string): string | undefined {
+  return request.cookies.get(name)?.value;
+}
+
+export async function validateSession(request: NextRequest): Promise<Response> {
+  const cookie = request.headers.get("cookie") ?? "";
+  return fetch(`${API_BASE}/api/v1/auth/me`, {
+    method: "GET",
+    headers: { cookie },
+    cache: "no-store",
+  });
+}
+
+export function unauthorized() {
+  return NextResponse.json({ error: "unauthorized" }, {
+    status: 401,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+
+export function csrfValid(request: NextRequest): boolean {
+  const cookieToken = cookieValue(request, "lapi_csrf");
+  const headerToken = request.headers.get("x-csrf-token");
+  const origin = request.headers.get("origin");
+  if (!cookieToken || !headerToken || !origin || cookieToken !== headerToken) return false;
+  try {
+    return new URL(origin).origin === new URL(request.url).origin;
+  } catch {
+    return false;
+  }
+}
+
+export async function backendAdminRequest(
+  request: NextRequest,
+  path: string,
+  method: string,
+): Promise<NextResponse> {
+  const session = await validateSession(request);
+  if (!session.ok) return unauthorized();
+
+  if (!["GET", "HEAD"].includes(method) && !csrfValid(request)) {
+    return NextResponse.json({ error: "csrf validation failed" }, {
+      status: 403,
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
+
+  const token = process.env.ADMIN_API_TOKEN;
+  if (!token || token.length < 32) {
+    return NextResponse.json({ error: "admin service is not configured" }, { status: 503 });
+  }
+
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${token}`,
+    Accept: "application/json",
+  };
+  if (method !== "GET" && method !== "HEAD") headers["Content-Type"] = "application/json";
+
+  const target = `${API_BASE}${path}`;
+  const upstream = await fetch(target, {
+    method,
+    headers,
+    body: ["GET", "HEAD"].includes(method) ? undefined : await request.text(),
+    cache: "no-store",
+  }).catch(() => null);
+
+  if (!upstream) {
+    return NextResponse.json({ error: "API service unavailable" }, { status: 502 });
+  }
+  const body = upstream.status === 204 ? null : await upstream.text();
+  return new NextResponse(body, {
+    status: upstream.status,
+    headers: {
+      "Content-Type": upstream.headers.get("content-type") ?? "application/json",
+      "Cache-Control": "no-store",
+    },
+  });
+}
