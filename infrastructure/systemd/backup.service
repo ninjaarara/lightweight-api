@@ -17,6 +17,6 @@ ProtectSystem=strict
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
-ReadWritePaths=/var/backups/lightweight-api
+ReadWritePaths=/var/backups/lightweight-api /var/lib/lightweight-api
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 LockPersonality=true
