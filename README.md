@@ -1,25 +1,71 @@
 # Lightweight API
 
-A resource-efficient, production-oriented REST API platform starter.
-
-## Stack
-
-- Backend: Rust, Axum, SQLx, PostgreSQL
-- Frontend: Next.js (static export by default)
-- Edge: Nginx
-- Runtime: systemd
-- Operations: Prometheus/OpenMetrics, Netdata, CrowdSec, nftables
+A resource-efficient REST API platform starter built around Rust, Axum, SQLx and PostgreSQL, with a Next.js static frontend and native Linux systemd deployment.
 
 ## Architecture
 
-Client → optional Cloudflare/provider edge → Nginx → static frontend / Rust API → PostgreSQL.
+Client → optional Cloudflare/provider edge → Nginx (TLS, request limits, static frontend) → Rust/Axum API → PostgreSQL.
 
-The API owns authentication, authorization, validation, database access, audit events and metrics. The admin UI is not a security boundary: all admin endpoints enforce backend authorization. `/metrics` must remain private to the collector/network.
+Netdata is intended for host/service monitoring. The API exposes a small Prometheus-compatible metrics endpoint. CrowdSec and nftables are deployment integrations, not automatically enabled by this repository.
 
-## Repository status
+## Implemented
 
-This repository is an initial platform scaffold. Deployment templates and implementation contracts are included; production secrets, domain names, TLS certificates, firewall policy and environment-specific limits must be configured before deployment. Do not expose the admin API or metrics endpoint publicly without access controls.
+- Rust/Axum HTTP service with graceful shutdown and structured tracing.
+- PostgreSQL connection pool, bounded connection count and startup migrations.
+- Liveness `/health` and database readiness `/ready`.
+- Generic `resources` CRUD API with UUID identifiers, JSONB payloads, pagination and 1 MiB request-body cap.
+- Bearer-token protection for resource CRUD and admin overview.
+- Basic `/metrics` exposition for process availability and SQLx pool size/idle count.
+- Next.js static-export shell, Nginx/systemd templates, PostgreSQL baseline tuning, backup/restore scripts, OpenAPI description and CI workflow.
 
-## Planned commands
+## API endpoints
 
-See `Makefile` and `docs/deployment/` for build, migration, backup, restore and deployment workflows.
+| Method | Path | Auth |
+|---|---|---|
+| GET | `/health` | No |
+| GET | `/ready` | No |
+| GET | `/metrics` | Restrict to local/private collector |
+| GET | `/api/v1` | No |
+| GET/POST | `/api/v1/resources` | Bearer |
+| PATCH/DELETE | `/api/v1/resources/{uuid}` | Bearer |
+| GET | `/api/v1/admin/overview` | Bearer |
+
+See [OpenAPI](shared/openapi/openapi.yaml), [resource API](docs/api/resources.md) and [authentication notes](docs/api/authentication.md).
+
+## Local backend setup
+
+Requirements: stable Rust toolchain, PostgreSQL 16+, and `pg_dump` only if using backup scripts.
+
+1. Create a PostgreSQL database and least-privilege application role.
+2. Copy `.env.example` to a protected local environment file and set `DATABASE_URL` plus a random `ADMIN_API_TOKEN` of at least 32 characters.
+3. Export the variables in your shell, then run:
+
+```sh
+cd backend
+cargo run
+```
+
+The service defaults to `127.0.0.1:8080`. Migrations run automatically on startup.
+
+Example request:
+
+```sh
+curl -H "Authorization: Bearer $ADMIN_API_TOKEN" \
+  "http://127.0.0.1:8080/api/v1/resources"
+```
+
+## Frontend
+
+```sh
+cd frontend
+npm install
+npm run build
+```
+
+The frontend currently exports a static status/landing page. A secure interactive admin console is not yet implemented; do not embed the admin bearer token in client-side JavaScript.
+
+## Production readiness gaps
+
+This is a platform starter, not a complete multi-user product or turnkey production deployment. Before public exposure, implement user identity/OIDC or secure sessions, RBAC and audit trails; add tenant/ownership boundaries if multi-tenant; configure TLS and trusted proxy handling; add real rate-limit policy, CrowdSec parsers/bouncer and nftables rules; configure remote/off-host encrypted backups and restore drills; add dashboard authentication; and validate resource limits against the target VPS. The single bootstrap admin token is not a substitute for multi-user authentication.
+
+Do not expose PostgreSQL, `/metrics`, or admin endpoints directly to the public internet. Volumetric DDoS mitigation must be provided upstream by the hosting provider or edge network.
