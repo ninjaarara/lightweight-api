@@ -31,6 +31,7 @@ Netdata is intended for host/service monitoring. The API exposes a small Prometh
 | PATCH/DELETE | `/api/v1/resources/{uuid}` | Bearer |
 | POST | `/api/v1/auth/login` | Public (rate-limited) |
 | GET | `/api/v1/auth/me` | Session cookie |
+| POST | `/api/v1/auth/verify-csrf` | Session + CSRF |
 | POST | `/api/v1/auth/logout` | Session + CSRF |
 | GET | `/api/v1/admin/overview` | Bearer (legacy) |
 
