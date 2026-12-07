@@ -8,7 +8,7 @@ The existing `ADMIN_API_TOKEN` protects resource CRUD and the legacy admin overv
 
 A separate browser-session flow is being introduced for the internal Admin application:
 
-- `POST /api/v1/auth/login` accepts a username and password.
+- The browser submits credentials to the same-origin `POST /api/admin/login` Next.js BFF route, which validates the Origin and forwards to the internal Rust `POST /api/v1/auth/login` endpoint.
 - `GET /api/v1/auth/me` validates the opaque session cookie and returns the administrator identity.
 - `POST /api/v1/auth/verify-csrf` verifies the CSRF token against the active session record.
 - `POST /api/v1/auth/logout` revokes the current session and expires both cookies.
@@ -21,7 +21,7 @@ The password is stored as an Argon2id password hash. The API generates an opaque
 
 Cookies use `SameSite=Lax`, an eight-hour lifetime and the `Secure` attribute by default. Keep `COOKIE_SECURE=true` behind HTTPS. Set it to false only for local HTTP development. The API binds to loopback by default and should remain behind Nginx.
 
-Nginx has a dedicated low-rate limit for the login endpoint. This is an edge control, not a replacement for a future distributed login-attempt policy.
+Nginx has a dedicated low-rate limit for `/api/admin/login`. Direct public access to `/api/v1/auth/*` is denied; those Rust endpoints are reachable only by the local Next.js BFF. This is an edge control, not a replacement for a future distributed login-attempt policy.
 
 ## Important boundary
 
