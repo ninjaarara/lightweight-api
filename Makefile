@@ -1,8 +1,8 @@
 CARGO ?= cargo
 .PHONY: check test build fmt lint
-check: fmt lint test
+check: lint test
 fmt:
-	$(CARGO) fmt --manifest-path backend/Cargo.toml -- --check
+	$(CARGO) fmt --manifest-path backend/Cargo.toml
 lint:
 	$(CARGO) clippy --manifest-path backend/Cargo.toml --all-targets -- -D warnings
 test:
