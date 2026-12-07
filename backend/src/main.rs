@@ -214,6 +214,14 @@ async fn admin_overview(State(s): State<AppState>, headers: HeaderMap) -> ApiRes
     Ok(Json(serde_json::json!({"resources":count,"database":"connected"})))
 }
 
+async fn admin_audit(State(s): State<AppState>, headers: HeaderMap, Query(p): Query<Pagination>) -> ApiResult<Json<Vec<Value>>> {
+    require_admin(&headers, &s)?;
+    let limit = p.limit.unwrap_or(50).clamp(1, 100);
+    let rows = sqlx::query("SELECT jsonb_build_object('id', e.id, 'event_type', e.event_type, 'created_at', e.created_at, 'username', u.username, 'metadata', e.metadata) AS item FROM app.admin_audit_events e LEFT JOIN app.admin_users u ON u.id=e.admin_id ORDER BY e.created_at DESC LIMIT $1")
+        .bind(limit).fetch_all(&s.db).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "audit query failed"))?;
+    Ok(Json(rows.into_iter().map(|r| r.get::<Value, _>("item")).collect()))
+}
+
 async fn provision_bootstrap_admin(db: &PgPool) -> Result<(), Box<dyn std::error::Error>> {
     let (username, password) = match (env::var("ADMIN_USERNAME"), env::var("ADMIN_PASSWORD")) {
         (Ok(username), Ok(password)) => (username, password),
@@ -269,6 +277,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/v1/resources", get(list_resources).post(create_resource))
         .route("/api/v1/resources/{id}", patch(update_resource).delete(delete_resource))
         .route("/api/v1/admin/overview", get(admin_overview))
+        .route("/api/v1/admin/audit", get(admin_audit))
         .with_state(state)
         .merge(melolo::router(admin_token))
         .layer(RequestBodyLimitLayer::new(1024 * 1024))
