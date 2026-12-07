@@ -29,11 +29,11 @@ The protected endpoint `GET /api/v1/admin/monitoring` returns the current proces
 
 ## Host metrics
 
-Install Prometheus Node Exporter using `infrastructure/monitoring/node-exporter.service`. The provided unit binds to loopback port 9100. The Prometheus configuration scrapes both the API and Node Exporter and loads the baseline rules in `alerts.yml`.
+Install Prometheus Node Exporter using `infrastructure/monitoring/node-exporter.service`. The provided unit binds to loopback port 9100. The Prometheus configuration scrapes the API, Node Exporter and Nginx Exporter and loads the baseline rules in `alerts.yml`.
 
 Set `PROMETHEUS_URL=http://127.0.0.1:9090` in the Rust API service environment to enable the authenticated `GET /api/v1/admin/host-metrics` endpoint. The Admin BFF exposes this endpoint only after validating the administrator session. It queries Prometheus for five-minute CPU/network rates, current memory/filesystem percentages, Nginx request rate and active/waiting connections. If the setting is absent or the collector has no data, the dashboard shows that telemetry is unavailable rather than inventing values.
 
-Keep Prometheus and Node Exporter on loopback or a private network/VPN. Do not expose either port publicly. See [host monitoring runbook](host-monitoring.md) for installation and query details.
+Keep Prometheus, Node Exporter and Nginx Exporter on loopback or a private network/VPN. Do not expose either port publicly. See [host monitoring runbook](host-monitoring.md) for installation and query details.
 
 ## Alerting baseline
 
@@ -49,4 +49,4 @@ Tune thresholds to the deployment workload; do not treat generic values as an es
 
 ## Alert rules
 
-The baseline rules in `infrastructure/monitoring/alerts.yml` cover target availability, sustained 5xx ratio, p95 latency, host memory and filesystem usage. Load them through the provided Prometheus configuration and configure an Alertmanager receiver outside the repository. Tune thresholds to the workload before treating them as an SLO.
+The baseline rules in `infrastructure/monitoring/alerts.yml` cover target availability, sustained 5xx ratio, p95 latency, host memory and filesystem usage, plus elevated Nginx waiting connections. Load them through the provided Prometheus configuration and configure an Alertmanager receiver outside the repository. Tune thresholds to the workload before treating them as an SLO.
