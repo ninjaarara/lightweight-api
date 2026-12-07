@@ -27,7 +27,7 @@ This roadmap follows the agreed product decisions: developer platform and intern
 
 ## Current increment
 
-**M0 + M1 + initial M2 are implemented; M3 and the first slice of M4 are in progress** on the platform experience foundation branch:
+**M0 + M1 + initial M2, M3 identity, first M4 Admin workspace, and initial M5 application instrumentation are implemented** on the platform experience foundation branch:
 
 - Replace the frontend placeholder with a product landing page.
 - Add shared navigation, footer and a persistent light/dark theme switch.
@@ -37,6 +37,7 @@ This roadmap follows the agreed product decisions: developer platform and intern
 - Add Argon2id single-admin provisioning, opaque sessions, CSRF-protected logout and audit events.
 - Add a Node.js Next runtime, private server-side BFF and protected Admin resource-management screen.
 - Route Admin and BFF requests through Nginx to the private Next.js service.
+- Instrument HTTP request counters, latency histograms, in-flight requests and database pool gauges; add a private Prometheus scrape template.
 
 ## Deferred by design
 
