@@ -161,7 +161,7 @@ button { font: inherit; }
 .admin-user strong { font-size: 11px; }
 .admin-user small { color: var(--subtle); font-size: 10px; }
 .admin-avatar { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 9px; background: var(--accent-soft); color: var(--accent); font-weight: 800; }
-.admin-stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 16px; }
+.admin-stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 16px; }
 .admin-stat, .admin-panel { border: 1px solid var(--line); border-radius: 13px; background: var(--surface); }
 .admin-stat { padding: 22px; }
 .admin-stat span, .admin-stat small { display: block; color: var(--muted); font-size: 11px; }
@@ -200,7 +200,7 @@ button { font: inherit; }
 .admin-back-link { display: inline-block; margin-top: 24px; color: var(--muted); font-size: 11px; }
 @media (max-width: 720px) {
   .admin-topbar { flex-direction: column; }
-  .admin-stat-grid { grid-template-columns: 1fr; }
+  .admin-stat-grid { grid-template-columns: repeat(2, 1fr); }
   .admin-panel { padding: 18px; }
   .admin-create-form > div { flex-direction: column; }
   .admin-create-form .button { width: 100%; }
