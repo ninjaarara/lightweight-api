@@ -29,7 +29,10 @@ Netdata is intended for host/service monitoring. The API exposes a small Prometh
 | GET | `/api/v1` | No |
 | GET/POST | `/api/v1/resources` | Bearer |
 | PATCH/DELETE | `/api/v1/resources/{uuid}` | Bearer |
-| GET | `/api/v1/admin/overview` | Bearer |
+| POST | `/api/v1/auth/login` | Public (rate-limited) |
+| GET | `/api/v1/auth/me` | Session cookie |
+| POST | `/api/v1/auth/logout` | Session + CSRF |
+| GET | `/api/v1/admin/overview` | Bearer (legacy) |
 
 See [OpenAPI](shared/openapi/openapi.yaml), [resource API](docs/api/resources.md) and [authentication notes](docs/api/authentication.md).
 
@@ -38,7 +41,7 @@ See [OpenAPI](shared/openapi/openapi.yaml), [resource API](docs/api/resources.md
 Requirements: stable Rust toolchain, PostgreSQL 16+, and `pg_dump` only if using backup scripts.
 
 1. Create a PostgreSQL database and least-privilege application role.
-2. Copy `.env.example` to a protected local environment file and set `DATABASE_URL` plus a random `ADMIN_API_TOKEN` of at least 32 characters.
+2. Copy `.env.example` to a protected local environment file and set `DATABASE_URL`, a random `ADMIN_API_TOKEN` of at least 32 characters, and the first-admin `ADMIN_USERNAME` / `ADMIN_PASSWORD` (minimum 12 characters). Set `COOKIE_SECURE=false` only for local HTTP development.
 3. Export the variables in your shell, then run:
 
 ```sh
@@ -63,7 +66,7 @@ npm install
 npm run build
 ```
 
-The public frontend includes a product landing page, documentation overview, local quickstart and API reference overview. Public routes are statically rendered. The secure interactive admin console is intentionally not enabled yet: the current static-export runtime cannot safely host server-side sessions or a backend-for-frontend. See [the platform experience architecture](docs/architecture/platform-experience.md) and [product roadmap](docs/roadmap.md) for the planned runtime and authentication boundary. Never embed the admin bearer token in client-side JavaScript.
+The public frontend includes a product landing page, documentation overview, local quickstart and API reference overview. Public routes are statically rendered. The backend now has the single-admin identity/session foundation; the secure interactive Admin console remains disabled until the Next.js server runtime and same-origin BFF are implemented. Never embed the admin bearer token in client-side JavaScript.
 
 ## Production readiness gaps
 
