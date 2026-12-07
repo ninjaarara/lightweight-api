@@ -69,7 +69,10 @@ export async function backendAdminRequest(
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token}`,
     Accept: "application/json",
+    Cookie: request.headers.get("cookie") ?? "",
   };
+  const csrf = request.headers.get("x-csrf-token");
+  if (csrf) headers["X-CSRF-Token"] = csrf;
   if (identity?.id) headers["X-Admin-Actor"] = identity.id;
   if (method !== "GET" && method !== "HEAD") headers["Content-Type"] = "application/json";
 
