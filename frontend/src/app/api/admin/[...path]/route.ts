@@ -1,0 +1,95 @@
+import { NextRequest, NextResponse } from "next/server";
+import { backendAdminRequest, unauthorized, validateSession } from "@/lib/admin-bff";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+type RouteContext = { params: Promise<{ path: string[] }> };
+
+export async function GET(request: NextRequest, context: RouteContext) {
+  const { path } = await context.params;
+  const target = path.join("/");
+
+  if (target === "me") {
+    const response = await validateSession(request);
+    const body = await response.text();
+    return new NextResponse(body, {
+      status: response.status,
+      headers: {
+        "Content-Type": response.headers.get("content-type") ?? "application/json",
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  if (target === "resources") {
+    return backendAdminRequest(request, "/api/v1/resources", "GET");
+  }
+  if (target === "overview") {
+    return backendAdminRequest(request, "/api/v1/admin/overview", "GET");
+  }
+  return NextResponse.json({ error: "not found" }, { status: 404 });
+}
+
+export async function POST(request: NextRequest, context: RouteContext) {
+  const { path } = await context.params;
+  const target = path.join("/");
+
+  if (target === "login") {
+    const apiBase = (process.env.API_INTERNAL_URL ?? "http://127.0.0.1:8080").replace(/\/$/, "");
+    const upstream = await fetch(`${apiBase}/api/v1/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "User-Agent": request.headers.get("user-agent") ?? "" },
+      body: await request.text(),
+      cache: "no-store",
+    }).catch(() => null);
+
+    if (!upstream) return NextResponse.json({ error: "authentication service unavailable" }, { status: 502 });
+    const response = NextResponse.json(await upstream.json().catch(() => ({ error: "invalid authentication response" })), {
+      status: upstream.status,
+      headers: { "Cache-Control": "no-store" },
+    });
+    for (const cookie of upstream.headers.getSetCookie()) response.headers.append("Set-Cookie", cookie);
+    return response;
+  }
+
+  if (target === "logout") {
+    const session = await validateSession(request);
+    if (!session.ok) return unauthorized();
+
+    const apiBase = (process.env.API_INTERNAL_URL ?? "http://127.0.0.1:8080").replace(/\/$/, "");
+    const upstream = await fetch(`${apiBase}/api/v1/auth/logout`, {
+      method: "POST",
+      headers: {
+        Cookie: request.headers.get("cookie") ?? "",
+        "X-CSRF-Token": request.headers.get("x-csrf-token") ?? "",
+      },
+      cache: "no-store",
+    }).catch(() => null);
+    if (!upstream) return NextResponse.json({ error: "authentication service unavailable" }, { status: 502 });
+    const response = new NextResponse(null, { status: upstream.status, headers: { "Cache-Control": "no-store" } });
+    for (const cookie of upstream.headers.getSetCookie()) response.headers.append("Set-Cookie", cookie);
+    return response;
+  }
+
+  if (target === "resources") {
+    return backendAdminRequest(request, "/api/v1/resources", "POST");
+  }
+  return NextResponse.json({ error: "not found" }, { status: 404 });
+}
+
+export async function PATCH(request: NextRequest, context: RouteContext) {
+  const { path } = await context.params;
+  if (path.length !== 2 || path[0] !== "resources") {
+    return NextResponse.json({ error: "not found" }, { status: 404 });
+  }
+  return backendAdminRequest(request, `/api/v1/resources/${encodeURIComponent(path[1])}`, "PATCH");
+}
+
+export async function DELETE(request: NextRequest, context: RouteContext) {
+  const { path } = await context.params;
+  if (path.length !== 2 || path[0] !== "resources") {
+    return NextResponse.json({ error: "not found" }, { status: 404 });
+  }
+  return backendAdminRequest(request, `/api/v1/resources/${encodeURIComponent(path[1])}`, "DELETE");
+}
