@@ -29,6 +29,10 @@ export async function GET(request: NextRequest, context: RouteContext) {
   if (target === "overview") {
     return backendAdminRequest(request, "/api/v1/admin/overview", "GET");
   }
+  if (target === "audit") {
+    const query = request.nextUrl.searchParams.toString();
+    return backendAdminRequest(request, `/api/v1/admin/audit${query ? `?${query}` : ""}`, "GET");
+  }
   return NextResponse.json({ error: "not found" }, { status: 404 });
 }
 
