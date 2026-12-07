@@ -12,6 +12,8 @@ A separate browser-session flow is being introduced for the internal Admin appli
 - `GET /api/v1/auth/me` validates the opaque session cookie and returns the administrator identity.
 - `POST /api/v1/auth/verify-csrf` verifies the CSRF token against the active session record.
 - `POST /api/v1/auth/logout` revokes the current session and expires both cookies.
+- `POST /api/v1/auth/password` verifies the current password, stores a new Argon2id hash and revokes all other sessions.
+- `GET /api/v1/admin/sessions` lists active sessions; `DELETE /api/v1/admin/sessions/{id}` revokes another session.
 
 Provision the first administrator by setting `ADMIN_USERNAME` and `ADMIN_PASSWORD` when the service first starts after migration `0002_admin_identity.sql` is applied. The password must be at least 12 characters. Provisioning runs only when the administrator table is empty; subsequent restarts do not overwrite the existing password.
 
@@ -23,10 +25,14 @@ Nginx has a dedicated low-rate limit for the login endpoint. This is an edge con
 
 ## Important boundary
 
-The session endpoints are the identity foundation for the Admin BFF. The BFF checks the request Origin and asks Rust to verify the CSRF token against the stored session digest before forwarding state-changing resource operations. Existing resource CRUD and legacy admin overview still use the bootstrap Bearer token. Do not call those endpoints directly from browser JavaScript and do not enable the Admin UI until the server-side BFF validates the session before proxying requests.
+The session endpoints are the identity foundation for the Admin BFF. The BFF checks the request Origin and asks Rust to verify the CSRF token against the stored session digest before forwarding state-changing operations. The BFF attaches the validated administrator ID to resource CRUD calls so create/update/delete events can be attributed in the audit log. Password changes and session revocations are also CSRF-protected and audited. Existing resource CRUD and legacy admin overview still use the bootstrap Bearer token. Do not call those endpoints directly from browser JavaScript and do not enable the Admin UI until the server-side BFF validates the session before proxying requests.
 
 This is a single-admin implementation. The database includes an actor role field for a future RBAC extension, but there is no user self-registration or multi-user role management.
 
 ## Production requirements
 
 Keep the API behind Nginx and TLS. Restrict `/metrics` to the local collector or a private network. Add trusted-proxy IP handling before persisting client addresses. Rotate bootstrap credentials after moving operations to the session-based BFF.
+
+## Session and audit operations
+
+The Admin workspace displays active sessions and allows revoking other sessions; the current session is protected from accidental self-revocation. Changing the administrator password requires the current password and revokes every other active session. Resource create, update and delete operations are recorded as audit events with the resource ID/name metadata. Session metadata stores the user agent; client IP attribution is intentionally not enabled until trusted-proxy handling is configured.
