@@ -37,8 +37,9 @@ fi
 
 if [[ -n "$REMOTE" ]]; then
   command -v rclone >/dev/null || { echo "rclone is required when BACKUP_REMOTE is configured" >&2; exit 1; }
-  rclone copy "$OUTPUT" "$REMOTE" --immutable
-  rclone check "$OUTPUT" "$REMOTE" --one-way
+  REMOTE_FILE="${REMOTE%/}/$(basename "$OUTPUT")"
+  rclone copyto "$OUTPUT" "$REMOTE_FILE" --immutable
+  rclone check "$OUTPUT" "$REMOTE_FILE"
 fi
 
 find "$BACKUP_DIR" -type f \( -name 'db-*.dump' -o -name 'db-*.dump.age' \) -mtime "+$RETENTION_DAYS" -delete
