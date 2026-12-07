@@ -527,7 +527,7 @@ async fn admin_host_metrics(State(s): State<AppState>, headers: HeaderMap) -> Ap
         })));
     };
 
-    let (cpu, memory, disk, receive, transmit) = tokio::join!(
+    let (cpu, memory, disk, receive, transmit, nginx_rps, nginx_active, nginx_waiting) = tokio::join!(
         prometheus_instant_query(&s.http, base, "100 * (1 - avg(rate(node_cpu_seconds_total{mode=\"idle\"}[5m])))"),
         prometheus_instant_query(&s.http, base, "100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)"),
         prometheus_instant_query(&s.http, base, "max(100 * (1 - node_filesystem_avail_bytes{fstype!~\"tmpfs|overlay|squashfs\"} / node_filesystem_size_bytes{fstype!~\"tmpfs|overlay|squashfs\"}))"),
@@ -535,7 +535,7 @@ async fn admin_host_metrics(State(s): State<AppState>, headers: HeaderMap) -> Ap
         prometheus_instant_query(&s.http, base, "sum(rate(node_network_transmit_bytes_total{device!~\"lo|veth.*|docker.*|br-.*\"}[5m]))")
     );
 
-    let available = cpu.is_some() || memory.is_some() || disk.is_some() || receive.is_some() || transmit.is_some();
+    let available = cpu.is_some() || memory.is_some() || disk.is_some() || receive.is_some() || transmit.is_some() || nginx_rps.is_some() || nginx_active.is_some() || nginx_waiting.is_some();
     Ok(Json(serde_json::json!({
         "configured": true,
         "available": available,
@@ -544,7 +544,10 @@ async fn admin_host_metrics(State(s): State<AppState>, headers: HeaderMap) -> Ap
         "memory_used_percent": memory,
         "filesystem_used_percent": disk,
         "network_receive_bytes_per_second": receive,
-        "network_transmit_bytes_per_second": transmit
+        "network_transmit_bytes_per_second": transmit,
+        "nginx_requests_per_second": nginx_rps,
+        "nginx_connections_active": nginx_active,
+        "nginx_connections_waiting": nginx_waiting
     })))
 }
 
