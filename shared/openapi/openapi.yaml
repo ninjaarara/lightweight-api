@@ -136,6 +136,16 @@ paths:
       responses:
         "200": { description: Overview }
         "401": { description: Unauthorized }
+  /api/v1/admin/audit:
+    get:
+      summary: List recent administrator audit events
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200": { description: Recent audit events }
+        "401": { description: Unauthorized }
   /api/v1/melolo/categories:
     get:
       summary: Melolo app categories
