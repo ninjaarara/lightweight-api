@@ -6,7 +6,13 @@ Application metrics and host metrics are separate. The Rust API reports request 
 
 Create a dedicated unprivileged `node_exporter` user, install a pinned release binary at `/usr/local/bin/node_exporter`, and install `infrastructure/monitoring/node-exporter.service` as a systemd unit. Review the collector flags for the target host and enable the service.
 
-The provided unit binds to `127.0.0.1:9100`; do not change this to a public interface. If Prometheus runs on another host, use a private network/VPN and firewall allowlisting.
+The provided unit binds to `127.0.0.1:9100`; do not change this to a public interface. Create the `node_exporter` system user and install a pinned official binary before enabling the unit. If Prometheus runs on another host, use a private network/VPN and firewall allowlisting.
+
+## Install Prometheus
+
+Install a pinned Prometheus release at `/usr/local/bin/prometheus`, create a dedicated `prometheus` user and directories, and install `infrastructure/monitoring/prometheus.service` as a systemd unit. Copy both `prometheus.yml` and `alerts.yml` into `/etc/prometheus/`. The provided unit binds its web API to `127.0.0.1:9090` and stores time-series data under `/var/lib/prometheus`.
+
+Set `PROMETHEUS_URL=http://127.0.0.1:9090` in the Rust API environment to let the authenticated Admin dashboard query host metrics. Restart the API after changing its environment.
 
 ## Prometheus scrape jobs
 
