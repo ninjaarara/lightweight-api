@@ -10,7 +10,6 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use subtle::ConstantTimeEq;
 use reqwest::{redirect::Policy, Client};
-use futures_util::StreamExt;
 
 const API_BASE: &str = "https://api.tmtreader.com";
 const CATALOG_BASE: &str = "https://melolo.com";
@@ -250,15 +249,35 @@ async fn stream_proxy(
     }
 
     let stream_url = resolve_stream_url(&s, &slug, &episode_id, p.language.as_deref().unwrap_or("id")).await?;
-    let mut request = s.http.get(&stream_url)
-        .header("Referer", format!("{CATALOG_BASE}/"))
-        .header("User-Agent", UA);
-    if let Some(range) = headers.get(RANGE) {
-        request = request.header(RANGE, range);
-    }
-
-    let upstream = request.send().await
-        .map_err(|_| error(StatusCode::BAD_GATEWAY, "stream upstream unavailable"))?;
+    let mut current_url = reqwest::Url::parse(&stream_url)
+        .map_err(|_| error(StatusCode::BAD_GATEWAY, "invalid upstream stream URL"))?;
+    let upstream = {
+        let mut final_response = None;
+        for _ in 0..=5 {
+            if !allowed_stream_url(current_url.as_str()) {
+                return Err(error(StatusCode::BAD_GATEWAY, "redirected stream host is not allowlisted"));
+            }
+            let mut request = s.http.get(current_url.clone())
+                .header("Referer", format!("{CATALOG_BASE}/"))
+                .header("User-Agent", UA);
+            if let Some(range) = headers.get(RANGE) {
+                request = request.header(RANGE, range);
+            }
+            let response = request.send().await
+                .map_err(|_| error(StatusCode::BAD_GATEWAY, "stream upstream unavailable"))?;
+            if response.status().is_redirection() {
+                let location = response.headers().get(reqwest::header::LOCATION)
+                    .and_then(|v| v.to_str().ok())
+                    .ok_or_else(|| error(StatusCode::BAD_GATEWAY, "upstream redirect missing location"))?;
+                current_url = current_url.join(location)
+                    .map_err(|_| error(StatusCode::BAD_GATEWAY, "invalid upstream redirect"))?;
+                continue;
+            }
+            final_response = Some(response);
+            break;
+        }
+        final_response.ok_or_else(|| error(StatusCode::BAD_GATEWAY, "too many upstream redirects"))?
+    };
     let status = upstream.status();
     if !(status.is_success() || status == StatusCode::PARTIAL_CONTENT) {
         return Err(error(StatusCode::BAD_GATEWAY, "stream upstream rejected the request"));
