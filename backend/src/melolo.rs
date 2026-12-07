@@ -338,3 +338,25 @@ pub fn router(token: Arc<String>) -> Router {
         .route("/api/v1/melolo/app/series/{series_id}", get(video_detail))
         .with_state(state)
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::allowed_stream_url;
+
+    #[test]
+    fn allows_https_melolo_and_known_cdn_hosts() {
+        assert!(allowed_stream_url("https://v1.tiktokcdn.com/video.mp4"));
+        assert!(allowed_stream_url("https://tos-maliva.byteoversea.com/video.m3u8"));
+        assert!(allowed_stream_url("https://melolo.com/media/video.mp4"));
+    }
+
+    #[test]
+    fn rejects_untrusted_schemes_hosts_and_ports() {
+        assert!(!allowed_stream_url("http://melolo.com/video.mp4"));
+        assert!(!allowed_stream_url("https://example.com/video.mp4"));
+        assert!(!allowed_stream_url("https://melolo.com.evil.example/video.mp4"));
+        assert!(!allowed_stream_url("https://127.0.0.1/video.mp4"));
+        assert!(!allowed_stream_url("https://melolo.com:8443/video.mp4"));
+    }
+}
