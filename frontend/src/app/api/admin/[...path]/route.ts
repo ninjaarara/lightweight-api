@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { backendAdminRequest, unauthorized, validateSession } from "@/lib/admin-bff";
+import { backendAdminRequest, unauthorized, validateSession } from "../../../../lib/admin-bff";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
