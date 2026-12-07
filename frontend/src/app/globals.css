@@ -216,3 +216,10 @@ button { font: inherit; }
 .admin-audit-row strong, .admin-audit-row small { display: block; }
 .admin-audit-row strong { font: 11px ui-monospace, monospace; color: var(--text); }
 .admin-audit-row small { margin-top: 3px; color: var(--subtle); font-size: 10px; }
+
+
+.admin-traffic-panel { margin-bottom: 16px; }
+.admin-status-pills { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 18px; }
+.admin-status-pills span { display: inline-flex; align-items: center; gap: 9px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font: 11px ui-monospace, monospace; }
+.admin-status-pills strong { color: var(--accent); }
+.admin-status-pills small { color: var(--subtle); font-size: 11px; }
