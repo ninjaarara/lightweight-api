@@ -1,0 +1,91 @@
+openapi: 3.1.0
+info:
+  title: Lightweight API
+  version: 0.1.0
+  description: Starter REST API. Resource and admin routes require a Bearer admin token.
+servers:
+  - url: http://127.0.0.1:8080
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      security: []
+      summary: Liveness probe
+      responses:
+        "200": { description: Process is alive }
+  /ready:
+    get:
+      security: []
+      summary: Readiness probe including PostgreSQL
+      responses:
+        "200": { description: Ready }
+        "503": { description: Database unavailable }
+  /metrics:
+    get:
+      security: []
+      summary: Prometheus text metrics; restrict at the network or proxy layer
+      responses:
+        "200": { description: Metrics }
+  /api/v1:
+    get:
+      security: []
+      summary: API identity
+      responses:
+        "200": { description: API metadata }
+  /api/v1/resources:
+    get:
+      summary: List resources
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - in: query
+          name: offset
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        "200": { description: Resource list }
+        "401": { description: Unauthorized }
+    post:
+      summary: Create a resource
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 160 }
+                data: { type: object }
+      responses:
+        "201": { description: Created }
+        "400": { description: Invalid input }
+        "401": { description: Unauthorized }
+  /api/v1/resources/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      summary: Update a resource
+      responses:
+        "200": { description: Updated }
+        "404": { description: Not found }
+    delete:
+      summary: Delete a resource
+      responses:
+        "204": { description: Deleted }
+        "404": { description: Not found }
+  /api/v1/admin/overview:
+    get:
+      summary: Admin overview
+      responses:
+        "200": { description: Overview }
+        "401": { description: Unauthorized }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
