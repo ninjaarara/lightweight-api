@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 
 type AdminUser = { id: string; username: string; role: string };
 type Resource = { id: string; name: string; data: Record<string, unknown>; created_at: string };
+type AuditEvent = { id: number; event_type: string; created_at: string; username: string | null; metadata: Record<string, unknown> };
 
 function csrfToken() {
   return document.cookie.split("; ").find((item) => item.startsWith("lapi_csrf="))?.split("=")[1] ?? "";
@@ -21,6 +22,7 @@ export default function AdminPage() {
   const router = useRouter();
   const [user, setUser] = useState<AdminUser | null>(null);
   const [resources, setResources] = useState<Resource[]>([]);
+  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [overview, setOverview] = useState<{ resources: number; database: string } | null>(null);
   const [name, setName] = useState("");
   const [error, setError] = useState("");
@@ -36,13 +38,15 @@ export default function AdminPage() {
       if (!identity.ok) throw new Error("Unable to validate administrator session.");
       setUser(await identity.json());
 
-      const [overviewResponse, resourcesResponse] = await Promise.all([
+      const [overviewResponse, resourcesResponse, auditResponse] = await Promise.all([
         adminFetch("overview"),
         adminFetch("resources?limit=50"),
+        adminFetch("audit?limit=20"),
       ]);
-      if (!overviewResponse.ok || !resourcesResponse.ok) throw new Error("Unable to load API administration data.");
+      if (!overviewResponse.ok || !resourcesResponse.ok || !auditResponse.ok) throw new Error("Unable to load API administration data.");
       setOverview(await overviewResponse.json());
       setResources(await resourcesResponse.json());
+      setAuditEvents(await auditResponse.json());
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "An unexpected error occurred.");
     } finally {
@@ -131,7 +135,14 @@ export default function AdminPage() {
                 </table>
               </div>
             </section>
-            <p className="admin-footnote">Operational metrics, security events and system controls are being added in the next delivery milestones.</p>
+            <section className="admin-panel admin-audit-panel">
+              <div className="admin-section-heading"><div><div className="eyebrow">SECURITY / AUDIT</div><h2>Recent activity</h2><p>Authentication and session events recorded by the API.</p></div><span className="admin-count">{auditEvents.length} events</span></div>
+              <div className="admin-audit-list">
+                {auditEvents.map((event) => <div className="admin-audit-row" key={event.id}><span className="admin-audit-indicator" /><div><strong>{event.event_type}</strong><small>{event.username ?? "System"} · {new Date(event.created_at).toLocaleString()}</small></div></div>)}
+                {auditEvents.length === 0 && <p className="admin-empty">No audit events recorded yet.</p>}
+              </div>
+            </section>
+            <p className="admin-footnote">Host metrics, traffic analytics, rate-limit events and system controls are being added in subsequent milestones.</p>
           </>
         )}
       </div>
