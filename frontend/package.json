@@ -1,11 +1,12 @@
 {
-  "name": "lightweight-api-admin",
-  "version": "0.1.0",
+  "name": "lightweight-api-platform",
+  "version": "0.2.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "next": "^15.0.0",
