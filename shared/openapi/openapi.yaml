@@ -24,7 +24,7 @@ paths:
   /metrics:
     get:
       security: []
-      summary: Prometheus text metrics; restrict at the network or proxy layer
+      summary: Prometheus metrics for request counts, normalized route latency, in-flight requests and database pool; restrict to a private collector
       responses:
         "200": { description: Metrics }
   /api/v1:
