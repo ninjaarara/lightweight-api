@@ -11,7 +11,8 @@ mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 RAW="$BACKUP_DIR/db-$STAMP.dump"
-trap 'rm -f "$RAW"' EXIT
+KEEP_RAW=false
+trap 'if [[ "$KEEP_RAW" != "true" ]]; then rm -f "$RAW"; fi' EXIT
 
 pg_dump --format=custom --no-owner "$DATABASE_URL" > "$RAW"
 pg_restore --list "$RAW" >/dev/null
@@ -24,6 +25,7 @@ if [[ -n "${AGE_RECIPIENT:-}" ]]; then
 elif [[ "${BACKUP_ALLOW_PLAINTEXT:-false}" == "true" ]]; then
   echo "WARNING: creating an unencrypted database backup" >&2
   OUTPUT="$RAW"
+  KEEP_RAW=true
 else
   echo "Set AGE_RECIPIENT for encrypted backups, or explicitly set BACKUP_ALLOW_PLAINTEXT=true for a controlled local-only backup." >&2
   exit 1
