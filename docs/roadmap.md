@@ -4,7 +4,7 @@ This roadmap follows the agreed product decisions: developer platform and intern
 
 ## Delivery principles
 
-- Ship coherent increments behind a dedicated feature branch and reviewable commits.
+- Ship coherent, reviewable commits directly to the repository's `main` branch as requested; do not create a Pull Request workflow for this solo project.
 - Keep the public developer experience separate from privileged operations.
 - Implement backend data contracts before presenting operational dashboards.
 - Never expose bootstrap secrets to the browser.
@@ -27,7 +27,7 @@ This roadmap follows the agreed product decisions: developer platform and intern
 
 ## Current increment
 
-**M0 + M1 + initial M2, M3 identity, first M4 Admin workspace, and initial M5 application instrumentation are implemented** on the platform experience foundation branch:
+**M0 + M1 + initial M2, M3 identity, M4 Admin workspace, and M5 application/host instrumentation are implemented** on `main` (implementation still requires final acceptance verification):
 
 - Replace the frontend placeholder with a product landing page.
 - Add shared navigation, footer and a persistent light/dark theme switch.
@@ -37,7 +37,9 @@ This roadmap follows the agreed product decisions: developer platform and intern
 - Add Argon2id single-admin provisioning, opaque sessions, CSRF-protected logout and audit events.
 - Add a Node.js Next runtime, private server-side BFF and protected Admin resource-management screen.
 - Route Admin and BFF requests through Nginx to the private Next.js service.
-- Instrument HTTP request counters, latency histograms, in-flight requests and database pool gauges; add a private Prometheus scrape template.
+- Instrument HTTP request counters, latency histograms, in-flight requests and database pool gauges; add Node Exporter, private Prometheus host queries and baseline alert rules.
+- Add resource CRUD audit attribution, active session listing/revocation and administrator password rotation.
+- Add age-encrypted database backup support, optional off-host rclone copy verification, TLS deployment template and CrowdSec integration runbook.
 
 ## Deferred by design
 
