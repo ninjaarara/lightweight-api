@@ -1,5 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap");
-
 :root {
   color-scheme: dark;
   --bg: #090d16;
@@ -38,7 +36,7 @@
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.7 "Manrope", ui-sans-serif, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.7 ui-sans-serif, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
 a { color: inherit; text-decoration: none; }
 button { font: inherit; }
 ::selection { background: var(--accent-soft); }
@@ -57,7 +55,7 @@ button { font: inherit; }
 .button:hover { transform: translateY(-1px); border-color: var(--accent); }
 .button-primary { color: #07111f; border-color: transparent; background: linear-gradient(120deg, #a9ceff, #6da4ff); }
 .button-quiet { background: var(--surface); }
-.eyebrow { display: inline-flex; align-items: center; gap: 9px; color: var(--accent); font: 700 10px/1.4 "DM Mono", monospace; letter-spacing: .13em; text-transform: uppercase; }
+.eyebrow { display: inline-flex; align-items: center; gap: 9px; color: var(--accent); font: 700 10px/1.4 ui-monospace, SFMono-Regular, monospace; letter-spacing: .13em; text-transform: uppercase; }
 .eyebrow-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 4px color-mix(in srgb, var(--success) 15%, transparent); }
 .hero { padding: 104px 0 88px; position: relative; }
 .hero:before { content: ""; position: absolute; width: 650px; height: 520px; top: -210px; right: -170px; background: radial-gradient(ellipse, rgba(76, 141, 245, .17), transparent 68%); pointer-events: none; }
