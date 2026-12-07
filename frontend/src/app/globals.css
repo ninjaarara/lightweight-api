@@ -207,3 +207,12 @@ button { font: inherit; }
   .admin-user { align-self: stretch; }
   .admin-login-card { padding: 25px; }
 }
+
+
+.admin-audit-panel { margin-top: 16px; }
+.admin-audit-list { margin-top: 18px; }
+.admin-audit-row { display: flex; align-items: center; gap: 12px; padding: 13px 0; border-top: 1px solid var(--line); }
+.admin-audit-indicator { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: var(--success); }
+.admin-audit-row strong, .admin-audit-row small { display: block; }
+.admin-audit-row strong { font: 11px ui-monospace, monospace; color: var(--text); }
+.admin-audit-row small { margin-top: 3px; color: var(--subtle); font-size: 10px; }
