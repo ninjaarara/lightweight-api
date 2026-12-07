@@ -61,6 +61,8 @@ export async function POST(request: NextRequest, context: RouteContext) {
   if (target === "logout") {
     const session = await validateSession(request);
     if (!session.ok) return unauthorized();
+    const { csrfValid } = await import("../../../../lib/admin-bff");
+    if (!(await csrfValid(request))) return NextResponse.json({ error: "csrf validation failed" }, { status: 403 });
 
     const apiBase = (process.env.API_INTERNAL_URL ?? "http://127.0.0.1:8080").replace(/\/$/, "");
     const upstream = await fetch(`${apiBase}/api/v1/auth/logout`, {
