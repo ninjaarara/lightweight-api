@@ -1,0 +1,58 @@
+groups:
+  - name: lightweight-api
+    rules:
+      - alert: LightweightApiTargetDown
+        expr: up{job="lightweight-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Lightweight API scrape target is down
+          description: Prometheus has been unable to scrape the API for more than two minutes.
+
+      - alert: LightweightApiHighServerErrorRate
+        expr: |
+          (
+            sum(rate(http_requests_total{job="lightweight-api",status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(http_requests_total{job="lightweight-api"}[5m])), 0.001)
+          ) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: API 5xx ratio is above 5 percent
+          description: More than five percent of observed requests returned server errors for ten minutes.
+
+      - alert: LightweightApiHighP95Latency
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(http_request_duration_seconds_bucket{job="lightweight-api"}[5m]))
+          ) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: API p95 latency exceeds one second
+          description: Tune this threshold to the service's actual latency objective.
+
+      - alert: LightweightApiHostMemoryLow
+        expr: |
+          100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 90
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Host memory usage is above 90 percent
+          description: Check memory pressure and process-level usage.
+
+      - alert: LightweightApiHostDiskLow
+        expr: |
+          100 * (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs"}) > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Host filesystem usage is above 85 percent
+          description: Check backup retention and available disk capacity.
