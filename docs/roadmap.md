@@ -27,15 +27,16 @@ This roadmap follows the agreed product decisions: developer platform and intern
 
 ## Current increment
 
-**M0 + M1 + initial M2** are in progress on the platform experience foundation branch:
+**M0 + M1 + initial M2 are implemented; M3 and the first slice of M4 are in progress** on the platform experience foundation branch:
 
 - Replace the frontend placeholder with a product landing page.
 - Add shared navigation, footer and a persistent light/dark theme switch.
 - Add documentation landing, local quickstart and core endpoint overview.
 - Add a platform architecture decision record for the future secure admin runtime.
 - Extend CI to include frontend lint, typecheck and production build.
-
-The admin UI is intentionally not enabled in this increment. Its session API and runtime migration must land before protected screens are exposed.
+- Add Argon2id single-admin provisioning, opaque sessions, CSRF-protected logout and audit events.
+- Add a Node.js Next runtime, private server-side BFF and protected Admin resource-management screen.
+- Route Admin and BFF requests through Nginx to the private Next.js service.
 
 ## Deferred by design
 
