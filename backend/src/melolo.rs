@@ -180,26 +180,6 @@ async fn episodes(State(s): State<MeloloState>, headers: HeaderMap, Path(slug): 
     Ok(Json(json!({"slug": slug, "series": info, "episodes": list})))
 }
 
-async fn stream(State(s): State<MeloloState>, headers: HeaderMap, Path((slug, episode_id)): Path<(String, String)>, Query(p): Query<LanguageQuery>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_auth(&headers, &s)?;
-    if !valid_slug(&slug) || !valid_id(&episode_id) { return Err(error(StatusCode::BAD_REQUEST, "invalid slug or episode id")); }
-    let data = series_data(&s, &slug, p.language.as_deref().unwrap_or("id"), Some(&episode_id)).await?;
-    let episodes = data.get("data").and_then(Value::as_array).and_then(|a| a.first())
-        .and_then(|x| x.get("episode_list")).and_then(Value::as_array);
-    let item = episodes.and_then(|xs| xs.iter().find(|x| x.get("episode_id").map(|v| v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string())).as_deref() == Some(episode_id.as_str())));
-    let Some(item) = item else { return Err(error(StatusCode::NOT_FOUND, "episode not found")); };
-    let stream_url = item.get("url").and_then(Value::as_str).unwrap_or("");
-    if stream_url.is_empty() { return Err(error(StatusCode::NOT_FOUND, "stream URL unavailable")); }
-    Ok(Json(json!({
-        "series_slug": slug,
-        "episode_id": episode_id,
-        "stream_url": stream_url,
-        "referer": format!("{CATALOG_BASE}/"),
-        "expires_at": null,
-        "note": "URL is obtained on demand; expiry is not provided by the upstream response."
-    })))
-}
-
 fn allowed_stream_url(raw: &str) -> bool {
     let Ok(url) = reqwest::Url::parse(raw) else { return false };
     if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() || url.port().is_some() {
@@ -237,7 +217,7 @@ async fn resolve_stream_url(
     Ok(stream_url.to_owned())
 }
 
-async fn stream_proxy(
+async fn stream(
     State(s): State<MeloloState>,
     headers: HeaderMap,
     Path((slug, episode_id)): Path<(String, String)>,
@@ -279,7 +259,7 @@ async fn stream_proxy(
         final_response.ok_or_else(|| error(StatusCode::BAD_GATEWAY, "too many upstream redirects"))?
     };
     let status = upstream.status();
-    if !(status.is_success() || status == StatusCode::PARTIAL_CONTENT) {
+    if !(status.is_success() || status == StatusCode::RANGE_NOT_SATISFIABLE) {
         return Err(error(StatusCode::BAD_GATEWAY, "stream upstream rejected the request"));
     }
 
@@ -332,7 +312,6 @@ pub fn router(token: Arc<String>) -> Router {
         .route("/api/v1/melolo/series/{slug}", get(series))
         .route("/api/v1/melolo/series/{slug}/episodes", get(episodes))
         .route("/api/v1/melolo/series/{slug}/episodes/{episode_id}/stream", get(stream))
-        .route("/api/v1/melolo/series/{slug}/episodes/{episode_id}/proxy", get(stream_proxy))
         .route("/api/v1/melolo/books/{book_id}", get(book_detail))
         .route("/api/v1/melolo/books/{book_id}/directory", get(directory))
         .route("/api/v1/melolo/app/series/{series_id}", get(video_detail))
