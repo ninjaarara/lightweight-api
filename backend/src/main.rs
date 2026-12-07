@@ -111,10 +111,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/v1/resources", get(list_resources).post(create_resource))
         .route("/api/v1/resources/{id}", patch(update_resource).delete(delete_resource))
         .route("/api/v1/admin/overview", get(admin_overview))
+        .with_state(state)
         .merge(melolo::router(admin_token))
         .layer(RequestBodyLimitLayer::new(1024 * 1024))
-        .layer(TraceLayer::new_for_http())
-        .with_state(state);
+        .layer(TraceLayer::new_for_http());
     let host = env::var("APP_HOST").unwrap_or_else(|_| "127.0.0.1".into());
     let port = env::var("APP_PORT").unwrap_or_else(|_| "8080".into()).parse::<u16>()?;
     let addr: SocketAddr = format!("{host}:{port}").parse()?;
