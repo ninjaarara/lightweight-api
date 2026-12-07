@@ -50,6 +50,14 @@ export async function POST(request: NextRequest, context: RouteContext) {
   const target = path.join("/");
 
   if (target === "login") {
+    const origin = request.headers.get("origin");
+    try {
+      if (!origin || new URL(origin).origin !== new URL(request.url).origin) {
+        return NextResponse.json({ error: "origin validation failed" }, { status: 403 });
+      }
+    } catch {
+      return NextResponse.json({ error: "origin validation failed" }, { status: 403 });
+    }
     const apiBase = (process.env.API_INTERNAL_URL ?? "http://127.0.0.1:8080").replace(/\/$/, "");
     const upstream = await fetch(`${apiBase}/api/v1/auth/login`, {
       method: "POST",
