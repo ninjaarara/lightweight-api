@@ -23,7 +23,8 @@ export async function GET(request: NextRequest, context: RouteContext) {
   }
 
   if (target === "resources") {
-    return backendAdminRequest(request, "/api/v1/resources", "GET");
+    const query = request.nextUrl.searchParams.toString();
+    return backendAdminRequest(request, `/api/v1/resources${query ? `?${query}` : ""}`, "GET");
   }
   if (target === "overview") {
     return backendAdminRequest(request, "/api/v1/admin/overview", "GET");
