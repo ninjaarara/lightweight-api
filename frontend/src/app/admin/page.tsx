@@ -8,7 +8,7 @@ type Resource = { id: string; name: string; data: Record<string, unknown>; creat
 type AuditEvent = { id: number; event_type: string; created_at: string; username: string | null; metadata: Record<string, unknown> };
 type AdminSession = { id: string; created_at: string; expires_at: string; last_seen_at: string; user_agent: string | null; current: boolean };
 type Monitoring = { generated_at: number; request_total: number; requests_in_flight: number; latency: { average_ms: number | null; p50_ms: number | null; p95_ms: number | null; p99_ms: number | null; observations: number }; status_counts: Record<string, number>; database_pool: { size: number; idle: number } };
-type HostMetrics = { configured: boolean; generated_at: number; cpu_usage_percent?: number | null; memory_used_percent?: number | null; filesystem_used_percent?: number | null; network_receive_bytes_per_second?: number | null; network_transmit_bytes_per_second?: number | null; message?: string };
+type HostMetrics = { configured: boolean; available?: boolean; generated_at: number; cpu_usage_percent?: number | null; memory_used_percent?: number | null; filesystem_used_percent?: number | null; network_receive_bytes_per_second?: number | null; network_transmit_bytes_per_second?: number | null; message?: string };
 
 function csrfToken() {
   return document.cookie.split("; ").find((item) => item.startsWith("lapi_csrf="))?.split("=")[1] ?? "";
@@ -189,15 +189,15 @@ export default function AdminPage() {
             </div>
 
             <section className="admin-panel">
-              <div className="admin-section-heading"><div><div className="eyebrow">HOST / INFRASTRUCTURE</div><h2>Live host telemetry</h2><p>CPU, memory, filesystem and network rates from the private Prometheus collector.</p></div><span className="admin-count">{hostMetrics?.configured ? "Collector connected" : "Not configured"}</span></div>
-              {hostMetrics?.configured ? (
+              <div className="admin-section-heading"><div><div className="eyebrow">HOST / INFRASTRUCTURE</div><h2>Live host telemetry</h2><p>CPU, memory, filesystem and network rates from the private Prometheus collector.</p></div><span className="admin-count">{hostMetrics?.available ? "Live data" : hostMetrics?.configured ? "No data" : "Not configured"}</span></div>
+              {hostMetrics?.configured && hostMetrics.available ? (
                 <div className="admin-stat-grid">
                   <article className="admin-stat"><span>CPU usage</span><strong>{hostMetrics.cpu_usage_percent != null ? `${hostMetrics.cpu_usage_percent.toFixed(1)}%` : "—"}</strong><small>5-minute average</small></article>
                   <article className="admin-stat"><span>Memory used</span><strong>{hostMetrics.memory_used_percent != null ? `${hostMetrics.memory_used_percent.toFixed(1)}%` : "—"}</strong><small>Available memory basis</small></article>
                   <article className="admin-stat"><span>Filesystem used</span><strong>{hostMetrics.filesystem_used_percent != null ? `${hostMetrics.filesystem_used_percent.toFixed(1)}%` : "—"}</strong><small>Maximum mounted filesystem</small></article>
                   <article className="admin-stat"><span>Network throughput</span><strong>{hostMetrics.network_receive_bytes_per_second != null ? `${(hostMetrics.network_receive_bytes_per_second / 1024 / 1024).toFixed(2)} MB/s` : "—"}</strong><small>RX · TX {hostMetrics.network_transmit_bytes_per_second != null ? `${(hostMetrics.network_transmit_bytes_per_second / 1024 / 1024).toFixed(2)} MB/s` : "—"}</small></article>
                 </div>
-              ) : <p className="admin-empty">Host collector is not connected. Configure Node Exporter, Prometheus and PROMETHEUS_URL using the host-monitoring runbook; no sample values are shown.</p>}
+              ) : <p className="admin-empty">Host metrics are unavailable. Configure Node Exporter, Prometheus and PROMETHEUS_URL using the host-monitoring runbook; the dashboard never substitutes sample values.</p>}
             </section>
 
             <section className="admin-panel admin-traffic-panel">
