@@ -14,6 +14,10 @@ Install a pinned Prometheus release at `/usr/local/bin/prometheus`, create a ded
 
 Set `PROMETHEUS_URL=http://127.0.0.1:9090` in `/etc/lightweight-api/api.env` (the environment file read by `api.service`) to let the authenticated Admin dashboard query host metrics. Restart the Rust API after changing its environment.
 
+## Nginx connection and request telemetry
+
+The Nginx site configuration includes a separate loopback-only status listener at `127.0.0.1:8081/nginx_status`. Install a pinned official Nginx Prometheus Exporter binary at `/usr/local/bin/nginx-prometheus-exporter`, create an unprivileged `nginx-exporter` user, and enable `infrastructure/monitoring/nginx-exporter.service`. The exporter binds to `127.0.0.1:9113`; it does not expose the Nginx status page publicly.
+
 ## Prometheus scrape jobs
 
 Add the following job to the existing Prometheus configuration:
@@ -33,6 +37,9 @@ Load `infrastructure/monitoring/alerts.yml` as a rule file. Configure an Alertma
 - Filesystem used: `100 * (1 - node_filesystem_avail_bytes / node_filesystem_size_bytes)`
 - Network receive rate: `rate(node_network_receive_bytes_total[5m])`
 - Network transmit rate: `rate(node_network_transmit_bytes_total[5m])`
+- Nginx HTTP request rate: `sum(rate(nginx_http_requests_total[1m]))`
+- Nginx active connections: `nginx_connections_active`
+- Nginx waiting connections: `nginx_connections_waiting`
 
 Network and CPU values are counters; use Prometheus `rate()` over a time window. Do not interpret raw counter values as current throughput.
 
