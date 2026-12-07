@@ -87,7 +87,7 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="section">
+      <section className="section" id="features">
         <div className="container">
           <div className="section-heading">
             <div className="eyebrow">BUILT FOR REAL OPERATIONS</div>
