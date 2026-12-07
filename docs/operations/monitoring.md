@@ -31,7 +31,7 @@ The protected endpoint `GET /api/v1/admin/monitoring` returns the current proces
 
 Install Prometheus Node Exporter using `infrastructure/monitoring/node-exporter.service`. The provided unit binds to loopback port 9100. The Prometheus configuration scrapes both the API and Node Exporter and loads the baseline rules in `alerts.yml`.
 
-Set `PROMETHEUS_URL=http://127.0.0.1:9090` in the Rust API service environment to enable the authenticated `GET /api/v1/admin/host-metrics` endpoint. The Admin BFF exposes this endpoint only after validating the administrator session. It queries Prometheus for five-minute CPU/network rates and current memory/filesystem percentages. If the setting is absent or the collector has no data, the dashboard shows that telemetry is unavailable rather than inventing values.
+Set `PROMETHEUS_URL=http://127.0.0.1:9090` in the Rust API service environment to enable the authenticated `GET /api/v1/admin/host-metrics` endpoint. The Admin BFF exposes this endpoint only after validating the administrator session. It queries Prometheus for five-minute CPU/network rates, current memory/filesystem percentages, Nginx request rate and active/waiting connections. If the setting is absent or the collector has no data, the dashboard shows that telemetry is unavailable rather than inventing values.
 
 Keep Prometheus and Node Exporter on loopback or a private network/VPN. Do not expose either port publicly. See [host monitoring runbook](host-monitoring.md) for installation and query details.
 
