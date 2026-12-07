@@ -10,6 +10,7 @@ Group=lightweight-api
 WorkingDirectory=/opt/lightweight-api/frontend
 EnvironmentFile=/etc/lightweight-api/web.env
 Environment=NODE_ENV=production
+Environment=NEXT_TELEMETRY_DISABLED=1
 Environment=PORT=3000
 ExecStart=/usr/bin/npm run start -- --hostname 127.0.0.1 --port 3000
 Restart=on-failure
@@ -18,7 +19,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/lightweight-api
+ReadWritePaths=/var/lib/lightweight-api /opt/lightweight-api/frontend/.next/cache
 LockPersonality=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 
