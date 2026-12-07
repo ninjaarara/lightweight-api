@@ -6,4 +6,4 @@ Type=oneshot
 User=lightweight-api
 Group=lightweight-api
 EnvironmentFile=/etc/lightweight-api/backup.env
-ExecStart=/opt/lightweight-api/scripts/backup.sh
+ExecStart=/usr/bin/bash /opt/lightweight-api/scripts/backup.sh
