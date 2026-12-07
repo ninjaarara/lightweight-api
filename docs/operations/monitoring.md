@@ -29,7 +29,11 @@ The protected endpoint `GET /api/v1/admin/monitoring` returns the current proces
 
 ## Host metrics
 
-Application metrics do not include host CPU, RAM, filesystem or network throughput. Collect those through Netdata or a Prometheus-compatible node exporter. Keep the monitoring UI behind authentication and a private network/VPN. The Admin UI must display host telemetry as unavailable until a real collector is configured; never substitute zeros or sample values.
+Install Prometheus Node Exporter using `infrastructure/monitoring/node-exporter.service`. The provided unit binds to loopback port 9100. The Prometheus configuration scrapes both the API and Node Exporter and loads the baseline rules in `alerts.yml`.
+
+Set `PROMETHEUS_URL=http://127.0.0.1:9090` in the Rust API service environment to enable the authenticated `GET /api/v1/admin/host-metrics` endpoint. The Admin BFF exposes this endpoint only after validating the administrator session. It queries Prometheus for five-minute CPU/network rates and current memory/filesystem percentages. If the setting is absent or the collector has no data, the dashboard shows that telemetry is unavailable rather than inventing values.
+
+Keep Prometheus and Node Exporter on loopback or a private network/VPN. Do not expose either port publicly. See [host monitoring runbook](host-monitoring.md) for installation and query details.
 
 ## Alerting baseline
 
@@ -42,3 +46,7 @@ Recommended initial alert rules:
 - Host memory pressure, disk exhaustion or unusual network throughput.
 
 Tune thresholds to the deployment workload; do not treat generic values as an established SLO.
+
+## Alert rules
+
+The baseline rules in `infrastructure/monitoring/alerts.yml` cover target availability, sustained 5xx ratio, p95 latency, host memory and filesystem usage. Load them through the provided Prometheus configuration and configure an Alertmanager receiver outside the repository. Tune thresholds to the workload before treating them as an SLO.
