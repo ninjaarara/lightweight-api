@@ -1,0 +1,139 @@
+"use client";
+
+import { FormEvent, useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+
+type AdminUser = { id: string; username: string; role: string };
+type Resource = { id: string; name: string; data: Record<string, unknown>; created_at: string };
+
+function csrfToken() {
+  return document.cookie.split("; ").find((item) => item.startsWith("lapi_csrf="))?.split("=")[1] ?? "";
+}
+
+async function adminFetch(path: string, init: RequestInit = {}) {
+  const method = (init.method ?? "GET").toUpperCase();
+  const headers = new Headers(init.headers);
+  if (!["GET", "HEAD"].includes(method)) headers.set("X-CSRF-Token", csrfToken());
+  return fetch(`/api/admin/${path}`, { ...init, headers, credentials: "same-origin", cache: "no-store" });
+}
+
+export default function AdminPage() {
+  const router = useRouter();
+  const [user, setUser] = useState<AdminUser | null>(null);
+  const [resources, setResources] = useState<Resource[]>([]);
+  const [overview, setOverview] = useState<{ resources: number; database: string } | null>(null);
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const identity = await adminFetch("me");
+      if (identity.status === 401) { router.replace("/admin/login/"); return; }
+      if (!identity.ok) throw new Error("Unable to validate administrator session.");
+      setUser(await identity.json());
+
+      const [overviewResponse, resourcesResponse] = await Promise.all([
+        adminFetch("overview"),
+        adminFetch("resources?limit=50"),
+      ]);
+      if (!overviewResponse.ok || !resourcesResponse.ok) throw new Error("Unable to load API administration data.");
+      setOverview(await overviewResponse.json());
+      setResources(await resourcesResponse.json());
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "An unexpected error occurred.");
+    } finally {
+      setLoading(false);
+    }
+  }, [router]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function createResource(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!name.trim()) return;
+    setSaving(true);
+    setError("");
+    try {
+      const response = await adminFetch("resources", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: name.trim(), data: {} }),
+      });
+      if (!response.ok) throw new Error("Resource could not be created.");
+      setName("");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to create resource.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function deleteResource(id: string) {
+    if (!window.confirm("Delete this resource? This action cannot be undone.")) return;
+    const response = await adminFetch(`resources/${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (!response.ok) { setError("Resource could not be deleted."); return; }
+    await load();
+  }
+
+  async function logout() {
+    await adminFetch("logout", { method: "POST" });
+    router.replace("/admin/login/");
+    router.refresh();
+  }
+
+  return (
+    <main className="admin-page">
+      <div className="admin-container">
+        <div className="admin-topbar">
+          <div>
+            <div className="eyebrow">LIGHTWEIGHT API / CONTROL PLANE</div>
+            <h1>Administration</h1>
+            <p>Private operations workspace for your API platform.</p>
+          </div>
+          <div className="admin-user">
+            <span className="admin-avatar">{user?.username.slice(0, 1).toUpperCase() ?? "A"}</span>
+            <span><strong>{user?.username ?? "Administrator"}</strong><small>Single admin</small></span>
+            <button className="button button-quiet" onClick={logout} type="button">Sign out</button>
+          </div>
+        </div>
+
+        {error && <div className="admin-alert" role="alert">{error}</div>}
+        {loading ? <div className="admin-panel admin-loading">Loading secure workspace…</div> : (
+          <>
+            <div className="admin-stat-grid">
+              <article className="admin-stat"><span>API resources</span><strong>{overview?.resources ?? "—"}</strong><small>Current database count</small></article>
+              <article className="admin-stat"><span>Database</span><strong className="admin-status">{overview?.database ?? "—"}</strong><small>Backend-reported state</small></article>
+              <article className="admin-stat"><span>Signed in as</span><strong className="admin-stat-user">{user?.username ?? "—"}</strong><small>Role: {user?.role ?? "—"}</small></article>
+            </div>
+
+            <section className="admin-panel">
+              <div className="admin-section-heading">
+                <div><div className="eyebrow">API MANAGEMENT</div><h2>Resources</h2><p>Manage records stored by the API.</p></div>
+                <span className="admin-count">{resources.length} shown</span>
+              </div>
+              <form className="admin-create-form" onSubmit={createResource}>
+                <label htmlFor="resource-name">Create resource</label>
+                <div><input id="resource-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={160} placeholder="Resource name" required /><button className="button button-primary" disabled={saving || !name.trim()} type="submit">{saving ? "Creating…" : "Add resource"}</button></div>
+              </form>
+              <div className="admin-table-wrap">
+                <table className="admin-table">
+                  <thead><tr><th>Name</th><th>Identifier</th><th>Created</th><th /></tr></thead>
+                  <tbody>
+                    {resources.map((resource) => <tr key={resource.id}><td><strong>{resource.name}</strong></td><td><code>{resource.id}</code></td><td>{resource.created_at ? new Date(resource.created_at).toLocaleDateString() : "—"}</td><td><button className="admin-delete" type="button" onClick={() => void deleteResource(resource.id)}>Delete</button></td></tr>)}
+                    {resources.length === 0 && <tr><td colSpan={4} className="admin-empty">No resources yet. Create the first one above.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+            <p className="admin-footnote">Operational metrics, security events and system controls are being added in the next delivery milestones.</p>
+          </>
+        )}
+      </div>
+    </main>
+  );
+}
