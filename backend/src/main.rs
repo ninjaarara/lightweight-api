@@ -63,7 +63,10 @@ async fn track_http_metrics(
     request: Request,
     next: Next,
 ) -> Response {
-    let method = request.method().as_str().to_owned();
+    let method = match request.method().as_str() {
+        "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS" => request.method().as_str().to_owned(),
+        _ => "OTHER".to_owned(),
+    };
     let route = request.extensions().get::<MatchedPath>()
         .map(|matched| matched.as_str().to_owned())
         .unwrap_or_else(|| "unmatched".to_owned());
