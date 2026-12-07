@@ -119,3 +119,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     axum::serve(listener, app).with_graceful_shutdown(async { let _ = tokio::signal::ctrl_c().await; }).await?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bearer_token_must_match_exactly() {
+        let mut headers = HeaderMap::new();
+        headers.insert(AUTHORIZATION, "Bearer unit-test-secret".parse().unwrap());
+        assert!(authorized(&headers, "unit-test-secret"));
+        assert!(!authorized(&headers, "different-secret"));
+    }
+
+    #[test]
+    fn missing_or_malformed_authorization_is_rejected() {
+        let headers = HeaderMap::new();
+        assert!(!authorized(&headers, "unit-test-secret"));
+        let mut malformed = HeaderMap::new();
+        malformed.insert(AUTHORIZATION, "Basic abc".parse().unwrap());
+        assert!(!authorized(&malformed, "unit-test-secret"));
+    }
+}
