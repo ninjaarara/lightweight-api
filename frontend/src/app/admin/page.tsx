@@ -8,7 +8,7 @@ type Resource = { id: string; name: string; data: Record<string, unknown>; creat
 type AuditEvent = { id: number; event_type: string; created_at: string; username: string | null; metadata: Record<string, unknown> };
 type AdminSession = { id: string; created_at: string; expires_at: string; last_seen_at: string; user_agent: string | null; current: boolean };
 type Monitoring = { generated_at: number; request_total: number; requests_in_flight: number; latency: { average_ms: number | null; p50_ms: number | null; p95_ms: number | null; p99_ms: number | null; observations: number }; status_counts: Record<string, number>; database_pool: { size: number; idle: number } };
-type HostMetrics = { configured: boolean; available?: boolean; generated_at: number; cpu_usage_percent?: number | null; memory_used_percent?: number | null; filesystem_used_percent?: number | null; network_receive_bytes_per_second?: number | null; network_transmit_bytes_per_second?: number | null; message?: string };
+type HostMetrics = { configured: boolean; available?: boolean; generated_at: number; cpu_usage_percent?: number | null; memory_used_percent?: number | null; filesystem_used_percent?: number | null; network_receive_bytes_per_second?: number | null; network_transmit_bytes_per_second?: number | null; nginx_requests_per_second?: number | null; nginx_connections_active?: number | null; nginx_connections_waiting?: number | null; message?: string };
 
 function csrfToken() {
   return document.cookie.split("; ").find((item) => item.startsWith("lapi_csrf="))?.split("=")[1] ?? "";
