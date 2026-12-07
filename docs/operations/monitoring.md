@@ -25,7 +25,7 @@ The sample configuration in `infrastructure/monitoring/prometheus.yml` assumes P
 
 ## Admin monitoring summary
 
-The protected endpoint `GET /api/v1/admin/monitoring` returns the current process request counter total, in-flight requests, average latency, an estimated p95 from histogram buckets, status-class counts and PostgreSQL pool size/idle count. The Admin page refreshes this summary every 10 seconds. It is a process-lifetime view: counters reset when the API process restarts. Use Prometheus for durable time-series history, rates and alert evaluation.
+The protected endpoint `GET /api/v1/admin/monitoring` returns the current process request counter total, in-flight requests, average latency, estimated p50/p95/p99 values from histogram buckets, status-class counts and PostgreSQL pool size/idle count. The Admin page refreshes this summary every 10 seconds. It is a process-lifetime view: counters reset when the API process restarts. Use Prometheus for durable time-series history, rates and alert evaluation.
 
 ## Host metrics
 
