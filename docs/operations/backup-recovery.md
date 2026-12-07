@@ -8,7 +8,7 @@ Install PostgreSQL client tools, `age`, and (when using off-host storage) `rclon
 2. Create `/var/backups/lightweight-api` owned by the service account with mode 0700.
 3. Copy `infrastructure/systemd/backup.env.example` to `/etc/lightweight-api/backup.env`; replace the database connection and age recipient.
 4. Set file ownership to root and mode 0600. Do not commit this file.
-5. For off-host copies, configure an rclone remote with a dedicated least-privilege credential, store its config at a root-readable path, set `BACKUP_REMOTE` and `RCLONE_CONFIG`, and keep the remote encrypted at rest as an additional layer. The script refuses off-host upload unless age encryption is enabled.
+5. For off-host copies, configure an rclone remote with a dedicated least-privilege credential, store its config at `/var/lib/lightweight-api/rclone.conf` owned by the `lightweight-api` service account with mode 0600 (OAuth remotes may need to refresh tokens), set `BACKUP_REMOTE` and `RCLONE_CONFIG`, and keep the remote encrypted at rest as an additional layer. The script refuses off-host upload unless age encryption is enabled.
 6. Install `backup.service` and `backup.timer`; enable the timer and inspect its first run and logs.
 
 The script validates the PostgreSQL custom-format dump before encryption, encrypts it with age, optionally uploads and checks the remote copy, and applies local retention. Plaintext backups are disabled unless explicitly enabled for a controlled local-only recovery case.
