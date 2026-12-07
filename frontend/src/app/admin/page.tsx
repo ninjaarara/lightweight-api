@@ -111,6 +111,18 @@ export default function AdminPage() {
     if (!response.ok) { setError("Resource could not be deleted."); return; }
     await load();
   }
+  async function renameResource(resource: Resource) {
+    const nextName = window.prompt("New resource name", resource.name);
+    if (nextName === null || !nextName.trim() || nextName.trim() === resource.name) return;
+    const response = await adminFetch(`resources/${encodeURIComponent(resource.id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: nextName.trim() }),
+    });
+    if (!response.ok) { setError("Resource could not be updated."); return; }
+    await load();
+  }
+
 
   async function logout() {
     await adminFetch("logout", { method: "POST" });
@@ -204,9 +216,9 @@ export default function AdminPage() {
               </form>
               <div className="admin-table-wrap">
                 <table className="admin-table">
-                  <thead><tr><th>Name</th><th>Identifier</th><th>Created</th><th /></tr></thead>
+                  <thead><tr><th>Name</th><th>Identifier</th><th>Created</th><th>Actions</th></tr></thead>
                   <tbody>
-                    {resources.map((resource) => <tr key={resource.id}><td><strong>{resource.name}</strong></td><td><code>{resource.id}</code></td><td>{resource.created_at ? new Date(resource.created_at).toLocaleDateString() : "—"}</td><td><button className="admin-delete" type="button" onClick={() => void deleteResource(resource.id)}>Delete</button></td></tr>)}
+                    {resources.map((resource) => <tr key={resource.id}><td><strong>{resource.name}</strong></td><td><code>{resource.id}</code></td><td>{resource.created_at ? new Date(resource.created_at).toLocaleDateString() : "—"}</td><td><div className="admin-row-actions"><button className="admin-delete" type="button" onClick={() => void renameResource(resource)}>Edit</button><button className="admin-delete" type="button" onClick={() => void deleteResource(resource.id)}>Delete</button></div></td></tr>)}
                     {resources.length === 0 && <tr><td colSpan={4} className="admin-empty">No resources yet. Create the first one above.</td></tr>}
                   </tbody>
                 </table>
