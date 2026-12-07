@@ -28,10 +28,61 @@ const SESSION_COOKIE: &str = "lapi_session";
 const CSRF_COOKIE: &str = "lapi_csrf";
 
 #[derive(Clone)]
+struct AppMetrics {
+    registry: Registry,
+    requests: IntCounterVec,
+    duration: HistogramVec,
+    in_flight: IntGauge,
+}
+
+impl AppMetrics {
+    fn new() -> Result<Self, prometheus::Error> {
+        let registry = Registry::new();
+        let requests = IntCounterVec::new(
+            Opts::new("http_requests_total", "Total HTTP requests by method, normalized route and status."),
+            &["method", "route", "status"],
+        )?;
+        let duration = HistogramVec::new(
+            HistogramOpts::new("http_request_duration_seconds", "HTTP request duration in seconds.")
+                .buckets(vec![0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0]),
+            &["method", "route"],
+        )?;
+        let in_flight = IntGauge::new("http_requests_in_flight", "Number of HTTP requests currently being processed.")?;
+        let api_up = IntGauge::new("api_up", "API process health indicator.")?;
+        api_up.set(1);
+        registry.register(Box::new(requests.clone()))?;
+        registry.register(Box::new(duration.clone()))?;
+        registry.register(Box::new(in_flight.clone()))?;
+        registry.register(Box::new(api_up))?;
+        Ok(Self { registry, requests, duration, in_flight })
+    }
+}
+
+async fn track_http_metrics(
+    State(metrics): State<AppMetrics>,
+    request: Request<Body>,
+    next: Next,
+) -> Response {
+    let method = request.method().as_str().to_owned();
+    let route = request.extensions().get::<MatchedPath>()
+        .map(|matched| matched.as_str().to_owned())
+        .unwrap_or_else(|| "unmatched".to_owned());
+    metrics.in_flight.inc();
+    let started = Instant::now();
+    let response = next.run(request).await;
+    metrics.in_flight.dec();
+    let status = response.status().as_u16().to_string();
+    metrics.requests.with_label_values(&[&method, &route, &status]).inc();
+    metrics.duration.with_label_values(&[&method, &route]).observe(started.elapsed().as_secs_f64());
+    response
+}
+
+#[derive(Clone)]
 struct AppState {
     db: PgPool,
     admin_token: Arc<String>,
     cookie_secure: bool,
+    metrics: AppMetrics,
 }
 
 #[derive(Serialize)]
@@ -178,9 +229,20 @@ async fn ready(State(s): State<AppState>) -> ApiResult<Json<Value>> {
     sqlx::query("SELECT 1").execute(&s.db).await.map_err(|_| err(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"))?;
     Ok(Json(serde_json::json!({"status":"ready","database":"ok"})))
 }
-async fn metrics(State(s): State<AppState>) -> String {
-    format!("api_up 1\ndb_pool_connections_idle {}\ndb_pool_connections_size {}\n", s.db.num_idle(), s.db.size())
+async fn metrics(State(s): State<AppState>) -> (StatusCode, [(axum::http::HeaderName, &'static str); 1], String) {
+    let encoder = TextEncoder::new();
+    let mut output = Vec::new();
+    if encoder.encode(&s.metrics.registry.gather(), &mut output).is_err() {
+        return (StatusCode::INTERNAL_SERVER_ERROR, [(axum::http::header::CONTENT_TYPE, "text/plain; charset=utf-8")], "metrics encoding failed".into());
+    }
+    let mut body = String::from_utf8(output).unwrap_or_default();
+    body.push_str(&format!(
+        "# HELP db_pool_connections_idle Idle PostgreSQL connections.\n# TYPE db_pool_connections_idle gauge\ndb_pool_connections_idle {}\n# HELP db_pool_connections_size Total PostgreSQL pool connections.\n# TYPE db_pool_connections_size gauge\ndb_pool_connections_size {}\n",
+        s.db.num_idle(), s.db.size()
+    ));
+    (StatusCode::OK, [(axum::http::header::CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8")], body)
 }
+
 async fn list_resources(State(s): State<AppState>, headers: HeaderMap, Query(p): Query<Pagination>) -> ApiResult<Json<Vec<Value>>> {
     require_admin(&headers, &s)?;
     let limit = p.limit.unwrap_or(50).clamp(1, 100);
@@ -263,11 +325,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     sqlx::migrate!("../database/migrations").run(&db).await?;
     provision_bootstrap_admin(&db).await?;
     let admin_token = Arc::new(admin_token);
+    let metrics = AppMetrics::new()?;
     let state = AppState {
         db,
         admin_token: admin_token.clone(),
         cookie_secure: env::var("COOKIE_SECURE").map(|v| v != "false").unwrap_or(true),
+        metrics,
     };
+    let request_metrics = state.metrics.clone();
     let app = Router::new()
         .route("/health", get(health))
         .route("/ready", get(ready))
