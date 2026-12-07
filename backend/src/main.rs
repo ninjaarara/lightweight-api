@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use sqlx::{postgres::PgPoolOptions, PgPool, Row};
-use std::{env, net::SocketAddr, str::FromStr, sync::Arc, time::Instant};
+use std::{collections::BTreeMap, env, net::SocketAddr, str::FromStr, sync::Arc, time::{Instant, SystemTime, UNIX_EPOCH}};
 use subtle::ConstantTimeEq;
 use tower_http::{limit::RequestBodyLimitLayer, trace::TraceLayer};
 use tracing_subscriber::EnvFilter;
@@ -279,6 +279,75 @@ async fn admin_overview(State(s): State<AppState>, headers: HeaderMap) -> ApiRes
     Ok(Json(serde_json::json!({"resources":count,"database":"connected"})))
 }
 
+async fn admin_monitoring(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    require_admin(&headers, &s)?;
+    let mut request_total = 0.0_f64;
+    let mut requests_in_flight = 0_i64;
+    let mut duration_count = 0_u64;
+    let mut duration_sum = 0.0_f64;
+    let mut latency_buckets: Vec<(f64, u64)> = Vec::new();
+    let mut status_counts = BTreeMap::<String, u64>::new();
+
+    for family in s.metrics.registry.gather() {
+        match family.get_name() {
+            "http_requests_total" => {
+                for metric in family.get_metric() {
+                    request_total += metric.get_counter().get_value();
+                    let status = metric.get_label().iter()
+                        .find(|label| label.get_name() == "status")
+                        .map(|label| label.get_value().to_owned())
+                        .unwrap_or_else(|| "unknown".into());
+                    let class = if status.len() == 3 { format!("{}xx", &status[..1]) } else { "unknown".into() };
+                    *status_counts.entry(class).or_insert(0) += metric.get_counter().get_value() as u64;
+                }
+            }
+            "http_requests_in_flight" => {
+                requests_in_flight = family.get_metric().first().map(|metric| metric.get_gauge().get_value() as i64).unwrap_or(0);
+            }
+            "http_request_duration_seconds" => {
+                for metric in family.get_metric() {
+                    let histogram = metric.get_histogram();
+                    duration_count += histogram.get_sample_count();
+                    duration_sum += histogram.get_sample_sum();
+                    for bucket in histogram.get_bucket() {
+                        let upper = bucket.get_upper_bound();
+                        if let Some((_, count)) = latency_buckets.iter_mut().find(|(bound, _)| (*bound - upper).abs() < f64::EPSILON) {
+                            *count += bucket.get_cumulative_count();
+                        } else {
+                            latency_buckets.push((upper, bucket.get_cumulative_count()));
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    latency_buckets.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    let p95_threshold = (duration_count as f64 * 0.95).ceil() as u64;
+    let p95_ms = latency_buckets.iter()
+        .find(|(upper, count)| upper.is_finite() && *count >= p95_threshold)
+        .map(|(upper, _)| upper * 1000.0);
+    let average_ms = if duration_count > 0 { Some(duration_sum * 1000.0 / duration_count as f64) } else { None };
+    let generated_at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+
+    Ok(Json(serde_json::json!({
+        "generated_at": generated_at,
+        "request_total": request_total as u64,
+        "requests_in_flight": requests_in_flight,
+        "latency": {
+            "average_ms": average_ms,
+            "p95_ms": p95_ms,
+            "observations": duration_count
+        },
+        "status_counts": status_counts,
+        "database_pool": {
+            "size": s.db.size(),
+            "idle": s.db.num_idle()
+        }
+    })))
+}
+
 async fn admin_audit(State(s): State<AppState>, headers: HeaderMap, Query(p): Query<Pagination>) -> ApiResult<Json<Vec<Value>>> {
     require_admin(&headers, &s)?;
     let limit = p.limit.unwrap_or(50).clamp(1, 100);
@@ -346,6 +415,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/v1/resources/{id}", patch(update_resource).delete(delete_resource))
         .route("/api/v1/admin/overview", get(admin_overview))
         .route("/api/v1/admin/audit", get(admin_audit))
+        .route("/api/v1/admin/monitoring", get(admin_monitoring))
         .with_state(state)
         .merge(melolo::router(admin_token))
         .layer(RequestBodyLimitLayer::new(1024 * 1024))
