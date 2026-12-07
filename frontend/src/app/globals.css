@@ -223,3 +223,6 @@ button { font: inherit; }
 .admin-status-pills span { display: inline-flex; align-items: center; gap: 9px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font: 11px ui-monospace, monospace; }
 .admin-status-pills strong { color: var(--accent); }
 .admin-status-pills small { color: var(--subtle); font-size: 11px; }
+
+.admin-row-actions { display: flex; align-items: center; gap: 7px; }
+.admin-row-actions .admin-delete:first-child { color: var(--muted); }
