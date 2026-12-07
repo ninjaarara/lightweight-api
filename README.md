@@ -17,7 +17,7 @@ Prometheus and Node Exporter provide application and host telemetry. CrowdSec is
 - Bearer-token protection for resource CRUD and admin overview.
 - Prometheus `/metrics` exposition for HTTP request volume, normalized route latency histograms, in-flight requests and SQLx pool size/idle count.
 - Authenticated Admin monitoring for request totals, status classes, average/p50/p95/p99 latency, response classes and ten-second refresh.
-- Optional private Prometheus integration for real host CPU, memory, filesystem and network throughput using Node Exporter.
+- Private Prometheus integration for host CPU, memory, filesystem, network throughput, Nginx request rate and active connections using Node Exporter and Nginx Exporter.
 - Admin password rotation, active-session listing/revocation and resource CRUD audit events.
 - Encrypted database backups using age, optional off-host rclone copies and restore support.
 - Private Prometheus scrape template and monitoring/alerting guidance.
