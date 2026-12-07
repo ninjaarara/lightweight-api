@@ -32,6 +32,9 @@ export async function GET(request: NextRequest, context: RouteContext) {
   if (target === "monitoring") {
     return backendAdminRequest(request, "/api/v1/admin/monitoring", "GET");
   }
+  if (target === "host-metrics") {
+    return backendAdminRequest(request, "/api/v1/admin/host-metrics", "GET");
+  }
   if (target === "audit") {
     const query = request.nextUrl.searchParams.toString();
     return backendAdminRequest(request, `/api/v1/admin/audit${query ? `?${query}` : ""}`, "GET");
