@@ -136,6 +136,12 @@ paths:
       responses:
         "200": { description: Overview }
         "401": { description: Unauthorized }
+  /api/v1/admin/monitoring:
+    get:
+      summary: Get live application request and latency telemetry
+      responses:
+        "200": { description: Request totals, in-flight count, latency summary, status distribution and database pool gauges }
+        "401": { description: Unauthorized }
   /api/v1/admin/audit:
     get:
       summary: List recent administrator audit events
