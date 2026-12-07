@@ -109,6 +109,14 @@ fn digest(value: &str) -> String {
     format!("{:x}", Sha256::digest(value.as_bytes()))
 }
 
+async fn record_login_failure(db: &PgPool, headers: &HeaderMap, username: &str) {
+    let agent = headers.get("user-agent").and_then(|value| value.to_str().ok()).unwrap_or("");
+    let _ = sqlx::query("INSERT INTO app.admin_audit_events (event_type, user_agent, metadata) VALUES ('auth.login_failed', $1, $2)")
+        .bind(agent.chars().take(512).collect::<String>())
+        .bind(serde_json::json!({"username": username.chars().take(80).collect::<String>()}))
+        .execute(db).await;
+}
+
 fn audit_actor(headers: &HeaderMap) -> Option<Uuid> {
     headers.get("x-admin-actor")
         .and_then(|value| value.to_str().ok())
@@ -153,11 +161,15 @@ async fn login(State(s): State<AppState>, headers: HeaderMap, Json(input): Json<
     }
     let row = sqlx::query("SELECT id, username, password_hash, role FROM app.admin_users WHERE username = $1")
         .bind(&username).fetch_optional(&s.db).await
-        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "authentication unavailable"))?
-        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid credentials"))?;
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "authentication unavailable"))?;
+    let Some(row) = row else {
+        record_login_failure(&s.db, &headers, &username).await;
+        return Err(err(StatusCode::UNAUTHORIZED, "invalid credentials"));
+    };
     let stored_hash: String = row.try_get("password_hash").map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "authentication unavailable"))?;
     let parsed = PasswordHash::new(&stored_hash).map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "authentication unavailable"))?;
     if Argon2::default().verify_password(input.password.as_bytes(), &parsed).is_err() {
+        record_login_failure(&s.db, &headers, &username).await;
         return Err(err(StatusCode::UNAUTHORIZED, "invalid credentials"));
     }
     let id: Uuid = row.try_get("id").map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "authentication unavailable"))?;
@@ -192,8 +204,11 @@ async fn login(State(s): State<AppState>, headers: HeaderMap, Json(input): Json<
 
 async fn admin_me(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<Json<AdminIdentity>> {
     let token = cookie_value(&headers, SESSION_COOKIE).ok_or_else(|| err(StatusCode::UNAUTHORIZED, "unauthorized"))?;
+    let token_hash = digest(&token);
+    let _ = sqlx::query("UPDATE app.admin_sessions SET last_seen_at=now() WHERE token_hash=$1 AND expires_at > now()")
+        .bind(&token_hash).execute(&s.db).await;
     let row = sqlx::query("SELECT u.id, u.username, u.role FROM app.admin_sessions s JOIN app.admin_users u ON u.id=s.admin_id WHERE s.token_hash=$1 AND s.expires_at > now()")
-        .bind(digest(&token)).fetch_optional(&s.db).await
+        .bind(token_hash).fetch_optional(&s.db).await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session lookup failed"))?
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "unauthorized"))?;
     Ok(Json(AdminIdentity {
