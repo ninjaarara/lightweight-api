@@ -122,6 +122,20 @@ async fn admin_me(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<Js
     }))
 }
 
+async fn verify_csrf(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<StatusCode> {
+    let token = cookie_value(&headers, SESSION_COOKIE).ok_or_else(|| err(StatusCode::UNAUTHORIZED, "unauthorized"))?;
+    let csrf_cookie = cookie_value(&headers, CSRF_COOKIE).ok_or_else(|| err(StatusCode::FORBIDDEN, "csrf validation failed"))?;
+    let csrf_header = headers.get("x-csrf-token").and_then(|v| v.to_str().ok()).ok_or_else(|| err(StatusCode::FORBIDDEN, "csrf validation failed"))?;
+    if csrf_cookie.as_bytes().ct_eq(csrf_header.as_bytes()).unwrap_u8() != 1 {
+        return Err(err(StatusCode::FORBIDDEN, "csrf validation failed"));
+    }
+    let valid: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM app.admin_sessions WHERE token_hash=$1 AND csrf_hash=$2 AND expires_at > now())")
+        .bind(digest(&token)).bind(digest(&csrf_cookie)).fetch_one(&s.db).await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "csrf validation unavailable"))?;
+    if !valid { return Err(err(StatusCode::FORBIDDEN, "csrf validation failed")); }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn logout(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<(StatusCode, HeaderMap)> {
     let token = cookie_value(&headers, SESSION_COOKIE).ok_or_else(|| err(StatusCode::UNAUTHORIZED, "unauthorized"))?;
     let csrf_cookie = cookie_value(&headers, CSRF_COOKIE).ok_or_else(|| err(StatusCode::FORBIDDEN, "csrf validation failed"))?;
@@ -250,6 +264,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/v1", get(|| async { Json(serde_json::json!({"name":"lightweight-api","version":env!("CARGO_PKG_VERSION")})) }))
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/me", get(admin_me))
+        .route("/api/v1/auth/verify-csrf", post(verify_csrf))
         .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/resources", get(list_resources).post(create_resource))
         .route("/api/v1/resources/{id}", patch(update_resource).delete(delete_resource))
