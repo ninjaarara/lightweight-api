@@ -1,0 +1,27 @@
+[Unit]
+Description=Prometheus Nginx Exporter
+Documentation=https://github.com/nginx/nginx-prometheus-exporter
+After=network-online.target nginx.service
+Wants=network-online.target
+
+[Service]
+User=nginx-exporter
+Group=nginx-exporter
+Type=simple
+ExecStart=/usr/local/bin/nginx-prometheus-exporter \
+  --nginx.scrape-uri=http://127.0.0.1:8081/nginx_status \
+  --web.listen-address=127.0.0.1:9113
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target
