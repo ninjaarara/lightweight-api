@@ -84,6 +84,8 @@ async fn login(State(s): State<AppState>, headers: HeaderMap, Json(input): Json<
     let username: String = row.try_get("username").map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "authentication unavailable"))?;
     let role: String = row.try_get("role").map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "authentication unavailable"))?;
 
+    sqlx::query("DELETE FROM app.admin_sessions WHERE expires_at <= now()")
+        .execute(&s.db).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session maintenance failed"))?;
     let session_token = Uuid::new_v4().to_string();
     let csrf_token = Uuid::new_v4().to_string();
     sqlx::query("INSERT INTO app.admin_sessions (admin_id, token_hash, csrf_hash, expires_at) VALUES ($1, $2, $3, now() + ($4 * interval '1 second'))")
@@ -199,9 +201,13 @@ async fn admin_overview(State(s): State<AppState>, headers: HeaderMap) -> ApiRes
 }
 
 async fn provision_bootstrap_admin(db: &PgPool) -> Result<(), Box<dyn std::error::Error>> {
-    let (Ok(username), Ok(password)) = (env::var("ADMIN_USERNAME"), env::var("ADMIN_PASSWORD")) else {
-        tracing::warn!("ADMIN_USERNAME/ADMIN_PASSWORD not configured; password login remains disabled");
-        return Ok(());
+    let (username, password) = match (env::var("ADMIN_USERNAME"), env::var("ADMIN_PASSWORD")) {
+        (Ok(username), Ok(password)) => (username, password),
+        (Err(_), Err(_)) => {
+            tracing::warn!("bootstrap credentials not configured; first-admin provisioning skipped");
+            return Ok(());
+        }
+        _ => return Err("set both ADMIN_USERNAME and ADMIN_PASSWORD, or neither".into()),
     };
     let username = username.trim().to_ascii_lowercase();
     if username.is_empty() || username.len() > 80 || password.len() < 12 {
