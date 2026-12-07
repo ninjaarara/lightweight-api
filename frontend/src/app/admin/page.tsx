@@ -76,6 +76,7 @@ export default function AdminPage() {
   async function deleteResource(id: string) {
     if (!window.confirm("Delete this resource? This action cannot be undone.")) return;
     const response = await adminFetch(`resources/${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (response.status === 401) { router.replace("/admin/login/"); return; }
     if (!response.ok) { setError("Resource could not be deleted."); return; }
     await load();
   }
