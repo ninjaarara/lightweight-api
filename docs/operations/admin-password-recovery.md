@@ -10,7 +10,7 @@ The Admin UI supports authenticated password changes. If the administrator has l
 set -a
 . /etc/lightweight-api/admin-reset.env
 set +a
-cargo run --manifest-path /opt/lightweight-api/backend/Cargo.toml --bin admin-reset-password
+cargo run --manifest-path /opt/lightweight-api/backend/Cargo.toml --bin admin_reset_password
 unset ADMIN_PASSWORD
 ```
 
