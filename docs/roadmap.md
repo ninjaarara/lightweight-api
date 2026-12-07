@@ -39,7 +39,8 @@ This roadmap follows the agreed product decisions: developer platform and intern
 - Route Admin and BFF requests through Nginx to the private Next.js service.
 - Instrument HTTP request counters, latency histograms, in-flight requests and database pool gauges; add Node Exporter, private Prometheus host queries and baseline alert rules.
 - Add resource CRUD audit attribution, active session listing/revocation and administrator password rotation.
-- Add age-encrypted database backup support, optional off-host rclone copy verification, TLS deployment template and CrowdSec integration runbook.
+- Add age-encrypted database backup support, optional off-host rclone copy verification, TLS deployment template, CrowdSec/Nginx security-log integration and firewall/DDoS operations guidance.
+- Add Nginx Exporter request/connection metrics to the Admin dashboard and an offline password-reset CLI for operator recovery.
 
 ## Deferred by design
 
