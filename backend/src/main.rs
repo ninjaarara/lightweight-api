@@ -4,7 +4,6 @@ use axum::{
     routing::{delete, get, patch, post},
     Json, Router,
 };
-use prometheus::{Encoder, IntCounterVec, Opts, Registry, TextEncoder};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{postgres::PgPoolOptions, PgPool};
@@ -18,8 +17,6 @@ use uuid::Uuid;
 struct AppState {
     db: PgPool,
     admin_token: Arc<String>,
-    requests: IntCounterVec,
-    registry: Registry,
 }
 
 #[derive(Serialize)]
@@ -38,10 +35,6 @@ fn require_admin(headers: &HeaderMap, state: &AppState) -> ApiResult<()> {
     if authorized(headers, &state.admin_token) { Ok(()) } else { Err(err(StatusCode::UNAUTHORIZED, "unauthorized")) }
 }
 
-#[derive(Serialize, sqlx::FromRow)]
-struct Resource { id: Uuid, name: String, data: Value, created_at: chrono_placeholder::Never }
-mod chrono_placeholder { pub type Never = sqlx::types::Json<Value>; }
-
 #[derive(Deserialize)]
 struct CreateResource { name: String, #[serde(default = "empty_json")] data: Value }
 fn empty_json() -> Value { Value::Object(Default::default()) }
@@ -55,14 +48,10 @@ async fn ready(State(s): State<AppState>) -> ApiResult<Json<Value>> {
     sqlx::query("SELECT 1").execute(&s.db).await.map_err(|_| err(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"))?;
     Ok(Json(serde_json::json!({"status":"ready","database":"ok"})))
 }
-async fn metrics(State(s): State<AppState>) -> Result<String, StatusCode> {
-    let encoder = TextEncoder::new();
-    let families = s.registry.gather();
-    let mut body = Vec::new();
-    encoder.encode(&families, &mut body).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    String::from_utf8(body).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+async fn metrics(State(s): State<AppState>) -> String {
+    format!("api_up 1\\ndb_pool_connections {{state=\\\"idle\\\"}} {}\\ndb_pool_connections {{state=\\\"size\\\"}} {}\\n", s.db.num_idle(), s.db.size())
 }
-async fn list_resources(State(s): State<AppState>, Query(p): Query<Pagination>) -> ApiResult<Json<Vec<Value>>> {
+async fn list_resources(State(s): State<AppState>, headers: HeaderMap, Query(p): Query<Pagination>) -> ApiResult<Json<Vec<Value>>> {\n    require_admin(&headers, &s)?;
     let limit = p.limit.unwrap_or(50).clamp(1, 100);
     let offset = p.offset.unwrap_or(0).max(0);
     let rows = sqlx::query("SELECT jsonb_build_object('id', id, 'name', name, 'data', data, 'created_at', created_at) AS item FROM app.resources ORDER BY created_at DESC LIMIT $1 OFFSET $2")
@@ -70,7 +59,7 @@ async fn list_resources(State(s): State<AppState>, Query(p): Query<Pagination>) 
     use sqlx::Row;
     Ok(Json(rows.into_iter().map(|r| r.get::<Value, _>("item")).collect()))
 }
-async fn create_resource(State(s): State<AppState>, Json(input): Json<CreateResource>) -> ApiResult<(StatusCode, Json<Value>)> {
+async fn create_resource(State(s): State<AppState>, headers: HeaderMap, Json(input): Json<CreateResource>) -> ApiResult<(StatusCode, Json<Value>)> {\n    require_admin(&headers, &s)?;
     let name = input.name.trim();
     if name.is_empty() || name.len() > 160 { return Err(err(StatusCode::BAD_REQUEST, "name must be 1-160 characters")); }
     let row = sqlx::query("INSERT INTO app.resources (name, data) VALUES ($1, $2) RETURNING jsonb_build_object('id', id, 'name', name, 'data', data, 'created_at', created_at) AS item")
@@ -78,7 +67,7 @@ async fn create_resource(State(s): State<AppState>, Json(input): Json<CreateReso
     use sqlx::Row;
     Ok((StatusCode::CREATED, Json(row.get("item"))))
 }
-async fn update_resource(State(s): State<AppState>, Path(id): Path<Uuid>, Json(input): Json<UpdateResource>) -> ApiResult<Json<Value>> {
+async fn update_resource(State(s): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>, Json(input): Json<UpdateResource>) -> ApiResult<Json<Value>> {\n    require_admin(&headers, &s)?;
     if input.name.as_ref().is_some_and(|n| n.trim().is_empty() || n.len() > 160) { return Err(err(StatusCode::BAD_REQUEST, "name must be 1-160 characters")); }
     let row = sqlx::query("UPDATE app.resources SET name=COALESCE($2,name), data=COALESCE($3,data), updated_at=now() WHERE id=$1 RETURNING jsonb_build_object('id',id,'name',name,'data',data,'created_at',created_at,'updated_at',updated_at) AS item")
         .bind(id).bind(input.name.map(|n| n.trim().to_owned())).bind(input.data).fetch_optional(&s.db).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?
@@ -86,7 +75,7 @@ async fn update_resource(State(s): State<AppState>, Path(id): Path<Uuid>, Json(i
     use sqlx::Row;
     Ok(Json(row.get("item")))
 }
-async fn delete_resource(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
+async fn delete_resource(State(s): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {\n    require_admin(&headers, &s)?;
     let result = sqlx::query("DELETE FROM app.resources WHERE id=$1").bind(id).execute(&s.db).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
     if result.rows_affected() == 0 { return Err(err(StatusCode::NOT_FOUND, "resource not found")); }
     Ok(StatusCode::NO_CONTENT)
@@ -106,10 +95,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let max_connections = env::var("DATABASE_MAX_CONNECTIONS").unwrap_or_else(|_| "8".into()).parse::<u32>()?.clamp(1, 32);
     let db = PgPoolOptions::new().max_connections(max_connections).connect(&database_url).await?;
     sqlx::migrate!("../database/migrations").run(&db).await?;
-    let registry = Registry::new();
-    let requests = IntCounterVec::new(Opts::new("http_requests_total", "HTTP requests observed by the API"), &["method", "route", "status"])?;
-    registry.register(Box::new(requests.clone()))?;
-    let state = AppState { db, admin_token: Arc::new(admin_token), requests, registry };
+    let state = AppState { db, admin_token: Arc::new(admin_token) };
     let app = Router::new()
         .route("/health", get(health))
         .route("/ready", get(ready))
