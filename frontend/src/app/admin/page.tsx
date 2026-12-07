@@ -127,10 +127,15 @@ export default function AdminPage() {
           <>
             <div className="admin-stat-grid">
               <article className="admin-stat"><span>API resources</span><strong>{overview?.resources ?? "—"}</strong><small>Current database count</small></article>
-              <article className="admin-stat"><span>Database</span><strong className="admin-status">{overview?.database ?? "—"}</strong><small>Backend-reported state</small></article>
+              <article className="admin-stat"><span>Database</span><strong className="admin-status">{overview?.database ?? "—"}</strong><small>Pool {monitoring?.database_pool.size ?? "—"} total · {monitoring?.database_pool.idle ?? "—"} idle</small></article>
               <article className="admin-stat"><span>Requests observed</span><strong>{monitoring?.request_total.toLocaleString() ?? "—"}</strong><small>{monitoring?.requests_in_flight ?? "—"} currently in flight · refresh 10s</small></article>
               <article className="admin-stat"><span>API latency p95</span><strong>{monitoring?.latency.p95_ms != null ? `${monitoring.latency.p95_ms.toFixed(1)} ms` : "—"}</strong><small>p50 {monitoring?.latency.p50_ms != null ? `${monitoring.latency.p50_ms.toFixed(1)} ms` : "—"} · p99 {monitoring?.latency.p99_ms != null ? `${monitoring.latency.p99_ms.toFixed(1)} ms` : "—"}</small></article>
             </div>
+
+            <section className="admin-panel admin-traffic-panel">
+              <div className="admin-section-heading"><div><div className="eyebrow">TRAFFIC / STATUS</div><h2>Response distribution</h2><p>HTTP response classes since the API process started.</p></div></div>
+              <div className="admin-status-pills">{Object.entries(monitoring?.status_counts ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([status, count]) => <span key={status}><strong>{status}</strong>{count.toLocaleString()}</span>)}{Object.keys(monitoring?.status_counts ?? {}).length === 0 && <small>No requests recorded yet.</small>}</div>
+            </section>
 
             <section className="admin-panel">
               <div className="admin-section-heading">
