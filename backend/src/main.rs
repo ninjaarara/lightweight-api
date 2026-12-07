@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use sqlx::{postgres::PgPoolOptions, PgPool, Row};
-use std::{collections::BTreeMap, env, net::SocketAddr, str::FromStr, sync::Arc, time::{Instant, SystemTime, UNIX_EPOCH}};
+use std::{collections::BTreeMap, env, net::SocketAddr, str::FromStr, sync::Arc, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 use subtle::ConstantTimeEq;
 use tower_http::{limit::RequestBodyLimitLayer, trace::TraceLayer};
 use tracing_subscriber::EnvFilter;
@@ -86,6 +86,8 @@ struct AppState {
     admin_token: Arc<String>,
     cookie_secure: bool,
     metrics: AppMetrics,
+    http: reqwest::Client,
+    prometheus_url: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -486,6 +488,49 @@ async fn admin_monitoring(State(s): State<AppState>, headers: HeaderMap) -> ApiR
     })))
 }
 
+async fn prometheus_instant_query(client: &reqwest::Client, base: &str, query: &str) -> Option<f64> {
+    let endpoint = format!("{}/api/v1/query", base.trim_end_matches('/'));
+    let response = client.get(endpoint)
+        .query(&[("query", query)])
+        .timeout(Duration::from_secs(3))
+        .send().await.ok()?
+        .error_for_status().ok()?;
+    let payload: Value = response.json().await.ok()?;
+    payload.pointer("/data/result/0/value/1")?
+        .as_str()?
+        .parse::<f64>().ok()
+}
+
+async fn admin_host_metrics(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    require_admin(&headers, &s)?;
+    let generated_at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    let Some(base) = s.prometheus_url.as_deref() else {
+        return Ok(Json(serde_json::json!({
+            "configured": false,
+            "generated_at": generated_at,
+            "message": "PROMETHEUS_URL is not configured"
+        })));
+    };
+
+    let (cpu, memory, disk, receive, transmit) = tokio::join!(
+        prometheus_instant_query(&s.http, base, "100 * (1 - avg(rate(node_cpu_seconds_total{mode=\"idle\"}[5m])))"),
+        prometheus_instant_query(&s.http, base, "100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)"),
+        prometheus_instant_query(&s.http, base, "max(100 * (1 - node_filesystem_avail_bytes{fstype!~\"tmpfs|overlay|squashfs\"} / node_filesystem_size_bytes{fstype!~\"tmpfs|overlay|squashfs\"}))"),
+        prometheus_instant_query(&s.http, base, "sum(rate(node_network_receive_bytes_total{device!~\"lo|veth.*|docker.*|br-.*\"}[5m]))"),
+        prometheus_instant_query(&s.http, base, "sum(rate(node_network_transmit_bytes_total{device!~\"lo|veth.*|docker.*|br-.*\"}[5m]))")
+    );
+
+    Ok(Json(serde_json::json!({
+        "configured": true,
+        "generated_at": generated_at,
+        "cpu_usage_percent": cpu,
+        "memory_used_percent": memory,
+        "filesystem_used_percent": disk,
+        "network_receive_bytes_per_second": receive,
+        "network_transmit_bytes_per_second": transmit
+    })))
+}
+
 async fn admin_audit(State(s): State<AppState>, headers: HeaderMap, Query(p): Query<Pagination>) -> ApiResult<Json<Vec<Value>>> {
     require_admin(&headers, &s)?;
     let limit = p.limit.unwrap_or(50).clamp(1, 100);
@@ -538,6 +583,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         admin_token: admin_token.clone(),
         cookie_secure: env::var("COOKIE_SECURE").map(|v| v != "false").unwrap_or(true),
         metrics,
+        http: reqwest::Client::new(),
+        prometheus_url: env::var("PROMETHEUS_URL").ok().filter(|value| !value.trim().is_empty()),
     };
     let request_metrics = state.metrics.clone();
     let app = Router::new()
@@ -557,6 +604,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/v1/admin/overview", get(admin_overview))
         .route("/api/v1/admin/audit", get(admin_audit))
         .route("/api/v1/admin/monitoring", get(admin_monitoring))
+        .route("/api/v1/admin/host-metrics", get(admin_host_metrics))
         .with_state(state)
         .merge(melolo::router(admin_token))
         .layer(RequestBodyLimitLayer::new(1024 * 1024))
