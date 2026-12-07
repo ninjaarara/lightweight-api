@@ -3,16 +3,19 @@ use argon2::{
     Argon2,
 };
 use axum::{
-    extract::{Path, Query, State},
+    body::Body,
+    extract::{MatchedPath, Path, Query, State},
+    middleware::{self, Next},
     http::{header::{AUTHORIZATION, COOKIE, SET_COOKIE}, HeaderMap, HeaderValue, StatusCode},
     routing::{get, patch, post},
-    Json, Router,
+    Json, Request, Response, Router,
 };
+use prometheus::{Encoder, HistogramOpts, HistogramVec, IntCounterVec, IntGauge, Opts, Registry, TextEncoder};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use sqlx::{postgres::PgPoolOptions, PgPool, Row};
-use std::{env, net::SocketAddr, str::FromStr, sync::Arc};
+use std::{env, net::SocketAddr, str::FromStr, sync::Arc, time::Instant};
 use subtle::ConstantTimeEq;
 use tower_http::{limit::RequestBodyLimitLayer, trace::TraceLayer};
 use tracing_subscriber::EnvFilter;
@@ -281,7 +284,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_state(state)
         .merge(melolo::router(admin_token))
         .layer(RequestBodyLimitLayer::new(1024 * 1024))
-        .layer(TraceLayer::new_for_http());
+        .layer(TraceLayer::new_for_http())\n        .layer(middleware::from_fn_with_state(request_metrics, track_http_metrics));
     let host = env::var("APP_HOST").unwrap_or_else(|_| "127.0.0.1".into());
     let port = env::var("APP_PORT").unwrap_or_else(|_| "8080".into()).parse::<u16>()?;
     let addr: SocketAddr = format!("{host}:{port}").parse()?;
