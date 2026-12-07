@@ -6,7 +6,7 @@ A resource-efficient REST API platform starter built around Rust, Axum, SQLx and
 
 Client → optional Cloudflare/provider edge → Nginx (TLS, request limits, frontend and API routing) → Rust/Axum API → PostgreSQL.
 
-Netdata is intended for host/service monitoring. The API exposes a small Prometheus-compatible metrics endpoint. CrowdSec and nftables are deployment integrations, not automatically enabled by this repository.
+Prometheus and Node Exporter provide application and host telemetry. CrowdSec is an optional host-level detection integration; provider/edge protection remains necessary for volumetric DDoS.
 
 ## Implemented
 
@@ -38,11 +38,15 @@ Netdata is intended for host/service monitoring. The API exposes a small Prometh
 | GET | `/api/v1/auth/me` | Session cookie |
 | POST | `/api/v1/auth/verify-csrf` | Session + CSRF |
 | POST | `/api/v1/auth/logout` | Session + CSRF |
-| GET | `/api/v1/admin/overview` | Bearer (legacy) |
-| GET | `/api/v1/admin/audit` | Bearer (legacy) |
-| GET | `/api/v1/admin/monitoring` | Bearer (legacy) |
+| POST | `/api/v1/auth/password` | Bearer + Session + CSRF |
+| GET | `/api/v1/admin/overview` | Bearer (BFF only) |
+| GET | `/api/v1/admin/audit` | Bearer (BFF only) |
+| GET | `/api/v1/admin/sessions` | Bearer + Session |
+| DELETE | `/api/v1/admin/sessions/{uuid}` | Bearer + Session + CSRF |
+| GET | `/api/v1/admin/monitoring` | Bearer (BFF only) |
+| GET | `/api/v1/admin/host-metrics` | Bearer (BFF only) |
 
-See [OpenAPI](shared/openapi/openapi.yaml), [resource API](docs/api/resources.md) and [authentication notes](docs/api/authentication.md).
+See [OpenAPI](shared/openapi/openapi.yaml), [resource API](docs/api/resources.md), [authentication notes](docs/api/authentication.md), [monitoring runbooks](docs/operations/monitoring.md), [host monitoring](docs/operations/host-monitoring.md), [backup and recovery](docs/operations/backup-recovery.md), and [production security hardening](docs/operations/security-hardening.md).
 
 ## Local backend setup
 
@@ -80,7 +84,7 @@ For a Node runtime deployment, install the frontend dependencies, build the appl
 
 ## Production readiness gaps
 
-This is a platform starter, not a turnkey production deployment. Before public exposure, finish TLS and trusted-proxy configuration, extend audit coverage to all sensitive mutations, add role-based authorization if more administrators are introduced, configure CrowdSec/nftables and upstream DDoS protection, establish encrypted off-host backups and restore drills, and validate resource limits against the target host. The initial session flow supports one administrator; it is not yet a multi-user identity system.
+This is a platform starter, not a turnkey production deployment. Before public exposure, provision the domain-specific TLS certificate and enable the supplied HTTPS Nginx template, configure trusted-proxy handling, install and tune CrowdSec (and any firewall bouncer) in detection-only mode before enforcement, configure the encrypted off-host backup recipient/remote and complete a staging restore drill, and validate resource limits against the target host. The initial session flow supports one administrator; it is not yet a multi-user identity system. Prometheus, Node Exporter and CrowdSec are deployment services and must be installed/configured on the target host.
 
 Do not expose PostgreSQL, `/metrics`, or admin endpoints directly to the public internet. Volumetric DDoS mitigation must be provided upstream by the hosting provider or edge network.
 
