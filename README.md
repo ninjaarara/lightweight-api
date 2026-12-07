@@ -48,7 +48,7 @@ Prometheus and Node Exporter provide application and host telemetry. CrowdSec is
 | GET | `/api/v1/admin/monitoring` | Bearer (BFF only) |
 | GET | `/api/v1/admin/host-metrics` | Bearer (BFF only) |
 
-See [OpenAPI](shared/openapi/openapi.yaml), [resource API](docs/api/resources.md), [authentication notes](docs/api/authentication.md), [monitoring runbooks](docs/operations/monitoring.md), [host monitoring](docs/operations/host-monitoring.md), [backup and recovery](docs/operations/backup-recovery.md), and [production security hardening](docs/operations/security-hardening.md).
+See [OpenAPI](shared/openapi/openapi.yaml), [resource API](docs/api/resources.md), [authentication notes](docs/api/authentication.md), [monitoring runbooks](docs/operations/monitoring.md), [host monitoring](docs/operations/host-monitoring.md), [backup and recovery](docs/operations/backup-recovery.md), and [production security hardening](docs/operations/security-hardening.md), and [host firewall/DDoS operations](docs/operations/firewall.md).
 
 ## Local backend setup
 
