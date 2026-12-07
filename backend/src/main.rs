@@ -328,6 +328,7 @@ async fn admin_monitoring(State(s): State<AppState>, headers: HeaderMap) -> ApiR
 
     latency_buckets.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
     let quantile_ms = |quantile: f64| {
+        if duration_count == 0 { return None; }
         let threshold = (duration_count as f64 * quantile).ceil() as u64;
         latency_buckets.iter()
             .find(|(upper, count)| upper.is_finite() && *count >= threshold)
