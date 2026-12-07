@@ -52,6 +52,7 @@ export async function backendAdminRequest(
 ): Promise<NextResponse> {
   const session = await validateSession(request);
   if (!session.ok) return unauthorized();
+  const identity = await session.clone().json().catch(() => null) as { id?: string } | null;
 
   if (!["GET", "HEAD"].includes(method) && !(await csrfValid(request))) {
     return NextResponse.json({ error: "csrf validation failed" }, {
@@ -69,6 +70,7 @@ export async function backendAdminRequest(
     Authorization: `Bearer ${token}`,
     Accept: "application/json",
   };
+  if (identity?.id) headers["X-Admin-Actor"] = identity.id;
   if (method !== "GET" && method !== "HEAD") headers["Content-Type"] = "application/json";
 
   const target = `${API_BASE}${path}`;
