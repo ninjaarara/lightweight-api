@@ -2,7 +2,11 @@
 set -euo pipefail
 
 : "${DATABASE_URL:?DATABASE_URL must be set}"
-: "${1:?Usage: restore.sh BACKUP.dump[.age]}"
+: "${1:?Usage: CONFIRM_RESTORE=YES restore.sh BACKUP.dump[.age]}"
+if [[ "${CONFIRM_RESTORE:-}" != "YES" ]]; then
+  echo "Refusing destructive restore. Set CONFIRM_RESTORE=YES after verifying the target database." >&2
+  exit 1
+fi
 
 INPUT="$1"
 TEMP=""
