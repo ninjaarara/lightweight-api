@@ -12,7 +12,7 @@ The provided unit binds to `127.0.0.1:9100`; do not change this to a public inte
 
 Install a pinned Prometheus release at `/usr/local/bin/prometheus`, create a dedicated `prometheus` user and directories, and install `infrastructure/monitoring/prometheus.service` as a systemd unit. Copy both `prometheus.yml` and `alerts.yml` into `/etc/prometheus/`. The provided unit binds its web API to `127.0.0.1:9090` and stores time-series data under `/var/lib/prometheus`.
 
-Set `PROMETHEUS_URL=http://127.0.0.1:9090` in the Rust API environment to let the authenticated Admin dashboard query host metrics. Restart the API after changing its environment.
+Set `PROMETHEUS_URL=http://127.0.0.1:9090` in `/etc/lightweight-api/api.env` (the environment file read by `api.service`) to let the authenticated Admin dashboard query host metrics. Restart the Rust API after changing its environment.
 
 ## Prometheus scrape jobs
 
