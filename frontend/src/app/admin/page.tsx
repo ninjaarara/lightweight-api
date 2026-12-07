@@ -8,6 +8,7 @@ type Resource = { id: string; name: string; data: Record<string, unknown>; creat
 type AuditEvent = { id: number; event_type: string; created_at: string; username: string | null; metadata: Record<string, unknown> };
 type AdminSession = { id: string; created_at: string; expires_at: string; last_seen_at: string; user_agent: string | null; current: boolean };
 type Monitoring = { generated_at: number; request_total: number; requests_in_flight: number; latency: { average_ms: number | null; p50_ms: number | null; p95_ms: number | null; p99_ms: number | null; observations: number }; status_counts: Record<string, number>; database_pool: { size: number; idle: number } };
+type HostMetrics = { configured: boolean; generated_at: number; cpu_usage_percent?: number | null; memory_used_percent?: number | null; filesystem_used_percent?: number | null; network_receive_bytes_per_second?: number | null; network_transmit_bytes_per_second?: number | null; message?: string };
 
 function csrfToken() {
   return document.cookie.split("; ").find((item) => item.startsWith("lapi_csrf="))?.split("=")[1] ?? "";
@@ -31,6 +32,7 @@ export default function AdminPage() {
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [overview, setOverview] = useState<{ resources: number; database: string } | null>(null);
   const [monitoring, setMonitoring] = useState<Monitoring | null>(null);
+  const [hostMetrics, setHostMetrics] = useState<HostMetrics | null>(null);
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -45,19 +47,21 @@ export default function AdminPage() {
       if (!identity.ok) throw new Error("Unable to validate administrator session.");
       setUser(await identity.json());
 
-      const [overviewResponse, resourcesResponse, auditResponse, monitoringResponse, sessionsResponse] = await Promise.all([
+      const [overviewResponse, resourcesResponse, auditResponse, monitoringResponse, sessionsResponse, hostResponse] = await Promise.all([
         adminFetch("overview"),
         adminFetch("resources?limit=50"),
         adminFetch("audit?limit=30"),
         adminFetch("monitoring"),
         adminFetch("sessions"),
+        adminFetch("host-metrics"),
       ]);
-      if (!overviewResponse.ok || !resourcesResponse.ok || !auditResponse.ok || !monitoringResponse.ok || !sessionsResponse.ok) throw new Error("Unable to load API administration data.");
+      if (!overviewResponse.ok || !resourcesResponse.ok || !auditResponse.ok || !monitoringResponse.ok || !sessionsResponse.ok || !hostResponse.ok) throw new Error("Unable to load API administration data.");
       setOverview(await overviewResponse.json());
       setResources(await resourcesResponse.json());
       setAuditEvents(await auditResponse.json());
       setMonitoring(await monitoringResponse.json());
       setSessions(await sessionsResponse.json());
+      setHostMetrics(await hostResponse.json());
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "An unexpected error occurred.");
     } finally {
@@ -70,8 +74,9 @@ export default function AdminPage() {
   useEffect(() => {
     if (!user) return;
     const refresh = async () => {
-      const response = await adminFetch("monitoring");
+      const [response, hostResponse] = await Promise.all([adminFetch("monitoring"), adminFetch("host-metrics")]);
       if (response.ok) setMonitoring(await response.json());
+      if (hostResponse.ok) setHostMetrics(await hostResponse.json());
       else if (response.status === 401) router.replace("/admin/login/");
     };
     const timer = window.setInterval(() => { void refresh(); }, 10000);
@@ -170,6 +175,18 @@ export default function AdminPage() {
               <article className="admin-stat"><span>Requests observed</span><strong>{monitoring?.request_total.toLocaleString() ?? "—"}</strong><small>{monitoring?.requests_in_flight ?? "—"} currently in flight · refresh 10s</small></article>
               <article className="admin-stat"><span>API latency p95</span><strong>{monitoring?.latency.p95_ms != null ? `${monitoring.latency.p95_ms.toFixed(1)} ms` : "—"}</strong><small>p50 {monitoring?.latency.p50_ms != null ? `${monitoring.latency.p50_ms.toFixed(1)} ms` : "—"} · p99 {monitoring?.latency.p99_ms != null ? `${monitoring.latency.p99_ms.toFixed(1)} ms` : "—"}</small></article>
             </div>
+
+            <section className="admin-panel">
+              <div className="admin-section-heading"><div><div className="eyebrow">HOST / INFRASTRUCTURE</div><h2>Live host telemetry</h2><p>CPU, memory, filesystem and network rates from the private Prometheus collector.</p></div><span className="admin-count">{hostMetrics?.configured ? "Collector connected" : "Not configured"}</span></div>
+              {hostMetrics?.configured ? (
+                <div className="admin-stat-grid">
+                  <article className="admin-stat"><span>CPU usage</span><strong>{hostMetrics.cpu_usage_percent != null ? `${hostMetrics.cpu_usage_percent.toFixed(1)}%` : "—"}</strong><small>5-minute average</small></article>
+                  <article className="admin-stat"><span>Memory used</span><strong>{hostMetrics.memory_used_percent != null ? `${hostMetrics.memory_used_percent.toFixed(1)}%` : "—"}</strong><small>Available memory basis</small></article>
+                  <article className="admin-stat"><span>Filesystem used</span><strong>{hostMetrics.filesystem_used_percent != null ? `${hostMetrics.filesystem_used_percent.toFixed(1)}%` : "—"}</strong><small>Maximum mounted filesystem</small></article>
+                  <article className="admin-stat"><span>Network throughput</span><strong>{hostMetrics.network_receive_bytes_per_second != null ? `${(hostMetrics.network_receive_bytes_per_second / 1024 / 1024).toFixed(2)} MB/s` : "—"}</strong><small>RX · TX {hostMetrics.network_transmit_bytes_per_second != null ? `${(hostMetrics.network_transmit_bytes_per_second / 1024 / 1024).toFixed(2)} MB/s` : "—"}</small></article>
+                </div>
+              ) : <p className="admin-empty">Host collector is not connected. Configure Node Exporter, Prometheus and PROMETHEUS_URL using the host-monitoring runbook; no sample values are shown.</p>}
+            </section>
 
             <section className="admin-panel admin-traffic-panel">
               <div className="admin-section-heading"><div><div className="eyebrow">TRAFFIC / STATUS</div><h2>Response distribution</h2><p>HTTP response classes since the API process started.</p></div></div>
