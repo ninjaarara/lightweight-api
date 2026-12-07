@@ -49,9 +49,10 @@ async fn ready(State(s): State<AppState>) -> ApiResult<Json<Value>> {
     Ok(Json(serde_json::json!({"status":"ready","database":"ok"})))
 }
 async fn metrics(State(s): State<AppState>) -> String {
-    format!("api_up 1\\ndb_pool_connections_idle {}\\ndb_pool_connections_size {}\\n", s.db.num_idle(), s.db.size())
+    format!("api_up 1\ndb_pool_connections_idle {}\ndb_pool_connections_size {}\n", s.db.num_idle(), s.db.size())
 }
-async fn list_resources(State(s): State<AppState>, headers: HeaderMap, Query(p): Query<Pagination>) -> ApiResult<Json<Vec<Value>>> {\n    require_admin(&headers, &s)?;
+async fn list_resources(State(s): State<AppState>, headers: HeaderMap, Query(p): Query<Pagination>) -> ApiResult<Json<Vec<Value>>> {
+    require_admin(&headers, &s)?;
     let limit = p.limit.unwrap_or(50).clamp(1, 100);
     let offset = p.offset.unwrap_or(0).max(0);
     let rows = sqlx::query("SELECT jsonb_build_object('id', id, 'name', name, 'data', data, 'created_at', created_at) AS item FROM app.resources ORDER BY created_at DESC LIMIT $1 OFFSET $2")
@@ -59,7 +60,8 @@ async fn list_resources(State(s): State<AppState>, headers: HeaderMap, Query(p):
     use sqlx::Row;
     Ok(Json(rows.into_iter().map(|r| r.get::<Value, _>("item")).collect()))
 }
-async fn create_resource(State(s): State<AppState>, headers: HeaderMap, Json(input): Json<CreateResource>) -> ApiResult<(StatusCode, Json<Value>)> {\n    require_admin(&headers, &s)?;
+async fn create_resource(State(s): State<AppState>, headers: HeaderMap, Json(input): Json<CreateResource>) -> ApiResult<(StatusCode, Json<Value>)> {
+    require_admin(&headers, &s)?;
     let name = input.name.trim();
     if name.is_empty() || name.len() > 160 { return Err(err(StatusCode::BAD_REQUEST, "name must be 1-160 characters")); }
     let row = sqlx::query("INSERT INTO app.resources (name, data) VALUES ($1, $2) RETURNING jsonb_build_object('id', id, 'name', name, 'data', data, 'created_at', created_at) AS item")
@@ -67,7 +69,8 @@ async fn create_resource(State(s): State<AppState>, headers: HeaderMap, Json(inp
     use sqlx::Row;
     Ok((StatusCode::CREATED, Json(row.get("item"))))
 }
-async fn update_resource(State(s): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>, Json(input): Json<UpdateResource>) -> ApiResult<Json<Value>> {\n    require_admin(&headers, &s)?;
+async fn update_resource(State(s): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>, Json(input): Json<UpdateResource>) -> ApiResult<Json<Value>> {
+    require_admin(&headers, &s)?;
     if input.name.as_ref().is_some_and(|n| n.trim().is_empty() || n.len() > 160) { return Err(err(StatusCode::BAD_REQUEST, "name must be 1-160 characters")); }
     let row = sqlx::query("UPDATE app.resources SET name=COALESCE($2,name), data=COALESCE($3,data), updated_at=now() WHERE id=$1 RETURNING jsonb_build_object('id',id,'name',name,'data',data,'created_at',created_at,'updated_at',updated_at) AS item")
         .bind(id).bind(input.name.map(|n| n.trim().to_owned())).bind(input.data).fetch_optional(&s.db).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?
@@ -75,7 +78,8 @@ async fn update_resource(State(s): State<AppState>, headers: HeaderMap, Path(id)
     use sqlx::Row;
     Ok(Json(row.get("item")))
 }
-async fn delete_resource(State(s): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {\n    require_admin(&headers, &s)?;
+async fn delete_resource(State(s): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
+    require_admin(&headers, &s)?;
     let result = sqlx::query("DELETE FROM app.resources WHERE id=$1").bind(id).execute(&s.db).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
     if result.rows_affected() == 0 { return Err(err(StatusCode::NOT_FOUND, "resource not found")); }
     Ok(StatusCode::NO_CONTENT)
