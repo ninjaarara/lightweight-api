@@ -199,7 +199,7 @@ export default function AdminPage() {
                   <article className="admin-stat"><span>Nginx request rate</span><strong>{hostMetrics.nginx_requests_per_second != null ? hostMetrics.nginx_requests_per_second.toFixed(1) : "—"}</strong><small>HTTP requests / second</small></article>
                   <article className="admin-stat"><span>Active connections</span><strong>{hostMetrics.nginx_connections_active ?? "—"}</strong><small>Waiting {hostMetrics.nginx_connections_waiting ?? "—"}</small></article>
                 </div>
-              ) : <p className="admin-empty">Host metrics are unavailable. Configure Node Exporter, Prometheus and PROMETHEUS_URL using the host-monitoring runbook; the dashboard never substitutes sample values.</p>}
+              ) : <p className="admin-empty">Host metrics are unavailable. Configure Node Exporter, Nginx Exporter, Prometheus and PROMETHEUS_URL using the host-monitoring runbook; the dashboard never substitutes sample values.</p>}
             </section>
 
             <section className="admin-panel admin-traffic-panel">
