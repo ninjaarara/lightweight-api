@@ -12,6 +12,7 @@ CrowdSec is an optional host-level detection and remediation layer. It complemen
 filenames:
   - /var/log/nginx/access.log
   - /var/log/nginx/error.log
+  - /var/log/nginx/security-events.log
 labels:
   type: nginx
 ```
@@ -38,3 +39,5 @@ Start in detection-only mode, review false positives, then enable blocking with 
 - Do not publish CrowdSec's local API port.
 - Monitor bouncer health and decision expiration.
 - Test emergency unban and service restart procedures before production use.
+
+The separate `security-events.log` records only HTTP 401/403/404/429/444 responses without query strings. Ensure log rotation is configured and keep these logs private because they contain client IP addresses.
