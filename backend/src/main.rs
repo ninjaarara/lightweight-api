@@ -3,12 +3,12 @@ use argon2::{
     Argon2,
 };
 use axum::{
-    body::Body,
-    extract::{MatchedPath, Path, Query, State},
+    extract::{MatchedPath, Path, Query, Request, State},
     middleware::{self, Next},
     http::{header::{AUTHORIZATION, COOKIE, SET_COOKIE}, HeaderMap, HeaderValue, StatusCode},
     routing::{get, patch, post},
-    Json, Request, Response, Router,
+    response::Response,
+    Json, Router,
 };
 use prometheus::{Encoder, HistogramOpts, HistogramVec, IntCounterVec, IntGauge, Opts, Registry, TextEncoder};
 use serde::{Deserialize, Serialize};
@@ -60,7 +60,7 @@ impl AppMetrics {
 
 async fn track_http_metrics(
     State(metrics): State<AppMetrics>,
-    request: Request<Body>,
+    request: Request,
     next: Next,
 ) -> Response {
     let method = request.method().as_str().to_owned();
@@ -349,7 +349,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_state(state)
         .merge(melolo::router(admin_token))
         .layer(RequestBodyLimitLayer::new(1024 * 1024))
-        .layer(TraceLayer::new_for_http())\n        .layer(middleware::from_fn_with_state(request_metrics, track_http_metrics));
+        .layer(TraceLayer::new_for_http())
+        .layer(middleware::from_fn_with_state(request_metrics, track_http_metrics));
     let host = env::var("APP_HOST").unwrap_or_else(|_| "127.0.0.1".into());
     let port = env::var("APP_PORT").unwrap_or_else(|_| "8080".into()).parse::<u16>()?;
     let addr: SocketAddr = format!("{host}:{port}").parse()?;
