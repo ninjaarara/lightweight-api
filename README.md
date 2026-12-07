@@ -1,10 +1,10 @@
 # Lightweight API
 
-A resource-efficient REST API platform starter built around Rust, Axum, SQLx and PostgreSQL, with a Next.js static frontend and native Linux systemd deployment.
+A resource-efficient REST API platform starter built around Rust, Axum, SQLx and PostgreSQL, with a Next.js public frontend and native Linux systemd deployment.
 
 ## Architecture
 
-Client → optional Cloudflare/provider edge → Nginx (TLS, request limits, static frontend) → Rust/Axum API → PostgreSQL.
+Client → optional Cloudflare/provider edge → Nginx (TLS, request limits, frontend and API routing) → Rust/Axum API → PostgreSQL.
 
 Netdata is intended for host/service monitoring. The API exposes a small Prometheus-compatible metrics endpoint. CrowdSec and nftables are deployment integrations, not automatically enabled by this repository.
 
@@ -16,7 +16,8 @@ Netdata is intended for host/service monitoring. The API exposes a small Prometh
 - Generic `resources` CRUD API with UUID identifiers, JSONB payloads, pagination and 1 MiB request-body cap.
 - Bearer-token protection for resource CRUD and admin overview.
 - Basic `/metrics` exposition for process availability and SQLx pool size/idle count.
-- Next.js static-export shell, Nginx/systemd templates, PostgreSQL baseline tuning, backup/restore scripts, OpenAPI description and CI workflow.
+- Public Next.js Home and documentation routes with responsive light/dark themes.
+- Nginx/systemd templates, PostgreSQL baseline tuning, backup/restore scripts, OpenAPI description and backend/frontend CI jobs.
 
 ## API endpoints
 
@@ -62,7 +63,7 @@ npm install
 npm run build
 ```
 
-The frontend currently exports a static status/landing page. A secure interactive admin console is not yet implemented; do not embed the admin bearer token in client-side JavaScript.
+The public frontend includes a product landing page, documentation overview, local quickstart and API reference overview. Public routes are statically rendered. The secure interactive admin console is intentionally not enabled yet: the current static-export runtime cannot safely host server-side sessions or a backend-for-frontend. See [the platform experience architecture](docs/architecture/platform-experience.md) and [product roadmap](docs/roadmap.md) for the planned runtime and authentication boundary. Never embed the admin bearer token in client-side JavaScript.
 
 ## Production readiness gaps
 
