@@ -55,11 +55,6 @@ fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
         (key == name).then(|| value.to_owned())
     })
 }
-fn set_cookie(headers: &mut HeaderMap, value: String) -> ApiResult<()> {
-    let value = HeaderValue::from_str(&value).map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "cookie error"))?;
-    headers.append(SET_COOKIE, value);
-    Ok(())
-}
 fn cookie_flags(secure: bool) -> &'static str {
     if secure { "; Secure" } else { "" }
 }
@@ -71,7 +66,7 @@ struct AdminIdentity { id: Uuid, username: String, role: String }
 #[derive(Serialize)]
 struct LoginResponse { user: AdminIdentity, csrf_token: String }
 
-async fn login(State(s): State<AppState>, headers: HeaderMap, Json(input): Json<LoginInput>) -> ApiResult<(StatusCode, [(axum::http::HeaderName, HeaderValue); 2], Json<LoginResponse>)> {
+async fn login(State(s): State<AppState>, headers: HeaderMap, Json(input): Json<LoginInput>) -> ApiResult<(StatusCode, HeaderMap, Json<LoginResponse>)> {
     let username = input.username.trim().to_ascii_lowercase();
     if username.is_empty() || username.len() > 80 || input.password.is_empty() || input.password.len() > 1024 {
         return Err(err(StatusCode::UNAUTHORIZED, "invalid credentials"));
@@ -104,9 +99,10 @@ async fn login(State(s): State<AppState>, headers: HeaderMap, Json(input): Json<
     let flags = cookie_flags(s.cookie_secure);
     let session_cookie = format!("{SESSION_COOKIE}={session_token}; Max-Age={SESSION_TTL_SECONDS}; Path=/; HttpOnly; SameSite=Lax{flags}");
     let csrf_cookie = format!("{CSRF_COOKIE}={csrf_token}; Max-Age={SESSION_TTL_SECONDS}; Path=/; SameSite=Lax{flags}");
-    let session_header = HeaderValue::from_str(&session_cookie).map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "cookie error"))?;
-    let csrf_header = HeaderValue::from_str(&csrf_cookie).map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "cookie error"))?;
-    Ok((StatusCode::OK, [(SET_COOKIE, session_header), (SET_COOKIE, csrf_header)], Json(LoginResponse {
+    let mut response_headers = HeaderMap::new();
+    response_headers.append(SET_COOKIE, HeaderValue::from_str(&session_cookie).map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "cookie error"))?);
+    response_headers.append(SET_COOKIE, HeaderValue::from_str(&csrf_cookie).map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "cookie error"))?);
+    Ok((StatusCode::OK, response_headers, Json(LoginResponse {
         user: AdminIdentity { id, username, role }, csrf_token,
     })))
 }
@@ -124,7 +120,7 @@ async fn admin_me(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<Js
     }))
 }
 
-async fn logout(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<(StatusCode, [(axum::http::HeaderName, HeaderValue); 2])> {
+async fn logout(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<(StatusCode, HeaderMap)> {
     let token = cookie_value(&headers, SESSION_COOKIE).ok_or_else(|| err(StatusCode::UNAUTHORIZED, "unauthorized"))?;
     let csrf_cookie = cookie_value(&headers, CSRF_COOKIE).ok_or_else(|| err(StatusCode::FORBIDDEN, "csrf validation failed"))?;
     let csrf_header = headers.get("x-csrf-token").and_then(|v| v.to_str().ok()).ok_or_else(|| err(StatusCode::FORBIDDEN, "csrf validation failed"))?;
@@ -142,11 +138,12 @@ async fn logout(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<(Sta
         return Err(err(StatusCode::UNAUTHORIZED, "unauthorized"));
     }
     let flags = cookie_flags(s.cookie_secure);
-    let expired_session = HeaderValue::from_str(&format!("{SESSION_COOKIE}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax{flags}"))
-        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "cookie error"))?;
-    let expired_csrf = HeaderValue::from_str(&format!("{CSRF_COOKIE}=; Max-Age=0; Path=/; SameSite=Lax{flags}"))
-        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "cookie error"))?;
-    Ok((StatusCode::NO_CONTENT, [(SET_COOKIE, expired_session), (SET_COOKIE, expired_csrf)]))
+    let mut response_headers = HeaderMap::new();
+    response_headers.append(SET_COOKIE, HeaderValue::from_str(&format!("{SESSION_COOKIE}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax{flags}"))
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "cookie error"))?);
+    response_headers.append(SET_COOKIE, HeaderValue::from_str(&format!("{CSRF_COOKIE}=; Max-Age=0; Path=/; SameSite=Lax{flags}"))
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "cookie error"))?);
+    Ok((StatusCode::NO_CONTENT, response_headers))
 }
 
 #[derive(Deserialize)]
