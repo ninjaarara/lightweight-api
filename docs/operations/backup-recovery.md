@@ -23,6 +23,7 @@ export AGE_IDENTITY=/secure/offline/path/backup-identity.txt
 sudo -u lightweight-api env \
   DATABASE_URL='postgres://restore_user:REPLACE_ME@127.0.0.1:5432/lightweight_api_restore' \
   AGE_IDENTITY=/secure/path/readable-by-lightweight-api/backup-identity.txt \
+  CONFIRM_RESTORE=YES \
   ./scripts/restore.sh /var/backups/lightweight-api/db-YYYYMMDDTHHMMSSZ.dump.age
 ```
 
