@@ -327,10 +327,15 @@ async fn admin_monitoring(State(s): State<AppState>, headers: HeaderMap) -> ApiR
     }
 
     latency_buckets.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-    let p95_threshold = (duration_count as f64 * 0.95).ceil() as u64;
-    let p95_ms = latency_buckets.iter()
-        .find(|(upper, count)| upper.is_finite() && *count >= p95_threshold)
-        .map(|(upper, _)| upper * 1000.0);
+    let quantile_ms = |quantile: f64| {
+        let threshold = (duration_count as f64 * quantile).ceil() as u64;
+        latency_buckets.iter()
+            .find(|(upper, count)| upper.is_finite() && *count >= threshold)
+            .map(|(upper, _)| upper * 1000.0)
+    };
+    let p50_ms = quantile_ms(0.50);
+    let p95_ms = quantile_ms(0.95);
+    let p99_ms = quantile_ms(0.99);
     let average_ms = if duration_count > 0 { Some(duration_sum * 1000.0 / duration_count as f64) } else { None };
     let generated_at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
 
@@ -340,7 +345,9 @@ async fn admin_monitoring(State(s): State<AppState>, headers: HeaderMap) -> ApiR
         "requests_in_flight": requests_in_flight,
         "latency": {
             "average_ms": average_ms,
+            "p50_ms": p50_ms,
             "p95_ms": p95_ms,
+            "p99_ms": p99_ms,
             "observations": duration_count
         },
         "status_counts": status_counts,
