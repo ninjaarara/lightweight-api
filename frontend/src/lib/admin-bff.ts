@@ -24,16 +24,25 @@ export function unauthorized() {
   });
 }
 
-export function csrfValid(request: NextRequest): boolean {
-  const cookieToken = cookieValue(request, "lapi_csrf");
+export async function csrfValid(request: NextRequest): Promise<boolean> {
   const headerToken = request.headers.get("x-csrf-token");
   const origin = request.headers.get("origin");
-  if (!cookieToken || !headerToken || !origin || cookieToken !== headerToken) return false;
+  if (!headerToken || !origin) return false;
   try {
-    return new URL(origin).origin === new URL(request.url).origin;
+    if (new URL(origin).origin !== new URL(request.url).origin) return false;
   } catch {
     return false;
   }
+
+  const response = await fetch(`${API_BASE}/api/v1/auth/verify-csrf`, {
+    method: "POST",
+    headers: {
+      cookie: request.headers.get("cookie") ?? "",
+      "x-csrf-token": headerToken,
+    },
+    cache: "no-store",
+  }).catch(() => null);
+  return response?.ok ?? false;
 }
 
 export async function backendAdminRequest(
@@ -44,7 +53,7 @@ export async function backendAdminRequest(
   const session = await validateSession(request);
   if (!session.ok) return unauthorized();
 
-  if (!["GET", "HEAD"].includes(method) && !csrfValid(request)) {
+  if (!["GET", "HEAD"].includes(method) && !(await csrfValid(request))) {
     return NextResponse.json({ error: "csrf validation failed" }, {
       status: 403,
       headers: { "Cache-Control": "no-store" },
