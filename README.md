@@ -68,6 +68,8 @@ npm run build
 
 The Next.js application now runs as a Node.js service behind Nginx. Public Home and Docs routes are rendered by Next.js; the protected Admin workspace uses a same-origin server-side BFF. The BFF validates the backend session before proxying resource operations with the server-only bootstrap token. Never embed the admin bearer token in client-side JavaScript.
 
+For a Node runtime deployment, install the frontend dependencies, build the application, configure `/etc/lightweight-api/web.env` from [the example](infrastructure/systemd/web.env.example), ensure the Next cache directory is writable by the service account, then enable `infrastructure/systemd/web.service`. Nginx routes public frontend pages and `/admin/*` to `127.0.0.1:3000`, while `/api/*` remains on the Rust service except `/api/admin/*`, which is handled by the BFF.
+
 ## Production readiness gaps
 
 This is a platform starter, not a complete multi-user product or turnkey production deployment. Before public exposure, implement user identity/OIDC or secure sessions, RBAC and audit trails; add tenant/ownership boundaries if multi-tenant; configure TLS and trusted proxy handling; add real rate-limit policy, CrowdSec parsers/bouncer and nftables rules; configure remote/off-host encrypted backups and restore drills; add dashboard authentication; and validate resource limits against the target VPS. The single bootstrap admin token is not a substitute for multi-user authentication.
