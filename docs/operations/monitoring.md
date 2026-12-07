@@ -23,6 +23,10 @@ Prometheus can derive latency quantiles from the histogram buckets. For example,
 
 The sample configuration in `infrastructure/monitoring/prometheus.yml` assumes Prometheus runs on the same host as the API. If Prometheus runs in a container or on another host, change the target to a private address reachable from that collector. Never publish the metrics listener to the internet.
 
+## Admin monitoring summary
+
+The protected endpoint `GET /api/v1/admin/monitoring` returns the current process request counter total, in-flight requests, average latency, an estimated p95 from histogram buckets, status-class counts and PostgreSQL pool size/idle count. The Admin page refreshes this summary every 10 seconds. It is a process-lifetime view: counters reset when the API process restarts. Use Prometheus for durable time-series history, rates and alert evaluation.
+
 ## Host metrics
 
 Application metrics do not include host CPU, RAM, filesystem or network throughput. Collect those through Netdata or a Prometheus-compatible node exporter. Keep the monitoring UI behind authentication and a private network/VPN. The Admin UI must display host telemetry as unavailable until a real collector is configured; never substitute zeros or sample values.
