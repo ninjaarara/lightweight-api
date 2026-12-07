@@ -6,8 +6,8 @@ The default Nginx site is an HTTP development/reverse-proxy template. Before pub
 
 1. Point the domain to the host and allow inbound TCP 80/443.
 2. Obtain and renew a certificate with ACME (for example, Certbot).
-3. Adapt `infrastructure/nginx/sites/api.tls.conf.example` to the real domain and certificate paths.
-4. Copy the protected route blocks from `api.conf` into the TLS server; do not replace the Admin BFF routing or login rate limits with a generic proxy.
+3. Adapt `infrastructure/nginx/sites/api.tls.conf.example` to the real domain and certificate paths. It already includes the protected route blocks, BFF login rate limit, security headers and loopback-only Nginx status listener.
+4. Disable/remove the HTTP `api.conf` site when enabling the TLS example; do not load both files simultaneously.
 5. Validate the Nginx configuration and reload only after a successful config check.
 6. Set `COOKIE_SECURE=true` and keep the API and Next.js upstreams bound to loopback/private interfaces.
 7. Enable HSTS only after HTTPS is confirmed for every covered subdomain.
