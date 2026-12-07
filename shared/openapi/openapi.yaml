@@ -85,6 +85,58 @@ paths:
         "204": { description: Session revoked and cookies expired }
         "401": { description: Missing or invalid session }
         "403": { description: CSRF validation failed }
+  /api/v1/auth/password:
+    post:
+      security:
+        - bearerAuth: []
+          sessionCookie: []
+      summary: Change the administrator password and revoke other sessions
+      parameters:
+        - in: header
+          name: X-CSRF-Token
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password]
+              properties:
+                current_password: { type: string, format: password }
+                new_password: { type: string, format: password, minLength: 12, maxLength: 1024 }
+      responses:
+        "204": { description: Password updated; all other sessions revoked }
+        "403": { description: Current password or CSRF validation failed }
+  /api/v1/admin/sessions:
+    get:
+      security:
+        - bearerAuth: []
+          sessionCookie: []
+      summary: List active administrator sessions
+      responses:
+        "200": { description: Active sessions, including current-session marker }
+        "401": { description: Unauthorized }
+  /api/v1/admin/sessions/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      security:
+        - bearerAuth: []
+          sessionCookie: []
+      summary: Revoke another administrator session
+      parameters:
+        - in: header
+          name: X-CSRF-Token
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: Session revoked }
+        "404": { description: Session not found or current session }
   /api/v1/resources:
     get:
       summary: List resources
@@ -141,6 +193,12 @@ paths:
       summary: Get live application request and latency telemetry
       responses:
         "200": { description: Request totals, in-flight count, latency summary, status distribution and database pool gauges }
+        "401": { description: Unauthorized }
+  /api/v1/admin/host-metrics:
+    get:
+      summary: Get host CPU, memory, filesystem and network telemetry from private Prometheus
+      responses:
+        "200": { description: Host telemetry or an explicit not-configured response }
         "401": { description: Unauthorized }
   /api/v1/admin/audit:
     get:
