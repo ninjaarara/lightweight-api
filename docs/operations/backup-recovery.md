@@ -20,7 +20,10 @@ Restore only into a separate staging database first:
 ```sh
 export DATABASE_URL='postgres://restore_user:...@127.0.0.1:5432/lightweight_api_restore'
 export AGE_IDENTITY=/secure/offline/path/backup-identity.txt
-sudo -u lightweight-api ./scripts/restore.sh /var/backups/lightweight-api/db-YYYYMMDDTHHMMSSZ.dump.age
+sudo -u lightweight-api env \
+  DATABASE_URL='postgres://restore_user:REPLACE_ME@127.0.0.1:5432/lightweight_api_restore' \
+  AGE_IDENTITY=/secure/path/readable-by-lightweight-api/backup-identity.txt \
+  ./scripts/restore.sh /var/backups/lightweight-api/db-YYYYMMDDTHHMMSSZ.dump.age
 ```
 
 Confirm schema migrations, row counts, application readiness and representative API reads in staging. Never run a restore against production without a maintenance window, a fresh pre-restore backup, and an explicit rollback plan.
