@@ -16,6 +16,7 @@ Netdata is intended for host/service monitoring. The API exposes a small Prometh
 - Generic `resources` CRUD API with UUID identifiers, JSONB payloads, pagination and 1 MiB request-body cap.
 - Bearer-token protection for resource CRUD and admin overview.
 - Prometheus `/metrics` exposition for HTTP request volume, normalized route latency histograms, in-flight requests and SQLx pool size/idle count.
+- Authenticated Admin monitoring summary with request totals, status classes, average/p95 latency and ten-second UI refresh.
 - Private Prometheus scrape template and monitoring/alerting guidance.
 - Public Next.js Home and documentation routes with responsive light/dark themes.
 - Nginx/systemd templates, PostgreSQL baseline tuning, backup/restore scripts, OpenAPI description and backend/frontend CI jobs.
@@ -36,6 +37,7 @@ Netdata is intended for host/service monitoring. The API exposes a small Prometh
 | POST | `/api/v1/auth/logout` | Session + CSRF |
 | GET | `/api/v1/admin/overview` | Bearer (legacy) |
 | GET | `/api/v1/admin/audit` | Bearer (legacy) |
+| GET | `/api/v1/admin/monitoring` | Bearer (legacy) |
 
 See [OpenAPI](shared/openapi/openapi.yaml), [resource API](docs/api/resources.md) and [authentication notes](docs/api/authentication.md).
 
