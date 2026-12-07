@@ -13,6 +13,8 @@ use tower_http::{limit::RequestBodyLimitLayer, trace::TraceLayer};
 use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
+mod melolo;
+
 #[derive(Clone)]
 struct AppState {
     db: PgPool,
@@ -99,7 +101,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let max_connections = env::var("DATABASE_MAX_CONNECTIONS").unwrap_or_else(|_| "8".into()).parse::<u32>()?.clamp(1, 32);
     let db = PgPoolOptions::new().max_connections(max_connections).connect(&database_url).await?;
     sqlx::migrate!("../database/migrations").run(&db).await?;
-    let state = AppState { db, admin_token: Arc::new(admin_token) };
+    let admin_token = Arc::new(admin_token);
+    let state = AppState { db, admin_token: admin_token.clone() };
     let app = Router::new()
         .route("/health", get(health))
         .route("/ready", get(ready))
@@ -108,6 +111,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/v1/resources", get(list_resources).post(create_resource))
         .route("/api/v1/resources/{id}", patch(update_resource).delete(delete_resource))
         .route("/api/v1/admin/overview", get(admin_overview))
+        .merge(melolo::router(admin_token))
         .layer(RequestBodyLimitLayer::new(1024 * 1024))
         .layer(TraceLayer::new_for_http())
         .with_state(state);
