@@ -1,12 +1,17 @@
+use argon2::{
+    password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
+    Argon2,
+};
 use axum::{
     extract::{Path, Query, State},
-    http::{header::AUTHORIZATION, HeaderMap, StatusCode},
-    routing::{get, patch},
+    http::{header::{AUTHORIZATION, COOKIE, SET_COOKIE}, HeaderMap, HeaderValue, StatusCode},
+    routing::{get, patch, post},
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sqlx::{postgres::PgPoolOptions, PgPool};
+use sha2::{Digest, Sha256};
+use sqlx::{postgres::PgPoolOptions, PgPool, Row};
 use std::{env, net::SocketAddr, sync::Arc};
 use subtle::ConstantTimeEq;
 use tower_http::{limit::RequestBodyLimitLayer, trace::TraceLayer};
@@ -15,10 +20,15 @@ use uuid::Uuid;
 
 mod melolo;
 
+const SESSION_TTL_SECONDS: i64 = 8 * 60 * 60;
+const SESSION_COOKIE: &str = "lapi_session";
+const CSRF_COOKIE: &str = "lapi_csrf";
+
 #[derive(Clone)]
 struct AppState {
     db: PgPool,
     admin_token: Arc<String>,
+    cookie_secure: bool,
 }
 
 #[derive(Serialize)]
@@ -35,6 +45,108 @@ fn authorized(headers: &HeaderMap, expected: &str) -> bool {
 }
 fn require_admin(headers: &HeaderMap, state: &AppState) -> ApiResult<()> {
     if authorized(headers, state.admin_token.as_str()) { Ok(()) } else { Err(err(StatusCode::UNAUTHORIZED, "unauthorized")) }
+}
+fn digest(value: &str) -> String {
+    format!("{:x}", Sha256::digest(value.as_bytes()))
+}
+fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers.get(COOKIE)?.to_str().ok()?.split(';').find_map(|part| {
+        let (key, value) = part.trim().split_once('=')?;
+        (key == name).then(|| value.to_owned())
+    })
+}
+fn set_cookie(headers: &mut HeaderMap, value: String) -> ApiResult<()> {
+    let value = HeaderValue::from_str(&value).map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "cookie error"))?;
+    headers.append(SET_COOKIE, value);
+    Ok(())
+}
+fn cookie_flags(secure: bool) -> &'static str {
+    if secure { "; Secure" } else { "" }
+}
+
+#[derive(Deserialize)]
+struct LoginInput { username: String, password: String }
+#[derive(Serialize)]
+struct AdminIdentity { id: Uuid, username: String, role: String }
+#[derive(Serialize)]
+struct LoginResponse { user: AdminIdentity, csrf_token: String }
+
+async fn login(State(s): State<AppState>, headers: HeaderMap, Json(input): Json<LoginInput>) -> ApiResult<(StatusCode, [(axum::http::HeaderName, HeaderValue); 2], Json<LoginResponse>)> {
+    let username = input.username.trim().to_ascii_lowercase();
+    if username.is_empty() || username.len() > 80 || input.password.is_empty() || input.password.len() > 1024 {
+        return Err(err(StatusCode::UNAUTHORIZED, "invalid credentials"));
+    }
+    let row = sqlx::query("SELECT id, username, password_hash, role FROM app.admin_users WHERE username = $1")
+        .bind(&username).fetch_optional(&s.db).await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "authentication unavailable"))?
+        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid credentials"))?;
+    let stored_hash: String = row.try_get("password_hash").map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "authentication unavailable"))?;
+    let parsed = PasswordHash::new(&stored_hash).map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "authentication unavailable"))?;
+    if Argon2::default().verify_password(input.password.as_bytes(), &parsed).is_err() {
+        return Err(err(StatusCode::UNAUTHORIZED, "invalid credentials"));
+    }
+    let id: Uuid = row.try_get("id").map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "authentication unavailable"))?;
+    let username: String = row.try_get("username").map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "authentication unavailable"))?;
+    let role: String = row.try_get("role").map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "authentication unavailable"))?;
+
+    let session_token = Uuid::new_v4().to_string();
+    let csrf_token = Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO app.admin_sessions (admin_id, token_hash, csrf_hash, expires_at) VALUES ($1, $2, $3, now() + ($4 * interval '1 second'))")
+        .bind(id).bind(digest(&session_token)).bind(digest(&csrf_token)).bind(SESSION_TTL_SECONDS)
+        .execute(&s.db).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "could not create session"))?;
+    sqlx::query("UPDATE app.admin_users SET last_login_at = now() WHERE id = $1").bind(id).execute(&s.db).await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "could not update login timestamp"))?;
+    let agent = headers.get("user-agent").and_then(|v| v.to_str().ok()).unwrap_or("");
+    sqlx::query("INSERT INTO app.admin_audit_events (admin_id, event_type, user_agent) VALUES ($1, 'auth.login', $2)")
+        .bind(id).bind(agent.chars().take(512).collect::<String>()).execute(&s.db).await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "could not record audit event"))?;
+
+    let flags = cookie_flags(s.cookie_secure);
+    let session_cookie = format!("{SESSION_COOKIE}={session_token}; Max-Age={SESSION_TTL_SECONDS}; Path=/; HttpOnly; SameSite=Lax{flags}");
+    let csrf_cookie = format!("{CSRF_COOKIE}={csrf_token}; Max-Age={SESSION_TTL_SECONDS}; Path=/; SameSite=Lax{flags}");
+    let session_header = HeaderValue::from_str(&session_cookie).map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "cookie error"))?;
+    let csrf_header = HeaderValue::from_str(&csrf_cookie).map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "cookie error"))?;
+    Ok((StatusCode::OK, [(SET_COOKIE, session_header), (SET_COOKIE, csrf_header)], Json(LoginResponse {
+        user: AdminIdentity { id, username, role }, csrf_token,
+    })))
+}
+
+async fn admin_me(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<Json<AdminIdentity>> {
+    let token = cookie_value(&headers, SESSION_COOKIE).ok_or_else(|| err(StatusCode::UNAUTHORIZED, "unauthorized"))?;
+    let row = sqlx::query("SELECT u.id, u.username, u.role FROM app.admin_sessions s JOIN app.admin_users u ON u.id=s.admin_id WHERE s.token_hash=$1 AND s.expires_at > now()")
+        .bind(digest(&token)).fetch_optional(&s.db).await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session lookup failed"))?
+        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "unauthorized"))?;
+    Ok(Json(AdminIdentity {
+        id: row.try_get("id").map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session lookup failed"))?,
+        username: row.try_get("username").map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session lookup failed"))?,
+        role: row.try_get("role").map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session lookup failed"))?,
+    }))
+}
+
+async fn logout(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<(StatusCode, [(axum::http::HeaderName, HeaderValue); 2])> {
+    let token = cookie_value(&headers, SESSION_COOKIE).ok_or_else(|| err(StatusCode::UNAUTHORIZED, "unauthorized"))?;
+    let csrf_cookie = cookie_value(&headers, CSRF_COOKIE).ok_or_else(|| err(StatusCode::FORBIDDEN, "csrf validation failed"))?;
+    let csrf_header = headers.get("x-csrf-token").and_then(|v| v.to_str().ok()).ok_or_else(|| err(StatusCode::FORBIDDEN, "csrf validation failed"))?;
+    if csrf_cookie.as_bytes().ct_eq(csrf_header.as_bytes()).unwrap_u8() != 1 {
+        return Err(err(StatusCode::FORBIDDEN, "csrf validation failed"));
+    }
+    let session = sqlx::query("DELETE FROM app.admin_sessions WHERE token_hash=$1 AND csrf_hash=$2 RETURNING admin_id")
+        .bind(digest(&token)).bind(digest(&csrf_cookie)).fetch_optional(&s.db).await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "could not revoke session"))?;
+    if let Some(row) = session {
+        let admin_id: Uuid = row.try_get("admin_id").map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "audit failed"))?;
+        sqlx::query("INSERT INTO app.admin_audit_events (admin_id, event_type) VALUES ($1, 'auth.logout')")
+            .bind(admin_id).execute(&s.db).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "audit failed"))?;
+    } else {
+        return Err(err(StatusCode::UNAUTHORIZED, "unauthorized"));
+    }
+    let flags = cookie_flags(s.cookie_secure);
+    let expired_session = HeaderValue::from_str(&format!("{SESSION_COOKIE}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax{flags}"))
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "cookie error"))?;
+    let expired_csrf = HeaderValue::from_str(&format!("{CSRF_COOKIE}=; Max-Age=0; Path=/; SameSite=Lax{flags}"))
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "cookie error"))?;
+    Ok((StatusCode::NO_CONTENT, [(SET_COOKIE, expired_session), (SET_COOKIE, expired_csrf)]))
 }
 
 #[derive(Deserialize)]
@@ -59,7 +171,6 @@ async fn list_resources(State(s): State<AppState>, headers: HeaderMap, Query(p):
     let offset = p.offset.unwrap_or(0).max(0);
     let rows = sqlx::query("SELECT jsonb_build_object('id', id, 'name', name, 'data', data, 'created_at', created_at) AS item FROM app.resources ORDER BY created_at DESC LIMIT $1 OFFSET $2")
         .bind(limit).bind(offset).fetch_all(&s.db).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
-    use sqlx::Row;
     Ok(Json(rows.into_iter().map(|r| r.get::<Value, _>("item")).collect()))
 }
 async fn create_resource(State(s): State<AppState>, headers: HeaderMap, Json(input): Json<CreateResource>) -> ApiResult<(StatusCode, Json<Value>)> {
@@ -68,7 +179,6 @@ async fn create_resource(State(s): State<AppState>, headers: HeaderMap, Json(inp
     if name.is_empty() || name.len() > 160 { return Err(err(StatusCode::BAD_REQUEST, "name must be 1-160 characters")); }
     let row = sqlx::query("INSERT INTO app.resources (name, data) VALUES ($1, $2) RETURNING jsonb_build_object('id', id, 'name', name, 'data', data, 'created_at', created_at) AS item")
         .bind(name).bind(input.data).fetch_one(&s.db).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
-    use sqlx::Row;
     Ok((StatusCode::CREATED, Json(row.get("item"))))
 }
 async fn update_resource(State(s): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>, Json(input): Json<UpdateResource>) -> ApiResult<Json<Value>> {
@@ -77,7 +187,6 @@ async fn update_resource(State(s): State<AppState>, headers: HeaderMap, Path(id)
     let row = sqlx::query("UPDATE app.resources SET name=COALESCE($2,name), data=COALESCE($3,data), updated_at=now() WHERE id=$1 RETURNING jsonb_build_object('id',id,'name',name,'data',data,'created_at',created_at,'updated_at',updated_at) AS item")
         .bind(id).bind(input.name.map(|n| n.trim().to_owned())).bind(input.data).fetch_optional(&s.db).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "resource not found"))?;
-    use sqlx::Row;
     Ok(Json(row.get("item")))
 }
 async fn delete_resource(State(s): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
@@ -92,6 +201,29 @@ async fn admin_overview(State(s): State<AppState>, headers: HeaderMap) -> ApiRes
     Ok(Json(serde_json::json!({"resources":count,"database":"connected"})))
 }
 
+async fn provision_bootstrap_admin(db: &PgPool) -> Result<(), Box<dyn std::error::Error>> {
+    let (Ok(username), Ok(password)) = (env::var("ADMIN_USERNAME"), env::var("ADMIN_PASSWORD")) else {
+        tracing::warn!("ADMIN_USERNAME/ADMIN_PASSWORD not configured; password login remains disabled");
+        return Ok(());
+    };
+    let username = username.trim().to_ascii_lowercase();
+    if username.is_empty() || username.len() > 80 || password.len() < 12 {
+        return Err("ADMIN_USERNAME must be 1-80 chars and ADMIN_PASSWORD at least 12 chars".into());
+    }
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM app.admin_users)")
+        .fetch_one(db).await?;
+    if exists {
+        tracing::info!("administrator already provisioned; bootstrap credentials were not reapplied");
+        return Ok(());
+    }
+    let salt = SaltString::encode_b64(Uuid::new_v4().as_bytes())?;
+    let password_hash = Argon2::default().hash_password(password.as_bytes(), &salt)?.to_string();
+    sqlx::query("INSERT INTO app.admin_users (username, password_hash) VALUES ($1, $2) ON CONFLICT (username) DO NOTHING")
+        .bind(username).bind(password_hash).execute(db).await?;
+    tracing::info!("initial administrator provisioned");
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt().with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"))).init();
@@ -101,13 +233,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let max_connections = env::var("DATABASE_MAX_CONNECTIONS").unwrap_or_else(|_| "8".into()).parse::<u32>()?.clamp(1, 32);
     let db = PgPoolOptions::new().max_connections(max_connections).connect(&database_url).await?;
     sqlx::migrate!("../database/migrations").run(&db).await?;
+    provision_bootstrap_admin(&db).await?;
     let admin_token = Arc::new(admin_token);
-    let state = AppState { db, admin_token: admin_token.clone() };
+    let state = AppState {
+        db,
+        admin_token: admin_token.clone(),
+        cookie_secure: env::var("COOKIE_SECURE").map(|v| v != "false").unwrap_or(true),
+    };
     let app = Router::new()
         .route("/health", get(health))
         .route("/ready", get(ready))
         .route("/metrics", get(metrics))
         .route("/api/v1", get(|| async { Json(serde_json::json!({"name":"lightweight-api","version":env!("CARGO_PKG_VERSION")})) }))
+        .route("/api/v1/auth/login", post(login))
+        .route("/api/v1/auth/me", get(admin_me))
+        .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/resources", get(list_resources).post(create_resource))
         .route("/api/v1/resources/{id}", patch(update_resource).delete(delete_resource))
         .route("/api/v1/admin/overview", get(admin_overview))
@@ -143,5 +283,12 @@ mod tests {
         let mut malformed = HeaderMap::new();
         malformed.insert(AUTHORIZATION, "Basic abc".parse().unwrap());
         assert!(!authorized(&malformed, "unit-test-secret"));
+    }
+
+    #[test]
+    fn session_digests_are_deterministic_and_not_plaintext() {
+        let value = "a-session-secret";
+        assert_eq!(digest(value), digest(value));
+        assert_ne!(digest(value), value);
     }
 }
