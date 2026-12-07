@@ -5,6 +5,10 @@ set -euo pipefail
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/lightweight-api}"
 RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
 REMOTE="${BACKUP_REMOTE:-}"
+if [[ -n "$REMOTE" && -z "${AGE_RECIPIENT:-}" ]]; then
+  echo "Off-host backups require AGE_RECIPIENT; refusing to upload plaintext database data." >&2
+  exit 1
+fi
 
 umask 077
 mkdir -p "$BACKUP_DIR"
