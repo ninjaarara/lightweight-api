@@ -32,6 +32,7 @@ export function SiteHeader() {
           <a href="/#features">Platform</a>
           <a href="/docs/">Documentation</a>
           <a href="/docs/api-reference/">API Reference</a>
+          <a href="/admin/">Admin</a>
         </nav>
         <div className="header-actions">
           <button className="theme-toggle" type="button" onClick={toggleTheme} aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`} title="Toggle theme">
