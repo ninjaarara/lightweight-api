@@ -58,6 +58,14 @@ impl AppMetrics {
     }
 }
 
+struct InFlightGuard(IntGauge);
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        self.0.dec();
+    }
+}
+
 async fn track_http_metrics(
     State(metrics): State<AppMetrics>,
     request: Request,
@@ -71,9 +79,9 @@ async fn track_http_metrics(
         .map(|matched| matched.as_str().to_owned())
         .unwrap_or_else(|| "unmatched".to_owned());
     metrics.in_flight.inc();
+    let _in_flight = InFlightGuard(metrics.in_flight.clone());
     let started = Instant::now();
     let response = next.run(request).await;
-    metrics.in_flight.dec();
     let status = response.status().as_u16().to_string();
     metrics.requests.with_label_values(&[&method, &route, &status]).inc();
     metrics.duration.with_label_values(&[&method, &route]).observe(started.elapsed().as_secs_f64());
