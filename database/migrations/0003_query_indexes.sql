@@ -12,3 +12,9 @@ CREATE INDEX IF NOT EXISTS admin_sessions_admin_created_idx
 DROP INDEX IF EXISTS app.resources_created_at_idx;
 DROP INDEX IF EXISTS app.admin_audit_events_created_at_idx;
 DROP INDEX IF EXISTS app.admin_sessions_admin_id_idx;
+
+CREATE INDEX IF NOT EXISTS resources_name_prefix_idx
+    ON app.resources (lower(name) text_pattern_ops);
+
+CREATE INDEX IF NOT EXISTS resources_name_id_idx
+    ON app.resources (name ASC, id DESC);
