@@ -112,13 +112,13 @@ paths:
       tags: [Melolo]
       operationId: searchMeloloCatalog
       summary: Search the Melolo catalog
-      description:
-      security:
-        - bearerAuth: []
-        - {} |
+      description: |
         Proxies the upstream search endpoint; response JSON is passed through.
         offset is clamped to 0–10000 (default 0); limit is clamped to 1–30
         (default 10). This is offset pagination, not a page/cursor envelope.
+      security:
+        - bearerAuth: []
+        - {}
       parameters:
         - $ref: "#/components/parameters/SearchQuery"
         - name: offset
@@ -150,15 +150,15 @@ paths:
       tags: [Melolo]
       operationId: discoverMeloloCatalog
       summary: Discover drama slugs from the Melolo sitemap
-      description:
-      security:
-        - bearerAuth: []
-        - {} |
+      description: |
         Parses unique valid /dramas/{slug} sitemap entries. total counts matches
         after filters but before truncation; sitemap_entries counts unique
         valid slugs before filters. dubbed_only is a best-effort slug substring
         filter (contains 'dub'), not verified language classification. Does not
         fetch full series metadata.
+      security:
+        - bearerAuth: []
+        - {}
       parameters:
         - name: q
           in: query
@@ -192,10 +192,10 @@ paths:
       tags: [Melolo]
       operationId: getMeloloSeries
       summary: Get series metadata
-      description:
+      description: |
       security:
         - bearerAuth: []
-        - {} Returns the upstream series JSON without reshaping.
+        - {}
       parameters:
         - $ref: "#/components/parameters/SeriesSlug"
         - $ref: "#/components/parameters/Language"
@@ -214,13 +214,13 @@ paths:
       tags: [Melolo]
       operationId: listMeloloEpisodes
       summary: List series episodes
-      description:
-      security:
-        - bearerAuth: []
-        - {} |
+      description: |
         Returns a stable wrapper around upstream data[0]. If data is absent
         or empty, series is null. If episode_list is absent, episodes is [].
         Nested upstream objects remain upstream-defined JSON.
+      security:
+        - bearerAuth: []
+        - {}
       parameters:
         - $ref: "#/components/parameters/SeriesSlug"
         - $ref: "#/components/parameters/Language"
@@ -239,13 +239,13 @@ paths:
       tags: [Melolo]
       operationId: streamMeloloEpisode
       summary: Stream episode bytes with HTTP Range support
-      description:
-      security:
-        - bearerAuth: []
-        - {} |
+      description: |
         Resolves the episode URL, validates HTTPS host allowlisting, follows
         at most five redirects while rechecking each host, and streams the
         upstream body. Upstream status and selected media headers are preserved.
+      security:
+        - bearerAuth: []
+        - {}
       parameters:
         - $ref: "#/components/parameters/SeriesSlug"
         - name: episode_id
@@ -299,10 +299,10 @@ paths:
       tags: [Melolo]
       operationId: getMeloloBook
       summary: Get app book metadata
-      description:
+      description: |
       security:
         - bearerAuth: []
-        - {} Returns the upstream book-detail JSON without reshaping.
+        - {}
       parameters:
         - $ref: "#/components/parameters/BookId"
       responses:
@@ -320,10 +320,10 @@ paths:
       tags: [Melolo]
       operationId: getMeloloBookDirectory
       summary: Get app book episode directory
-      description:
+      description: |
       security:
         - bearerAuth: []
-        - {} Returns the upstream directory JSON without reshaping.
+        - {}
       parameters:
         - $ref: "#/components/parameters/BookId"
       responses:
@@ -341,10 +341,10 @@ paths:
       tags: [Melolo]
       operationId: getMeloloAppSeries
       summary: Get app player video detail
-      description:
+      description: |
       security:
         - bearerAuth: []
-        - {} Returns the upstream player-detail JSON without reshaping.
+        - {}
       parameters:
         - name: series_id
           in: path
