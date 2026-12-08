@@ -38,7 +38,12 @@ export function ApiPlayground() {
   const ready = useMemo(() => {
     if (["series", "episodes"].includes(endpointId)) return /^[a-z0-9-]{1,180}$/.test(slug);
     if (["book", "directory", "appSeries"].includes(endpointId)) return /^[A-Za-z0-9_-]{1,128}$/.test(identifier);
-    if (endpointId === "search") return query.trim().length > 0 && query.trim().length <= 120;
+    if (endpointId === "search") {
+      return query.trim().length > 0 && query.trim().length <= 120
+        && Number.isInteger(Number(limit)) && Number(limit) >= 1 && Number(limit) <= 30
+        && Number.isInteger(Number(offset)) && Number(offset) >= 0 && Number(offset) <= 10000;
+    }
+    if (endpointId === "catalog") return Number.isInteger(Number(limit)) && Number(limit) >= 1 && Number(limit) <= 100;
     return true;
   }, [endpointId, slug, identifier, query]);
 
@@ -139,7 +144,7 @@ export function ApiPlayground() {
           </div>
         )}
         {(endpoint.auth) && (
-          <label className="playground-field"><span>Bearer token <small>Optional for public endpoint only</small></span>
+          <label className="playground-field"><span>Bearer token <small>Required for protected endpoints</small></span>
             <input type="password" autoComplete="off" spellCheck={false} value={token} onChange={(event) => setToken(event.target.value)} placeholder="Paste your API credential" />
           </label>
         )}
@@ -158,7 +163,7 @@ export function ApiPlayground() {
           {error ? <p className="playground-error">{error}</p> : <pre className="playground-output">{loading ? "Waiting for response…" : result}</pre>}
         </div>
       )}
-      <p className="playground-security-note">Security: requests are sent only to this documentation host. Credentials stay in this page's memory, are not saved to browser storage, and are never sent to a third-party service. Avoid using administrator bootstrap credentials here.</p>
+      <p className="playground-security-note">Security: requests are sent only to this documentation host. Credentials stay in this page's memory, are not saved to browser storage, and are never sent to a third-party service. Use only a credential explicitly issued for API consumption; never enter or distribute the administrator bootstrap secret.</p>
     </section>
   );
 }
