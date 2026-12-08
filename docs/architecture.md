@@ -14,7 +14,8 @@ Nginx
   |-- /api/admin/* -------------------> Next.js same-origin BFF
   |-- /api/v1/* ----------------------> Rust public listener :8080
   |-- /health ------------------------> Rust /health
-  |-- /metrics -----------------------> denied publicly\n  |-- /internal/admin/v1/* ----------> no public route (404)
+  |-- /metrics -----------------------> denied publicly
+  |-- /internal/admin/v1/* ----------> no public route (404)
   |
   v
 Rust / Axum
