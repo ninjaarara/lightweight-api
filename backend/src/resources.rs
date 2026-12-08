@@ -1,4 +1,4 @@
-use crate::{auth::record_audit_tx, err, require_admin, ApiResult, AppState};
+use crate::{auth::record_audit_tx, err, require_admin, repositories::resources::ResourceRepository, ApiResult, AppState};
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
@@ -42,9 +42,9 @@ pub(super) async fn list_resources(State(s): State<AppState>, headers: HeaderMap
     require_admin(&headers, &s)?;
     let limit = p.limit.unwrap_or(50).clamp(1, 100);
     let offset = p.offset.unwrap_or(0).max(0);
-    let rows = sqlx::query("SELECT jsonb_build_object('id', id, 'name', name, 'data', data, 'created_at', created_at, 'updated_at', updated_at) AS item FROM app.resources ORDER BY created_at DESC LIMIT $1 OFFSET $2")
-        .bind(limit).bind(offset).fetch_all(&s.db).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
-    Ok(Json(rows.into_iter().map(|r| r.get::<Value, _>("item")).collect()))
+    let items = ResourceRepository::list(&s.db, limit, offset).await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
+    Ok(Json(items))
 }
 pub(super) async fn create_resource(State(s): State<AppState>, headers: HeaderMap, Json(input): Json<CreateResource>) -> ApiResult<(StatusCode, Json<Value>)> {
     require_admin(&headers, &s)?;
@@ -52,10 +52,8 @@ pub(super) async fn create_resource(State(s): State<AppState>, headers: HeaderMa
     if name.is_empty() || name.len() > 160 { return Err(err(StatusCode::BAD_REQUEST, "name must be 1-160 characters")); }
     let mut tx = s.db.begin().await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database transaction failed"))?;
-    let row = sqlx::query("INSERT INTO app.resources (name, data) VALUES ($1, $2) RETURNING jsonb_build_object('id', id, 'name', name, 'data', data, 'created_at', created_at, 'updated_at', updated_at) AS item")
-        .bind(name).bind(input.data).fetch_one(&mut *tx).await
+    let item = ResourceRepository::create(&mut tx, name, input.data).await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
-    let item: Value = row.get("item");
     record_audit_tx(&mut tx, &headers, "resource.create", serde_json::json!({
         "resource_id": item.get("id"),
         "resource_name": item.get("name")
@@ -73,11 +71,14 @@ pub(super) async fn update_resource(State(s): State<AppState>, headers: HeaderMa
     }
     let mut tx = s.db.begin().await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database transaction failed"))?;
-    let row = sqlx::query("UPDATE app.resources SET name=COALESCE($2,name), data=COALESCE($3,data), updated_at=now() WHERE id=$1 RETURNING jsonb_build_object('id',id,'name',name,'data',data,'created_at',created_at,'updated_at',updated_at) AS item")
-        .bind(id).bind(input.name.map(|n| n.trim().to_owned())).bind(input.data).fetch_optional(&mut *tx).await
+    let item = ResourceRepository::update(
+        &mut tx,
+        id,
+        input.name.map(|name| name.trim().to_owned()),
+        input.data,
+    ).await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "resource not found"))?;
-    let item: Value = row.get("item");
     record_audit_tx(&mut tx, &headers, "resource.update", serde_json::json!({
         "resource_id": id,
         "resource_name": item.get("name")
@@ -89,11 +90,9 @@ pub(super) async fn delete_resource(State(s): State<AppState>, headers: HeaderMa
     require_admin(&headers, &s)?;
     let mut tx = s.db.begin().await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database transaction failed"))?;
-    let deleted = sqlx::query("DELETE FROM app.resources WHERE id=$1 RETURNING name")
-        .bind(id).fetch_optional(&mut *tx).await
-        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
-    let Some(row) = deleted else { return Err(err(StatusCode::NOT_FOUND, "resource not found")); };
-    let name: String = row.try_get("name").map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
+    let name = ResourceRepository::delete(&mut tx, id).await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "resource not found"))?;
     record_audit_tx(&mut tx, &headers, "resource.delete", serde_json::json!({
         "resource_id": id,
         "resource_name": name
