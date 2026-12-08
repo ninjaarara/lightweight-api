@@ -10,7 +10,7 @@ Prometheus and Node Exporter provide application and host telemetry. CrowdSec is
 
 ## Implemented
 
-- Rust/Axum HTTP service with graceful shutdown and structured tracing.
+- Rust/Axum HTTP service with graceful SIGTERM shutdown and structured JSON request tracing.
 - PostgreSQL connection pool, bounded connection count and startup migrations.
 - Liveness `/health` and database readiness `/ready`.
 - Generic `resources` CRUD API with UUID identifiers, JSONB payloads, pagination and 1 MiB request-body cap.
