@@ -164,11 +164,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required: [name]
-              properties:
-                name: { type: string, minLength: 1, maxLength: 160 }
-                data: {}
+              $ref: "#/components/schemas/CreateResource"
       responses:
         "201":
           description: Created resource
@@ -191,11 +187,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              minProperties: 1
-              properties:
-                name: { type: string, minLength: 1, maxLength: 160 }
-                data: {}
+              $ref: "#/components/schemas/UpdateResource"
       responses:
         "200":
           description: Updated resource
