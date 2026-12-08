@@ -48,9 +48,9 @@ pub(super) async fn list_resources(State(s): State<AppState>, headers: HeaderMap
     require_admin(&headers, &s)?;
     let limit = p.limit.unwrap_or(50).clamp(1, 100);
     let offset = p.offset.unwrap_or(0).max(0);
-    let search = p.q.map(|value| value.trim().to_ascii_lowercase()).filter(|value| !value.is_empty());
+    let search = p.q.map(|value| value.trim().to_lowercase()).filter(|value| !value.is_empty());
     if search.as_ref().is_some_and(|value| {
-        value.len() > 160 || value.contains('%') || value.contains('_') || value.contains('\\')
+        value.chars().count() > 160 || value.contains('%') || value.contains('_') || value.contains('\\')
     }) {
         return Err(err(StatusCode::BAD_REQUEST, "q must be at most 160 characters and cannot contain wildcard characters"));
     }
@@ -72,7 +72,7 @@ pub(super) async fn list_resources(State(s): State<AppState>, headers: HeaderMap
 pub(super) async fn create_resource(State(s): State<AppState>, headers: HeaderMap, Json(input): Json<CreateResource>) -> ApiResult<(StatusCode, Json<Value>)> {
     require_admin(&headers, &s)?;
     let name = input.name.trim();
-    if name.is_empty() || name.len() > 160 { return Err(err(StatusCode::BAD_REQUEST, "name must be 1-160 characters")); }
+    if name.is_empty() || name.chars().count() > 160 { return Err(err(StatusCode::BAD_REQUEST, "name must be 1-160 characters")); }
     let item = ResourceService::create(&s.db, &headers, name, input.data).await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "resource create failed"))?;
     Ok((StatusCode::CREATED, Json(item)))
@@ -82,7 +82,7 @@ pub(super) async fn update_resource(State(s): State<AppState>, headers: HeaderMa
     if input.name.is_none() && input.data.is_none() {
         return Err(err(StatusCode::BAD_REQUEST, "at least one of name or data must be provided"));
     }
-    if input.name.as_ref().is_some_and(|n| n.trim().is_empty() || n.trim().len() > 160) {
+    if input.name.as_ref().is_some_and(|n| n.trim().is_empty() || n.trim().chars().count() > 160) {
         return Err(err(StatusCode::BAD_REQUEST, "name must be 1-160 characters"));
     }
     let item = ResourceService::update(
