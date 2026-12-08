@@ -25,8 +25,7 @@ tags:
   - name: Operations
   - name: API
   - name: Melolo
-security:
-  - bearerAuth: []
+security: []
 paths:
   /health:
     get:
@@ -113,7 +112,10 @@ paths:
       tags: [Melolo]
       operationId: searchMeloloCatalog
       summary: Search the Melolo catalog
-      description: |
+      description:
+      security:
+        - bearerAuth: []
+        - {} |
         Proxies the upstream search endpoint; response JSON is passed through.
         offset is clamped to 0–10000 (default 0); limit is clamped to 1–30
         (default 10). This is offset pagination, not a page/cursor envelope.
@@ -148,7 +150,10 @@ paths:
       tags: [Melolo]
       operationId: discoverMeloloCatalog
       summary: Discover drama slugs from the Melolo sitemap
-      description: |
+      description:
+      security:
+        - bearerAuth: []
+        - {} |
         Parses unique valid /dramas/{slug} sitemap entries. total counts matches
         after filters but before truncation; sitemap_entries counts unique
         valid slugs before filters. dubbed_only is a best-effort slug substring
@@ -187,7 +192,10 @@ paths:
       tags: [Melolo]
       operationId: getMeloloSeries
       summary: Get series metadata
-      description: Returns the upstream series JSON without reshaping.
+      description:
+      security:
+        - bearerAuth: []
+        - {} Returns the upstream series JSON without reshaping.
       parameters:
         - $ref: "#/components/parameters/SeriesSlug"
         - $ref: "#/components/parameters/Language"
@@ -206,7 +214,10 @@ paths:
       tags: [Melolo]
       operationId: listMeloloEpisodes
       summary: List series episodes
-      description: |
+      description:
+      security:
+        - bearerAuth: []
+        - {} |
         Returns a stable wrapper around upstream data[0]. If data is absent
         or empty, series is null. If episode_list is absent, episodes is [].
         Nested upstream objects remain upstream-defined JSON.
@@ -228,7 +239,10 @@ paths:
       tags: [Melolo]
       operationId: streamMeloloEpisode
       summary: Stream episode bytes with HTTP Range support
-      description: |
+      description:
+      security:
+        - bearerAuth: []
+        - {} |
         Resolves the episode URL, validates HTTPS host allowlisting, follows
         at most five redirects while rechecking each host, and streams the
         upstream body. Upstream status and selected media headers are preserved.
@@ -285,7 +299,10 @@ paths:
       tags: [Melolo]
       operationId: getMeloloBook
       summary: Get app book metadata
-      description: Returns the upstream book-detail JSON without reshaping.
+      description:
+      security:
+        - bearerAuth: []
+        - {} Returns the upstream book-detail JSON without reshaping.
       parameters:
         - $ref: "#/components/parameters/BookId"
       responses:
@@ -303,7 +320,10 @@ paths:
       tags: [Melolo]
       operationId: getMeloloBookDirectory
       summary: Get app book episode directory
-      description: Returns the upstream directory JSON without reshaping.
+      description:
+      security:
+        - bearerAuth: []
+        - {} Returns the upstream directory JSON without reshaping.
       parameters:
         - $ref: "#/components/parameters/BookId"
       responses:
@@ -321,7 +341,10 @@ paths:
       tags: [Melolo]
       operationId: getMeloloAppSeries
       summary: Get app player video detail
-      description: Returns the upstream player-detail JSON without reshaping.
+      description:
+      security:
+        - bearerAuth: []
+        - {} Returns the upstream player-detail JSON without reshaping.
       parameters:
         - name: series_id
           in: path
@@ -349,7 +372,7 @@ components:
       name: q
       in: query
       required: true
-      description: Trimmed search term; must contain 1–120 characters.
+      description: Trimmed search term; must contain 1–120 UTF-8 bytes.
       schema: { type: string, minLength: 1, maxLength: 120 }
     SeriesSlug:
       name: slug
@@ -417,9 +440,8 @@ components:
             - $ref: "#/components/schemas/UpstreamJson"
             - type: "null"
         episodes:
-          description: Upstream episode_list, or an empty array when absent.
-          type: array
-          items: {}
+          description: Upstream episode_list value, or an empty array when absent.
+          $ref: "#/components/schemas/UpstreamJson"
     UpstreamJson:
       description: Arbitrary JSON value passed through from upstream; its fields are not controlled by this API.
       oneOf:
