@@ -21,7 +21,7 @@ Prometheus and Node Exporter provide application and host telemetry. CrowdSec is
 - Admin password rotation, active-session listing/revocation and resource CRUD audit events.
 - Encrypted database backups using age, optional off-host rclone copies and restore support.
 - Private Prometheus scrape template and monitoring/alerting guidance.
-- Public Next.js Home and documentation routes with responsive light/dark themes.
+- Public Next.js Home and documentation routes, plus a protected responsive Admin workspace with monitoring, resource management, sessions and audit history.
 - Nginx/systemd templates, PostgreSQL baseline tuning, backup/restore scripts, OpenAPI description and backend/frontend CI jobs.
 - Authenticated Melolo catalog, metadata and byte-range streaming integration.
 
