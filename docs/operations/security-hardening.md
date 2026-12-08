@@ -6,7 +6,7 @@ The default Nginx site is an HTTP development/reverse-proxy template. Before pub
 
 1. Point the domain to the host and allow inbound TCP 80/443.
 2. Obtain and renew a certificate with ACME (for example, Certbot).
-3. Adapt `infrastructure/nginx/sites/api.tls.conf.example` to the real domain and certificate paths. It includes an HTTP ACME challenge/redirect listener, an actual HTTPS listener on TCP 443, protected route blocks, BFF login rate limiting, security headers and a loopback-only Nginx status listener.
+3. Install `infrastructure/nginx/conf.d/lightweight-api-http.conf` under `/etc/nginx/conf.d/` (or merge its `http`-context directives into the existing `http {}` block). The supplied `infrastructure/nginx/nginx.conf` already includes this directory. Then adapt `infrastructure/nginx/sites/api.tls.conf.example` to the real domain and certificate paths. It includes an HTTP ACME challenge/redirect listener, an actual HTTPS listener on TCP 443, protected route blocks, BFF login rate limiting, security headers and a loopback-only Nginx status listener.
 4. Disable/remove the HTTP `api.conf` site when enabling the TLS example; do not load both files simultaneously.
 5. Validate the Nginx configuration and reload only after a successful config check.
 6. Set `COOKIE_SECURE=true` and keep the API and Next.js upstreams bound to loopback/private interfaces.
