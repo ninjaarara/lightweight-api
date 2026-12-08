@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 
 export function SiteHeader() {
   const pathname = usePathname();
+  const currentPath = pathname.endsWith("/") ? pathname : `${pathname}/`;
   const isAdmin = pathname.startsWith("/admin");
   const isLogin = pathname.startsWith("/admin/login");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
@@ -54,7 +55,7 @@ export function SiteHeader() {
           <nav className="nav-links" aria-label={isAdmin ? "Admin navigation" : "Main navigation"}>
             {links.map((link) => (
               <a href={link.href} key={link.href}
-                aria-current={pathname === link.href || (link.href === "/admin/" && isAdmin) ? "page" : undefined}>
+                aria-current={currentPath === link.href || (link.href === "/admin/" && isAdmin) ? "page" : undefined}>
                 {link.label}
               </a>
             ))}
