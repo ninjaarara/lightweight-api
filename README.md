@@ -67,7 +67,7 @@ Prometheus and Node Exporter provide application and host telemetry. CrowdSec is
 | DELETE | `/api/v1/admin/sessions/{uuid}` | Bearer + Session + CSRF |
 | GET | `/api/v1/melolo/*` | Bearer |
 
-See [OpenAPI](shared/openapi/openapi.yaml), [resource API](docs/api/resources.md), [authentication notes](docs/api/authentication.md), [Melolo integration](docs/integrations/melolo.md), [monitoring runbooks](docs/operations/monitoring.md), [host monitoring](docs/operations/host-monitoring.md), [backup and recovery](docs/operations/backup-recovery.md), [production security hardening](docs/operations/security-hardening.md), [host firewall/DDoS operations](docs/operations/firewall.md), and [administrator password recovery](docs/operations/admin-password-recovery.md).
+See [OpenAPI](shared/openapi/openapi.yaml), [resource API](docs/api/resources.md), [authentication notes](docs/api/authentication.md), [Melolo integration](docs/integrations/melolo.md), [monitoring runbooks](docs/operations/monitoring.md), [host monitoring](docs/operations/host-monitoring.md), [backup and recovery](docs/operations/backup-recovery.md), [production security hardening](docs/operations/security-hardening.md), [host firewall/DDoS operations](docs/operations/firewall.md), and [administrator password recovery](docs/operations/admin-password-recovery.md), and [production readiness checklist](docs/operations/production-readiness.md).
 
 ## Local backend setup
 
