@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use subtle::ConstantTimeEq;
 use reqwest::{redirect::Policy, Client};
+use sqlx::PgPool;
 
 const API_BASE: &str = "https://api.tmtreader.com";
 const CATALOG_BASE: &str = "https://melolo.com";
@@ -21,6 +22,7 @@ const UA: &str = "Mozilla/5.0 (compatible; LightweightAPI/0.1; MeloloIntegration
 struct MeloloState {
     http: Client,
     token: Arc<String>,
+    db: PgPool,
 }
 
 #[derive(Deserialize)]
@@ -54,8 +56,28 @@ fn authorized(headers: &HeaderMap, expected: &str) -> bool {
     token.as_bytes().ct_eq(expected.as_bytes()).into()
 }
 
-fn check_auth(headers: &HeaderMap, state: &MeloloState) -> Result<(), (StatusCode, Json<Value>)> {
-    if authorized(headers, &state.token) { Ok(()) } else { Err(error(StatusCode::UNAUTHORIZED, "unauthorized")) }
+async fn check_auth(headers: &HeaderMap, state: &MeloloState) -> Result<(), (StatusCode, Json<Value>)> {
+    let required = sqlx::query_scalar::<_, bool>(
+        "SELECT COALESCE((SELECT (setting_value #>> '{}')::boolean FROM app.system_settings WHERE setting_key='api_key_required'), true)"
+    ).fetch_one(&state.db).await.map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "authentication settings unavailable"))?;
+    if !required { return Ok(()); }
+
+    let Some(value) = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok()) else {
+        return Err(error(StatusCode::UNAUTHORIZED, "unauthorized"));
+    };
+    let Some(token) = value.strip_prefix("Bearer ") else {
+        return Err(error(StatusCode::UNAUTHORIZED, "unauthorized"));
+    };
+    // Keep the existing ADMIN_API_TOKEN valid during the migration to managed keys.
+    if authorized(headers, &state.token) { return Ok(()); }
+    let hash = crate::auth::digest(token);
+    let valid = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM app.api_keys WHERE key_hash=$1 AND status='enabled')"
+    ).bind(&hash).fetch_one(&state.db).await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "API key validation unavailable"))?;
+    if !valid { return Err(error(StatusCode::UNAUTHORIZED, "unauthorized")); }
+    let _ = sqlx::query("UPDATE app.api_keys SET last_used_at=now() WHERE key_hash=$1").bind(hash).execute(&state.db).await;
+    Ok(())
 }
 
 fn valid_slug(slug: &str) -> bool {
@@ -119,7 +141,7 @@ async fn upstream_json(
 }
 
 async fn categories(State(s): State<MeloloState>, headers: HeaderMap) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_auth(&headers, &s)?;
+    check_auth(&headers, &s).await?;
     let q = app_params("en", "ID");
     Ok(Json(upstream_json(&s, &format!("{API_BASE}/i18n_novel/book/category/list/v1/"), &q, false).await?))
 }
@@ -346,10 +368,10 @@ async fn video_detail(State(s): State<MeloloState>, headers: HeaderMap, Path(ser
     Ok(Json(read_json_limited(response, 4 * 1024 * 1024).await?))
 }
 
-pub fn router(token: Arc<String>) -> Router {
+pub fn router(token: Arc<String>, db: PgPool) -> Router {
     let http = Client::builder().connect_timeout(std::time::Duration::from_secs(10)).redirect(Policy::none()).user_agent(UA).build()
         .expect("valid reqwest client configuration");
-    let state = MeloloState { http, token };
+    let state = MeloloState { http, token, db };
     Router::new()
         .route("/api/v1/melolo/categories", get(categories))
         .route("/api/v1/melolo/search", get(search))
