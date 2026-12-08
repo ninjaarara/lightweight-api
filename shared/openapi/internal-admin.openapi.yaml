@@ -4,7 +4,7 @@ info:
   version: 0.1.0
   description: Private, loopback-only Admin API. Never publish this document as the public API contract or expose the listener through Nginx.
 servers:
-  - url: http://127.0.0.1:8081/internal/admin/v1
+  - url: http://127.0.0.1:8082/internal/admin/v1
 security:
   - bearerAuth: []
     sessionCookie: []
