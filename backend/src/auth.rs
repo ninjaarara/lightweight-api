@@ -20,7 +20,7 @@ const SESSION_TTL_SECONDS: i64 = 8 * 60 * 60;
 const SESSION_COOKIE: &str = "lapi_session";
 const CSRF_COOKIE: &str = "lapi_csrf";
 
-fn digest(value: &str) -> String {
+pub(super) fn digest(value: &str) -> String {
     format!("{:x}", Sha256::digest(value.as_bytes()))
 }
 
