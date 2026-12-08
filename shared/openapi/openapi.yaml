@@ -1,10 +1,18 @@
 openapi: 3.1.0
 info:
-  title: Lightweight API — Public
+  title: Lightweight API — Public Services
   version: 0.1.0
-  description: Public-facing Rust API. Administrator authentication, sessions, resource management and monitoring are intentionally excluded and served by a separate loopback-only listener.
+  description: >-
+    Public versioned service API. The first integrated service is Melolo,
+    providing catalog discovery, search, series and episode metadata,
+    book metadata, app player metadata and HTTP Range video streaming.
+    Administrator authentication, sessions, resource management and
+    monitoring are intentionally excluded from this public contract.
 servers:
+  - url: https://api.suraweb.tech
+    description: Production API
   - url: http://127.0.0.1:8080
+    description: Local development API
 security:
   - bearerAuth: []
 paths:
@@ -45,14 +53,17 @@ paths:
                   api_version: { type: string }
   /api/v1/melolo/categories:
     get:
-      summary: Melolo app categories
+      operationId: getMeloloCategories
+      summary: Get Melolo app categories
+      description: Returns category data from the app-facing upstream service.
       responses:
-        "200": { description: Category payload }
-        "401": { description: Unauthorized }
+        "200": { description: Category payload from upstream }
+        "401": { description: Missing or invalid Bearer credential }
         "502": { description: Upstream error }
   /api/v1/melolo/search:
     get:
-      summary: Search Melolo app catalog
+      operationId: searchMeloloCatalog
+      summary: Search the Melolo catalog
       parameters:
         - in: query
           name: q
@@ -60,10 +71,10 @@ paths:
           schema: { type: string, minLength: 1, maxLength: 120 }
         - in: query
           name: offset
-          schema: { type: integer, minimum: 0 }
+          schema: { type: integer, minimum: 0, default: 0 }
         - in: query
           name: limit
-          schema: { type: integer, minimum: 1, maximum: 30 }
+          schema: { type: integer, minimum: 1, maximum: 30, default: 10 }
         - in: query
           name: language
           schema: { type: string, default: en }
@@ -71,12 +82,18 @@ paths:
           name: region
           schema: { type: string, default: ID }
       responses:
-        "200": { description: Search results }
+        "200": { description: Search results from upstream }
+        "400": { description: Invalid search query }
         "401": { description: Unauthorized }
         "502": { description: Upstream error }
   /api/v1/melolo/catalog:
     get:
-      summary: Discover drama slugs from the public sitemap
+      operationId: discoverMeloloCatalog
+      summary: Discover drama slugs from the Melolo sitemap
+      description: >-
+        Returns discovered slugs and URLs, not full series metadata.
+        dubbed_only is a best-effort slug-name filter, not verified
+        language classification.
       parameters:
         - in: query
           name: q
@@ -88,51 +105,56 @@ paths:
           name: dubbed_only
           schema: { type: boolean, default: false }
       responses:
-        "200": { description: Catalog entries }
+        "200": { description: Catalog entries with items, total and sitemap_entries }
         "401": { description: Unauthorized }
         "502": { description: Catalog unavailable }
   /api/v1/melolo/series/{slug}:
     get:
+      operationId: getMeloloSeries
       summary: Get series metadata
       parameters:
         - in: path
           name: slug
           required: true
-          schema: { type: string }
+          schema: { type: string, maxLength: 180, pattern: "^[a-z0-9-]+$" }
         - in: query
           name: language
           schema: { type: string, default: id }
       responses:
-        "200": { description: Series metadata }
+        "200": { description: Series metadata from upstream }
+        "400": { description: Invalid series slug }
         "401": { description: Unauthorized }
         "502": { description: Upstream error }
   /api/v1/melolo/series/{slug}/episodes:
     get:
+      operationId: listMeloloEpisodes
       summary: List series episodes
       parameters:
         - in: path
           name: slug
           required: true
-          schema: { type: string }
+          schema: { type: string, maxLength: 180, pattern: "^[a-z0-9-]+$" }
         - in: query
           name: language
           schema: { type: string, default: id }
       responses:
         "200": { description: Series and episode list }
+        "400": { description: Invalid series slug }
         "401": { description: Unauthorized }
         "502": { description: Upstream error }
   /api/v1/melolo/series/{slug}/episodes/{episode_id}/stream:
     get:
+      operationId: streamMeloloEpisode
       summary: Stream episode bytes with HTTP Range support
       parameters:
         - in: path
           name: slug
           required: true
-          schema: { type: string }
+          schema: { type: string, maxLength: 180, pattern: "^[a-z0-9-]+$" }
         - in: path
           name: episode_id
           required: true
-          schema: { type: string }
+          schema: { type: string, maxLength: 128, pattern: "^[A-Za-z0-9_-]+$" }
         - in: query
           name: language
           schema: { type: string, default: id }
@@ -142,44 +164,51 @@ paths:
       responses:
         "200": { description: Full video response }
         "206": { description: Partial video response }
+        "400": { description: Invalid slug or episode ID }
         "401": { description: Unauthorized }
         "404": { description: Episode or stream not found }
         "416": { description: Range not satisfiable }
         "502": { description: Upstream stream error }
   /api/v1/melolo/books/{book_id}:
     get:
+      operationId: getMeloloBook
       summary: Get app book metadata
       parameters:
         - in: path
           name: book_id
           required: true
-          schema: { type: string }
+          schema: { type: string, maxLength: 128, pattern: "^[A-Za-z0-9_-]+$" }
       responses:
         "200": { description: Book detail }
+        "400": { description: Invalid book ID }
         "401": { description: Unauthorized }
         "502": { description: Upstream error }
   /api/v1/melolo/books/{book_id}/directory:
     get:
+      operationId: getMeloloBookDirectory
       summary: Get app book episode directory
       parameters:
         - in: path
           name: book_id
           required: true
-          schema: { type: string }
+          schema: { type: string, maxLength: 128, pattern: "^[A-Za-z0-9_-]+$" }
       responses:
         "200": { description: Book directory }
+        "400": { description: Invalid book ID }
         "401": { description: Unauthorized }
         "502": { description: Upstream error }
   /api/v1/melolo/app/series/{series_id}:
     get:
+      operationId: getMeloloAppSeries
       summary: Get app player video detail
       parameters:
         - in: path
           name: series_id
           required: true
-          schema: { type: string }
+          schema: { type: string, maxLength: 128, pattern: "^[A-Za-z0-9_-]+$" }
       responses:
         "200": { description: Video detail }
+        "400": { description: Invalid series ID }
         "401": { description: Unauthorized }
         "502": { description: Upstream error }
 components:
