@@ -28,7 +28,7 @@ Example:
 ```sh
 curl -sS \
   -H "Authorization: Bearer $ADMIN_API_TOKEN" \
-  "http://127.0.0.1:8080/api/v1/resources?limit=25&offset=0"
+  "http://127.0.0.1:8080/api/v1/resources?limit=25&offset=0&q=prod&sort_by=name&sort_order=asc"
 ```
 
 ## Create a resource
