@@ -12,9 +12,9 @@ Provider edge / CDN (optional)
 Nginx
   |-- public pages and /admin/* ------> Next.js
   |-- /api/admin/* -------------------> Next.js same-origin BFF
-  |-- /api/v1/* ----------------------> Rust / Axum
+  |-- /api/v1/* ----------------------> Rust public listener :8080
   |-- /health ------------------------> Rust /health
-  |-- /metrics -----------------------> denied publicly
+  |-- /metrics -----------------------> denied publicly\n  |-- /internal/admin/v1/* ----------> no public route (404)
   |
   v
 Rust / Axum
@@ -28,7 +28,7 @@ PostgreSQL
 Prometheus <--- private scrape --- Rust /metrics, Node Exporter, Nginx Exporter
 ```
 
-The Rust listener and Next.js listener bind to loopback by default. PostgreSQL, Prometheus and exporters remain private. Provider/edge protection is required for volumetric DDoS; host firewall and Nginx limits are not substitutes for upstream capacity.
+The public Rust listener and Next.js listener bind to loopback by default. The separate Admin Rust listener is hard-enforced to loopback (`ADMIN_APP_HOST=127.0.0.1`, `ADMIN_APP_PORT=8081`). It is not exposed through Nginx. PostgreSQL, Prometheus and exporters remain private. Provider/edge protection is required for volumetric DDoS; host firewall and Nginx limits are not substitutes for upstream capacity.
 
 ## Backend module boundaries
 
@@ -48,11 +48,11 @@ The backend is organized by capability modules. Resource HTTP handlers delegate 
 ## Frontend and authentication boundary
 
 - Public pages and the Admin workspace are served by Next.js.
-- Browser code calls same-origin /api/admin/* routes only.
+- Browser code calls same-origin `/api/admin/*` routes only. The BFF targets `http://127.0.0.1:8081/internal/admin/v1/*`.
 - **frontend/src/app/api/admin/[...path]/route.ts** is the BFF route dispatcher.
 - **frontend/src/lib/admin-bff.ts** validates sessions and CSRF, then forwards allowed operations to the private Rust API.
 - ADMIN_API_TOKEN is server-only and must never be exposed through a NEXT_PUBLIC_* variable or browser bundle.
-- Rust /api/v1/auth/* endpoints are private upstream routes and are denied by the public Nginx site.
+- The Rust Admin API is served only at `/internal/admin/v1/*` on the separate loopback listener. It is not registered on the public listener, and the BFF is the only intended caller.
 
 The current identity model is deliberately single-administrator. It is not a multi-user RBAC or multi-tenant platform.
 
