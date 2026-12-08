@@ -48,13 +48,15 @@ export function SiteHeader() {
   return (
     <header className={`site-header ${isAdmin ? "site-header-admin" : ""}`}>
       <div className="container header-inner">
-        <a className="brand" href={isAdmin && !isLogin ? "/admin/" : "/"} aria-label="Lightweight API home">
-          <span className="brand-mark">L</span>
-          <span>Lightweight API<small>{isAdmin ? (isLogin ? "ADMIN ACCESS" : "CONTROL PLANE") : "PLATFORM"}</small></span>
-        </a>
+        {isLogin ? <span className="header-spacer" /> : (
+          <a className="brand" href={isAdmin ? "/admin/" : "/"} aria-label="Lightweight API home">
+            <span className="brand-mark">L</span>
+            <span>Lightweight API<small>{isAdmin ? "CONTROL PLANE" : "PLATFORM"}</small></span>
+          </a>
+        )}
         {!isLogin && (
           <nav className="nav-links" aria-label={isAdmin ? "Admin navigation" : "Main navigation"}>
-            {links.map((link) => <a href={link.href} key={link.href}>{link.label}</a>)}
+            {links.map((link) => <a href={link.href} key={link.href} aria-current={pathname === link.href || (link.href === "/admin/" && isAdmin) ? "page" : undefined}>{link.label}</a>)}
           </nav>
         )}
         <div className="header-actions">
