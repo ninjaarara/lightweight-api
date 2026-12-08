@@ -107,7 +107,7 @@ Required migration sequence:
 
 Copy `infrastructure/monitoring/exporters/nginx-gateway-exporter.env.example` to `/etc/default/nginx-gateway-prometheus-exporter` and install `infrastructure/systemd/nginx-gateway-exporter.service` as `/etc/systemd/system/nginx-gateway-exporter.service`. The gateway exporter scrapes `127.0.0.1:18085/nginx_status` and publishes metrics on `127.0.0.1:9114`.
 
-The gateway unit expects the existing host unit name `nginx-9router.service`. If the host uses a different unit name, adjust the `After=` and `Wants=` dependencies before enabling it. The gateway configuration is a deployment template, not permission to overwrite the live 9Router configuration. Keep a rollback copy and maintenance window available.
+Before enabling the gateway behind Cloudflare or another reverse proxy, configure trusted proxy CIDRs and the corresponding `real_ip_header` in the gateway configuration. Do not trust arbitrary forwarded-IP headers; otherwise per-IP rate limits may group users under the edge proxy address. The gateway unit expects the existing host unit name `nginx-9router.service`. If the host uses a different unit name, adjust the `After=` and `Wants=` dependencies before enabling it. The gateway configuration is a deployment template, not permission to overwrite the live 9Router configuration. Keep a rollback copy and maintenance window available.
 
 ## Scrape targets
 
