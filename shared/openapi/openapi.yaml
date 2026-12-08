@@ -15,7 +15,9 @@ info:
 
     Several Melolo endpoints pass upstream JSON through unchanged. Their
     upstream-defined fields are intentionally modeled as arbitrary JSON rather
-    than documenting invented fields.
+    than documenting invented fields. Invalid query/path extraction can also
+    produce Axum framework text/plain rejection bodies; explicit handler errors
+    use the JSON Error schema.
 servers:
   - url: https://api.suraweb.tech
     description: Production API
@@ -473,6 +475,8 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
           example: { error: "q must be 1-120 characters" }
+      text/plain:
+        schema: { type: string }
     Unauthorized:
       description: Missing or invalid Bearer credential while key enforcement is enabled
       content:
