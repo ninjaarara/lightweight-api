@@ -2,41 +2,47 @@
 
 ## Bootstrap Bearer token
 
-The `ADMIN_API_TOKEN` protects resource CRUD, the Melolo integration, and selected internal admin endpoints. Generate at least 32 random bytes, store the token in a root-readable environment file, and never place it in frontend JavaScript, source control, URLs, logs, or browser local storage.
+`ADMIN_API_TOKEN` is a server-side secret used by the Next.js BFF to authenticate upstream requests to the private Rust Admin API. Generate at least 32 random bytes, store the token in a root-readable environment file, and never place it in frontend JavaScript, source control, URLs, logs, or browser local storage.
 
-The Next.js BFF reads this token only on the server and attaches it when proxying an authenticated request to the Rust API. Public browser code must never receive the token.
+The public Rust API and private Admin API run on separate listeners:
+
+- Public Rust API: `127.0.0.1:8080`
+- Private Admin API: `127.0.0.1:8082`
+- Nginx status endpoint: `127.0.0.1:8081`
+
+The private Admin listener is hard-enforced to loopback at startup. It is not proxied by Nginx, and the public Nginx virtual hosts explicitly return 404 for `/internal/admin/*`. Only the server-side BFF should connect to port 8082.
 
 ## Single-administrator browser session
 
 The Admin application uses a same-origin, server-side BFF session flow:
 
-- The browser submits credentials to `POST /api/admin/login`. The Next.js BFF validates the request Origin and forwards the credentials to the private Rust `POST /api/v1/auth/login` endpoint.
+- The browser submits credentials to `POST /api/admin/login`. The Next.js BFF validates the request Origin and forwards credentials to `POST /internal/admin/v1/auth/login` on the private listener.
 - Rust verifies the Argon2id password hash, creates an opaque session and a separate CSRF token, and returns HttpOnly session and readable CSRF cookies.
-- `GET /api/admin/me` is the BFF-facing identity route. It validates the session through the internal Rust `GET /api/v1/auth/me` endpoint.
-- The BFF calls internal `POST /api/v1/auth/verify` to validate the CSRF token against the active session before forwarding state-changing operations.
-- `POST /api/admin/logout` validates CSRF and forwards to internal `POST /api/v1/auth/logout`, which revokes the current session and expires both cookies.
-- `POST /api/admin/password` forwards to internal `POST /api/v1/auth/password`. The backend verifies the current password, stores a new Argon2id hash and revokes all other sessions.
+- `GET /api/admin/me` validates the session through `GET /internal/admin/v1/auth/me`.
+- The BFF calls `POST /internal/admin/v1/auth/verify` to validate CSRF against the active session before forwarding state-changing operations.
+- `POST /api/admin/logout` validates CSRF and forwards to `POST /internal/admin/v1/auth/logout`, which revokes the current session and expires both cookies.
+- `POST /api/admin/password` forwards to `POST /internal/admin/v1/auth/password`. The backend verifies the current password, stores a new Argon2id hash and revokes all other sessions.
 - `GET /api/admin/sessions` lists active sessions; `DELETE /api/admin/sessions/{id}` revokes another session.
 
-The `/api/v1/auth/*` routes are private Rust upstream routes. Public clients should use the same-origin `/api/admin/*` BFF routes; do not expose the internal auth routes directly through Nginx.
+The private Rust paths are not public API endpoints. Browser clients must use the same-origin `/api/admin/*` BFF routes and must never call port 8082 directly.
 
 Provision the first administrator by setting `ADMIN_USERNAME` and `ADMIN_PASSWORD` when the service first starts after the administrator identity migration is applied. The password must be at least 12 characters. Provisioning runs only when the administrator table is empty; subsequent restarts do not overwrite the existing password.
 
 The password is stored as an Argon2id password hash. Only SHA-256 digests of the opaque session identifier and CSRF token are stored in PostgreSQL. The session cookie is HttpOnly; the CSRF cookie is readable by the same-origin frontend so it can be sent in the `X-CSRF-Token` header.
 
-Cookies use `SameSite=Lax`, an eight-hour lifetime and the `Secure` attribute by default. Keep `COOKIE_SECURE=true` behind HTTPS. Set it to false only for local HTTP development. The API binds to loopback by default and should remain behind Nginx.
+Cookies use `SameSite=Lax`, an eight-hour lifetime and the `Secure` attribute by default. Keep `COOKIE_SECURE=true` behind HTTPS. Set it to false only for local HTTP development.
 
-Nginx applies a dedicated low-rate limit to `/api/admin/login`. This is an edge-level per-IP control, not a distributed account lockout policy. Keep the Rust API bound to loopback/private networking so the BFF and Nginx remain the only public entry points.
+Nginx applies a dedicated low-rate limit to `/api/admin/login`. This is an edge-level per-IP control, not a distributed account lockout policy. Keep both Rust listeners and Next.js bound to loopback/private networking so Nginx and the BFF remain the public entry points.
 
 ## Authorization boundary
 
 This is currently a single-administrator implementation, not a multi-user identity platform. The database has a role field for future RBAC, but no public registration, role-management API, tenant isolation, or multi-user permission matrix exists.
 
-The BFF validates the session and CSRF token before forwarding state-changing operations. It attaches the validated administrator ID to resource CRUD calls so create/update/delete events can be attributed in the audit log. The internal Rust resource and admin endpoints still require the bootstrap Bearer token. Session-sensitive operations also require a valid session cookie and CSRF token.
+The BFF validates the session and CSRF token before forwarding state-changing operations. It attaches the validated administrator ID to resource CRUD calls so create/update/delete events can be attributed in the audit log. The private Rust Admin API independently requires the bootstrap Bearer token and a valid administrator session for resource and admin routes. All mutating resource/admin requests additionally validate the CSRF cookie/header pair against the active database session. Password and session-revocation handlers also perform their own session/CSRF validation.
 
 ## Production requirements
 
-Keep the API behind Nginx and TLS. Restrict `/metrics` to the local collector or a private network. Configure trusted-proxy handling before relying on client IP attribution. Rotate bootstrap credentials after moving administrative access to the session-based BFF.
+Keep the public API behind Nginx and TLS. Restrict `/metrics` to the local collector or a private network. Configure trusted-proxy handling before relying on client IP attribution. Rotate bootstrap credentials after moving administrative access to the session-based BFF.
 
 ## Session and audit operations
 
