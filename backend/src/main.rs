@@ -753,4 +753,15 @@ mod tests {
         assert_eq!(digest(value), digest(value));
         assert_ne!(digest(value), value);
     }
+
+    #[test]
+    fn in_flight_guard_decrements_when_dropped() {
+        let gauge = IntGauge::new("test_in_flight", "test gauge").unwrap();
+        gauge.inc();
+        {
+            let _guard = InFlightGuard(gauge.clone());
+            assert_eq!(gauge.get(), 1);
+        }
+        assert_eq!(gauge.get(), 0);
+    }
 }
