@@ -41,6 +41,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path backend/Cargo.toml --all -- --check
       - run: cargo check --manifest-path backend/Cargo.toml
       - run: cargo test --manifest-path backend/Cargo.toml
       - run: cargo clippy --manifest-path backend/Cargo.toml --all-targets -- -D warnings
