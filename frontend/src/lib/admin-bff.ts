@@ -34,7 +34,7 @@ export async function csrfValid(request: NextRequest): Promise<boolean> {
     return false;
   }
 
-  const response = await fetch(`${API_BASE}/api/v1/auth/verify-csrf`, {
+  const response = await fetch(`${API_BASE}/api/v1/auth/verify`, {
     method: "POST",
     headers: {
       cookie: request.headers.get("cookie") ?? "",
