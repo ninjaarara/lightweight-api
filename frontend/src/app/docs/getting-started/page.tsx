@@ -2,88 +2,65 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "Getting started",
-  description: "Configure and run the public API and private Admin listener locally.",
+  description: "Make your first authenticated request to Lightweight API.",
 };
+
+const baseUrl = "https://api.suraweb.tech";
 
 export default function GettingStartedPage() {
   return (
-    <main className="container docs-layout">
-      <aside className="docs-sidebar" aria-label="Documentation navigation">
-        <small>GET STARTED</small>
-        <a href="/docs/">Introduction</a>
-        <a className="active" href="/docs/getting-started/">Quickstart</a>
-        <small>DEVELOPERS</small>
-        <a href="/docs/api-reference/">API reference</a>
-        <a href="https://github.com/ninjaarara/lightweight-api/blob/main/docs/api/authentication.md">Authentication ↗</a>
-        <a href="https://github.com/ninjaarara/lightweight-api/blob/main/docs/api/resources.md">Resource management ↗</a>
-        <small>OPERATIONS</small>
-        <a href="/docs/architecture/">Architecture</a>
-        <a href="/docs/security/">Security model</a>
-      </aside>
-      <article className="docs-content">
-        <div className="eyebrow">GET STARTED / QUICKSTART</div>
-        <h1>Run the platform locally.</h1>
-        <p className="docs-lead">The Rust process starts two loopback listeners: a public API on port <code>8080</code> and a private Admin API on port <code>8082</code>. Nginx status uses port <code>8081</code> and is unrelated to the Rust service.</p>
-        <h2>Prerequisites</h2>
-        <ul>
-          <li>Rust stable with Rust 2024 edition support.</li>
-          <li>PostgreSQL 16 or later and a dedicated application database role.</li>
-          <li>Node.js and npm for the Next.js frontend.</li>
-          <li>Git and a terminal with environment-variable support.</li>
-        </ul>
-        <h2>1. Clone the repository</h2>
-        <pre className="code-block">{`git clone https://github.com/ninjaarara/lightweight-api.git
-cd lightweight-api`}</pre>
-        <h2>2. Configure the backend</h2>
-        <p>Create the PostgreSQL database and role, then copy the example environment file. Set unique secrets; do not use the example values in a real environment.</p>
-        <pre className="code-block">{`cp .env.example .env
-
-# Required backend values
-DATABASE_URL=postgres://lightweight_api:...@127.0.0.1:5432/lightweight_api
-ADMIN_API_TOKEN=<random-secret-at-least-32-characters>
-ADMIN_USERNAME=admin
-ADMIN_PASSWORD=<unique-password-at-least-12-characters>
-
-# Keep both Rust listeners private
-APP_HOST=127.0.0.1
-APP_PORT=8080
-ADMIN_APP_HOST=127.0.0.1
-ADMIN_APP_PORT=8082
-
-# Local HTTP only; use true behind HTTPS
-COOKIE_SECURE=false`}</pre>
-        <div className="callout"><strong>Bootstrap behavior:</strong> the first administrator is provisioned only when the administrator table is empty. Store the bootstrap password securely and remove it from the runtime environment after initial provisioning where your deployment process allows.</div>
-        <h2>3. Start the Rust service</h2>
-        <pre className="code-block">{`# Run from the repository root after replacing the example values:
-set -a
-. ./.env
-set +a
-
-cd backend
-cargo run`}</pre>
-        <p>Database migrations run at startup. The process fails to start if either Rust listener is configured on a non-loopback interface.</p>
-        <h2>4. Verify the public API</h2>
-        <pre className="code-block">{`curl http://127.0.0.1:8080/health
-curl http://127.0.0.1:8080/ready
-curl http://127.0.0.1:8080/api/v1`}</pre>
-        <p>Health and readiness do not require authentication. The API identity route returns the service name, package version and API version.</p>
-        <h2>5. Configure the Admin web application</h2>
-        <p>Configure the Next.js server with the private listener URL and the same server-side bootstrap Bearer secret. Never prefix the token with <code>NEXT_PUBLIC_</code>.</p>
-        <pre className="code-block">{`# Use a second terminal from the repository root:
-cd frontend
-npm install
-
-export API_INTERNAL_URL=http://127.0.0.1:8082
-export ADMIN_API_TOKEN="<same-server-side-token>"
-npm run dev`}</pre>
-        <p>Open <code>http://localhost:3000/admin/login/</code>. The browser communicates only with the same-origin <code>/api/admin/*</code> BFF. It must never call port <code>8082</code> directly.</p>
-        <h2>6. Explore the API</h2>
-        <p>Use the <a href="/docs/api-reference/">API reference</a> for the public Melolo endpoints and Admin BFF contract. The machine-readable definitions are available as the <a href="https://github.com/ninjaarara/lightweight-api/blob/main/shared/openapi/openapi.yaml">Public OpenAPI document ↗</a> and the separately maintained <a href="https://github.com/ninjaarara/lightweight-api/blob/main/shared/openapi/internal-admin.openapi.yaml">Private Admin OpenAPI document ↗</a>.</p>
-        <div className="docs-next-step">
-          <div><strong>Before production</strong><p>Configure TLS, firewall boundaries, monitoring exporters and encrypted backups.</p></div>
-          <a className="button button-primary" href="/docs/security/">Review security <span>→</span></a>
-        </div>
-      </article>
+    <main className="docs-page">
+      <div className="container docs-shell">
+        <aside className="docs-sidebar" aria-label="Documentation navigation">
+          <small>DOCUMENTATION</small>
+          <a href="/docs/">Overview</a>
+          <a className="active" href="/docs/getting-started/">Getting started</a>
+          <small>API SERVICES</small>
+          <a href="/docs/services/">All services</a>
+          <a href="/docs/services/melolo/">Melolo API</a>
+          <small>REFERENCE</small>
+          <a href="/docs/api-reference/">API reference</a>
+          <a href="/docs/changelog/">Changelog</a>
+        </aside>
+        <article className="docs-content">
+          <div className="eyebrow">DOCUMENTATION / GETTING STARTED</div>
+          <h1>Make your first request.</h1>
+          <p className="docs-lead">Use the API base URL, include your Bearer credential, and call a service endpoint. This guide is written for API consumers—not for deploying the platform source code.</p>
+          <h2>1. API base URL</h2>
+          <div className="docs-inline-value"><span>Production</span><code>{baseUrl}</code></div>
+          <p>All service endpoints are versioned under <code>/api/v1</code>. For example, the Melolo search endpoint is <code>/api/v1/melolo/search</code>.</p>
+          <h2>2. Authentication</h2>
+          <p>Protected endpoints expect a Bearer credential in the HTTP Authorization header.</p>
+          <pre className="code-block">{`Authorization: Bearer YOUR_API_TOKEN`}</pre>
+          <div className="docs-callout docs-callout-warning"><strong>Credential availability</strong><span>This deployment currently has a shared operator-configured service credential, not customer-specific API keys. Do not use or share the administrator bootstrap secret with end users. Public customer onboarding should wait until dedicated API-key issuance and revocation are implemented.</span></div>
+          <h2>3. Your first request</h2>
+          <p>Check the API identity endpoint. It does not require authentication.</p>
+          <pre className="code-block">{`curl -i ${baseUrl}/api/v1`}</pre>
+          <p>Then request Melolo categories using an authorized service credential:</p>
+          <pre className="code-block">{`curl -i \\
+  -H "Authorization: Bearer YOUR_API_TOKEN" \\
+  -H "Accept: application/json" \\
+  ${baseUrl}/api/v1/melolo/categories`}</pre>
+          <h2>4. Search a service catalog</h2>
+          <pre className="code-block">{`curl -G "${baseUrl}/api/v1/melolo/search" \\
+  -H "Authorization: Bearer YOUR_API_TOKEN" \\
+  -H "Accept: application/json" \\
+  --data-urlencode "q=drama" \\
+  --data-urlencode "limit=10" \\
+  --data-urlencode "offset=0"`}</pre>
+          <h2>5. Handle responses</h2>
+          <div className="docs-status-list">
+            <div><code>200</code><span>Request succeeded.</span></div>
+            <div><code>400</code><span>Invalid query, identifier or request parameter.</span></div>
+            <div><code>401</code><span>Missing or invalid Bearer credential.</span></div>
+            <div><code>404</code><span>Requested series, episode or content was not found.</span></div>
+            <div><code>416</code><span>Requested video byte range is not satisfiable.</span></div>
+            <div><code>502</code><span>Upstream content service failed or returned an invalid response.</span></div>
+          </div>
+          <h2>Next step</h2>
+          <a className="docs-next-link" href="/docs/services/melolo/"><span><small>SERVICE GUIDE</small><strong>Explore the Melolo API</strong><span>Endpoints, parameters, streaming and examples.</span></span><b>→</b></a>
+        </article>
+      </div>
     </main>
   );
 }
