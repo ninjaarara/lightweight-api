@@ -11,8 +11,11 @@ impl ResourceService {
         db: &PgPool,
         limit: i64,
         offset: i64,
+        search_pattern: Option<String>,
+        sort_by: &str,
+        sort_order: &str,
     ) -> Result<Vec<Value>, sqlx::Error> {
-        ResourceRepository::list(db, limit, offset).await
+        ResourceRepository::list(db, limit, offset, search_pattern, sort_by, sort_order).await
     }
 
     pub(crate) async fn create(
