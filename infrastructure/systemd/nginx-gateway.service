@@ -2,9 +2,7 @@
 Description=Nginx Public Gateway for Lightweight API and 9Router
 Documentation=https://nginx.org/en/docs/
 After=network-online.target nginx-api.service nginx-9router.service
-Wants=network-online.target
-# nginx-9router.service is an existing host service and may have a different unit name.
-# Review this dependency against the target host before enabling the gateway.
+Wants=network-online.target nginx-api.service nginx-9router.service
 
 [Service]
 Type=forking
