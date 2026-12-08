@@ -1,39 +1,72 @@
 # Host monitoring with Prometheus
 
-Application metrics and host metrics are separate. The Rust API reports request volume, latency, in-flight requests and SQLx pool gauges. Node Exporter reports operating-system CPU, memory, filesystem and network counters. Nginx Exporter reports HTTP request totals and connection gauges from the loopback-only Nginx status endpoint.
+Application metrics and host metrics are separate:
+
+- Rust API: request volume, latency, in-flight requests and SQLx pool gauges.
+- Node Exporter: host CPU, memory, filesystem and network counters.
+- Nginx Exporter: reverse-proxy request totals and connection gauges.
+
+All monitoring listeners should remain on loopback unless a private monitoring network is explicitly designed.
 
 ## Install Node Exporter
 
-Create a dedicated unprivileged `node_exporter` user, install a pinned official release binary at `/usr/local/bin/node_exporter`, and install `infrastructure/monitoring/node-exporter.service` as a systemd unit. The provided unit binds to `127.0.0.1:9100`; do not expose it publicly.
+1. Create a dedicated unprivileged `node_exporter` user.
+2. Install a pinned official release binary at `/usr/local/bin/node_exporter`.
+3. Install `infrastructure/monitoring/node-exporter.service` as `/etc/systemd/system/node-exporter.service`.
+
+The unit listens on `127.0.0.1:9100`.
 
 ## Install Nginx Exporter
 
-The Nginx site configuration includes a separate loopback-only status listener at `127.0.0.1:8081/nginx_status`. Ensure the Nginx build includes `stub_status`. Create an unprivileged `nginx-exporter` user, install a pinned official exporter binary at `/usr/local/bin/nginx-prometheus-exporter`, and install `infrastructure/monitoring/nginx-exporter.service`. The exporter binds to `127.0.0.1:9113`; the status page is not exposed publicly.
+1. Ensure the active Nginx instance exposes a loopback-only `stub_status` endpoint.
+2. Create a dedicated unprivileged `nginx-exporter` user.
+3. Install a pinned official exporter binary at `/usr/local/bin/nginx-prometheus-exporter`.
+4. Copy `infrastructure/monitoring/nginx-exporter.service` to `/etc/systemd/system/nginx-exporter.service`.
+5. Copy `infrastructure/monitoring/nginx-exporter.env.example` to `/etc/default/nginx-prometheus-exporter` and edit the two values for the host.
+
+Example for a host whose Nginx status endpoint is `127.0.0.1:18081/nginx_status`:
+
+```ini
+NGINX_SCRAPE_URI=http://127.0.0.1:18081/nginx_status
+EXPORTER_LISTEN_ADDRESS=127.0.0.1:9113
+```
+
+The service is intentionally independent of a distro-specific Nginx unit name. This supports hosts using `nginx.service`, a custom systemd unit, or a separately managed Nginx instance. Do not expose the status endpoint or exporter publicly.
 
 ## Install Prometheus
 
-Install a pinned Prometheus release at `/usr/local/bin/prometheus`, create a dedicated `prometheus` user and directories, and install `infrastructure/monitoring/prometheus.service`. Copy `infrastructure/monitoring/prometheus.yml` and `infrastructure/monitoring/alerts.yml` into `/etc/prometheus/`. The provided service binds its web API to `127.0.0.1:9090` and stores time-series data under `/var/lib/prometheus`.
+1. Create a dedicated unprivileged `prometheus` user.
+2. Install a pinned Prometheus release at `/usr/local/bin/prometheus`.
+3. Create `/etc/prometheus` and `/var/lib/prometheus`, owned by the Prometheus service user.
+4. Copy `infrastructure/monitoring/prometheus.yml` and `infrastructure/monitoring/alerts.yml` into `/etc/prometheus/`.
+5. Install `infrastructure/monitoring/prometheus.service` as `/etc/systemd/system/prometheus.service`.
 
-After installing the three service files, reload systemd and enable the exporters and Prometheus:
+Prometheus listens on `127.0.0.1:9090` and retains 15 days of time-series data.
+
+## Enable services
+
+After installing the binaries, environment file and systemd units:
 
 ```sh
 sudo systemctl daemon-reload
 sudo systemctl enable --now node-exporter.service nginx-exporter.service prometheus.service
 ```
 
-Set `PROMETHEUS_URL=http://127.0.0.1:9090` in `/etc/lightweight-api/api.env` (the environment file read by `api.service`) to let the authenticated Admin dashboard query host and Nginx metrics. Restart the Rust API after changing its environment.
+Set `PROMETHEUS_URL=http://127.0.0.1:9090` in the Rust API environment file (for this deployment: `/etc/lightweight-api/api.env`). Restart the Rust API only if this environment value was added or changed.
 
 ## Scrape targets
 
-The repository's `prometheus.yml` includes all three jobs:
+The sample `infrastructure/monitoring/prometheus.yml` expects:
 
 - `lightweight-api` → `127.0.0.1:8080/metrics`
 - `node` → `127.0.0.1:9100/metrics`
 - `nginx` → `127.0.0.1:9113/metrics`
 
-If Prometheus runs in a container or on another host, change all scrape targets to private addresses reachable from that collector, and update `PROMETHEUS_URL` for the Rust API. Keep the Prometheus API and exporters on loopback or a private network/VPN; never expose them publicly.
+These are exporter/API scrape addresses, not the Nginx `stub_status` address. Configure the latter independently through `/etc/default/nginx-prometheus-exporter`.
 
-Configure an Alertmanager receiver separately. Store credentials and webhook URLs outside Git.
+If Prometheus runs in a container or on another host, change targets to private addresses reachable from that collector and update `PROMETHEUS_URL`. Never expose Prometheus, exporters, PostgreSQL, the Admin listener or application `/metrics` publicly.
+
+Configure an Alertmanager receiver separately. Keep credentials and webhook URLs outside Git.
 
 ## Useful queries
 
@@ -46,4 +79,4 @@ Configure an Alertmanager receiver separately. Store credentials and webhook URL
 - Nginx active connections: `nginx_connections_active`
 - Nginx waiting connections: `nginx_connections_waiting`
 
-Network and CPU values are counters; use Prometheus `rate()` over a time window. Do not interpret raw counter values as current throughput.
+Use `rate()` for counters; raw counter values are cumulative totals, not current throughput.
