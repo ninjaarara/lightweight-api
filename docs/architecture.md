@@ -1,0 +1,81 @@
+# Architecture overview
+
+## Runtime topology
+
+```text
+Browser / API client
+        |
+        v
+Provider edge / CDN (optional)
+        |
+        v
+Nginx
+  |-- public pages and /admin/* ------> Next.js
+  |-- /api/admin/* -------------------> Next.js same-origin BFF
+  |-- /api/v1/* ----------------------> Rust / Axum
+  |-- /health ------------------------> Rust /health
+  |-- /metrics -----------------------> denied publicly
+  |
+  v
+Rust / Axum
+  |-- authentication and session handlers
+  |-- resource and admin handlers
+  |-- Melolo integration
+  |
+  v
+PostgreSQL
+
+Prometheus <--- private scrape --- Rust /metrics, Node Exporter, Nginx Exporter
+```
+
+The Rust listener and Next.js listener bind to loopback by default. PostgreSQL, Prometheus and exporters remain private. Provider/edge protection is required for volumetric DDoS; host firewall and Nginx limits are not substitutes for upstream capacity.
+
+## Backend module boundaries
+
+| Module | Responsibility |
+|---|---|
+| **backend/src/main.rs** | Process bootstrap, configuration, shared application state, router composition, request metrics/tracing and graceful shutdown |
+| **backend/src/auth.rs** | Bootstrap administrator provisioning, login, session lifecycle, CSRF validation, password rotation, session revocation and audit transaction helper |
+| **backend/src/resources.rs** | Health/readiness/metrics endpoints, generic resource CRUD, admin overview, audit listing and monitoring queries |
+| **backend/src/melolo.rs** | Isolated unofficial upstream integration, bounded metadata reads, stream URL allowlisting and byte-range relay |
+| **backend/src/lib.rs** | Shared crate-level API version constant |
+
+The backend is organized by capability modules. SQLx queries currently live alongside their handlers; a separate repository/service layer should be introduced when domain models, multiple persistence backends, or broader business workflows justify that additional abstraction.
+
+## Frontend and authentication boundary
+
+- Public pages and the Admin workspace are served by Next.js.
+- Browser code calls same-origin /api/admin/* routes only.
+- **frontend/src/app/api/admin/[...path]/route.ts** is the BFF route dispatcher.
+- **frontend/src/lib/admin-bff.ts** validates sessions and CSRF, then forwards allowed operations to the private Rust API.
+- ADMIN_API_TOKEN is server-only and must never be exposed through a NEXT_PUBLIC_* variable or browser bundle.
+- Rust /api/v1/auth/* endpoints are private upstream routes and are denied by the public Nginx site.
+
+The current identity model is deliberately single-administrator. It is not a multi-user RBAC or multi-tenant platform.
+
+## Persistence and consistency
+
+PostgreSQL migrations create the application schema. Resource mutations and their audit events share a transaction. Login session creation, password changes, logout and session revocation also commit their security state and corresponding audit event atomically.
+
+Backups use PostgreSQL custom-format dumps, age encryption, optional rclone off-host copies and a fail-fast single-transaction restore path. A successful backup job is not a recovery guarantee until a staging restore has been completed.
+
+## Observability
+
+- Rust exports Prometheus request counters, normalized-route latency histograms, in-flight request gauge and SQLx pool gauges.
+- Nginx generates X-Request-ID, returns it to clients, and forwards it through the BFF and Rust service.
+- Rust request lifecycle logs are structured JSON and include method, normalized route, request ID, status and elapsed time.
+- Prometheus supplies durable time-series history and alert evaluation; the Admin summary is process-lifetime telemetry.
+- Node Exporter and Nginx Exporter supply private host and reverse-proxy telemetry.
+
+## Current scaling boundaries
+
+Before operating multiple public replicas or tenants, plan and implement:
+
+- A shared distributed rate-limit and account lockout policy rather than relying only on per-host Nginx limits.
+- Explicit RBAC and tenant/ownership authorization at the service/repository boundary.
+- Cursor pagination and appropriate indexes for large resource collections.
+- Shared session revocation semantics and coordinated secret rotation across replicas.
+- Centralized log aggregation and an Alertmanager receiver.
+- Database connection budgeting across all replicas and background workers.
+
+Do not infer that a feature is production-enabled merely because a configuration template exists in the repository. Complete the [production readiness checklist](operations/production-readiness.md) against the target host.
