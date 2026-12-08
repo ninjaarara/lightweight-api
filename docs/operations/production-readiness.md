@@ -16,7 +16,7 @@ This repository contains application code and deployment templates. A successful
 
 - [ ] Point the production hostname to the host.
 - [ ] Obtain a valid ACME certificate and verify automatic renewal.
-- [ ] Adapt `infrastructure/nginx/sites/api.tls.conf.example` to the real hostname and certificate paths.
+- [ ] Install `infrastructure/nginx/conf.d/lightweight-api-http.conf` in the Nginx `http` context, then adapt `infrastructure/nginx/sites/api.tls.conf.example` to the real hostname and certificate paths.
 - [ ] Disable `api.conf` when enabling the TLS template; do not load both.
 - [ ] Run `nginx -t` before reload.
 - [ ] Verify TCP 80 redirects to HTTPS and TCP 443 serves the expected certificate.
