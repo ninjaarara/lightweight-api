@@ -35,7 +35,8 @@ The Rust listener and Next.js listener bind to loopback by default. PostgreSQL, 
 | Module | Responsibility |
 |---|---|
 | **backend/src/main.rs** | Process bootstrap, configuration, shared application state, router composition, request metrics/tracing and graceful shutdown |
-| **backend/src/auth.rs** | Bootstrap administrator provisioning, login, session lifecycle, CSRF validation, password rotation, session revocation and audit transaction helper |
+| **backend/src/auth.rs** | Bootstrap administrator provisioning, login, session lifecycle, CSRF validation, password rotation and session revocation |
+| **backend/src/audit.rs** | Shared transactional audit writer and actor attribution |
 | **backend/src/resources.rs** | Health/readiness/metrics endpoints, resource and admin HTTP handlers |
 | **backend/src/services/resources.rs** | Resource workflows, transaction boundaries and atomic audit orchestration |
 | **backend/src/repositories/resources.rs** | PostgreSQL persistence operations for generic resources |
