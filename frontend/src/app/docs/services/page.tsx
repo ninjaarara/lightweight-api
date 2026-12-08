@@ -21,7 +21,7 @@ export default function ServicesPage() {
           <div className="docs-service-feature docs-service-feature-large">
             <span className="docs-service-mark">M</span>
             <span className="docs-service-copy"><small>CONTENT · API V1</small><strong>Melolo API</strong><span>Search and discover the Melolo catalog, retrieve series and episode metadata, access book details, and relay supported video streams.</span><span className="docs-service-tags"><i>Search</i><i>Catalog</i><i>Metadata</i><i>Streaming</i></span><a href="/docs/services/melolo/">Read Melolo API documentation →</a></span>
-            <span className="service-status"><i />Available</span>
+            <span className="service-status"><i />Integrated</span>
           </div>
           <div className="docs-callout docs-callout-info"><strong>One service today, designed to expand.</strong><span>Melolo is the first integrated service. Additional services will be listed here only after their API routes, authentication and documentation are implemented.</span></div>
         </article>
