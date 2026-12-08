@@ -217,8 +217,8 @@ pub(super) async fn admin_host_metrics(State(s): State<AppState>, headers: Heade
         prometheus_instant_query(&s.http, base, "sum(rate(node_network_receive_bytes_total{device!~\"lo|veth.*|docker.*|br-.*\"}[5m]))"),
         prometheus_instant_query(&s.http, base, "sum(rate(node_network_transmit_bytes_total{device!~\"lo|veth.*|docker.*|br-.*\"}[5m]))"),
         prometheus_instant_query(&s.http, base, "sum(rate(nginx_http_requests_total[1m]))"),
-        prometheus_instant_query(&s.http, base, "nginx_connections_active"),
-        prometheus_instant_query(&s.http, base, "nginx_connections_waiting")
+        prometheus_instant_query(&s.http, base, "sum(nginx_connections_active)"),
+        prometheus_instant_query(&s.http, base, "sum(nginx_connections_waiting)")
     );
 
     let available = cpu.is_some() || memory.is_some() || disk.is_some() || receive.is_some() || transmit.is_some() || nginx_rps.is_some() || nginx_active.is_some() || nginx_waiting.is_some();
