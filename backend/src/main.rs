@@ -239,8 +239,8 @@ mod tests {
     #[test]
     fn session_digests_are_deterministic_and_not_plaintext() {
         let value = "a-session-secret";
-        assert_eq!(digest(value), digest(value));
-        assert_ne!(digest(value), value);
+        assert_eq!(auth::digest(value), auth::digest(value));
+        assert_ne!(auth::digest(value), value);
     }
 
     #[test]
