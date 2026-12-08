@@ -48,7 +48,7 @@ The backend is organized by capability modules. Resource HTTP handlers delegate 
 ## Frontend and authentication boundary
 
 - Public pages and the Admin workspace are served by Next.js.
-- Browser code calls same-origin `/api/admin/*` routes only. The BFF targets `http://127.0.0.1:8081/internal/admin/v1/*`.
+- Browser code calls same-origin `/api/admin/*` routes only. The BFF targets `http://127.0.0.1:8082/internal/admin/v1/*`.
 - **frontend/src/app/api/admin/[...path]/route.ts** is the BFF route dispatcher.
 - **frontend/src/lib/admin-bff.ts** validates sessions and CSRF, then forwards allowed operations to the private Rust API.
 - ADMIN_API_TOKEN is server-only and must never be exposed through a NEXT_PUBLIC_* variable or browser bundle.
