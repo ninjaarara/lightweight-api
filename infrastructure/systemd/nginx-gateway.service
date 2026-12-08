@@ -1,0 +1,29 @@
+[Unit]
+Description=Nginx Public Gateway for Lightweight API and 9Router
+Documentation=https://nginx.org/en/docs/
+After=network-online.target nginx-api.service nginx-9router.service
+Wants=network-online.target
+# nginx-9router.service is an existing host service and may have a different unit name.
+# Review this dependency against the target host before enabling the gateway.
+
+[Service]
+Type=forking
+PIDFile=/run/nginx-gateway/nginx.pid
+RuntimeDirectory=nginx-gateway
+RuntimeDirectoryMode=0755
+ExecStartPre=/usr/sbin/nginx -t -q -c /etc/nginx-gateway/nginx.conf
+ExecStart=/usr/sbin/nginx -c /etc/nginx-gateway/nginx.conf
+ExecReload=/usr/sbin/nginx -s reload -c /etc/nginx-gateway/nginx.conf
+ExecStop=/usr/sbin/nginx -s quit -c /etc/nginx-gateway/nginx.conf
+Restart=on-failure
+RestartSec=5s
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/run/nginx-gateway /var/log/nginx-gateway /var/cache/nginx-gateway
+NoNewPrivileges=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target
