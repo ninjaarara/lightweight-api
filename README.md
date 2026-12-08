@@ -44,30 +44,38 @@ Prometheus and Node Exporter provide application and host telemetry. CrowdSec is
 | GET | `/api/admin/sessions` | Session |
 | DELETE | `/api/admin/sessions/{uuid}` | Session + CSRF |
 
-### Rust API
+### Public Rust API — `127.0.0.1:8080`
 
 | Method | Path | Access |
 |---|---|---|
 | GET | `/health` | No authentication |
 | GET | `/ready` | No authentication |
-| GET | `/metrics` | Private collector only |
 | GET | `/api/v1` | No authentication |
-| POST | `/api/v1/auth/login` | Internal BFF upstream only |
-| GET | `/api/v1/auth/me` | Internal BFF upstream only |
-| POST | `/api/v1/auth/verify` | Internal BFF upstream only |
-| POST | `/api/v1/auth/logout` | Internal BFF upstream only |
-| POST | `/api/v1/auth/password` | Bearer + Session + CSRF |
-| GET/POST | `/api/v1/resources` | Bearer |
-| PATCH/DELETE | `/api/v1/resources/{uuid}` | Bearer |
-| GET | `/api/v1/admin/overview` | Bearer |
-| GET | `/api/v1/admin/audit` | Bearer |
-| GET | `/api/v1/admin/monitoring` | Bearer |
-| GET | `/api/v1/admin/host-metrics` | Bearer |
-| GET | `/api/v1/admin/sessions` | Bearer + Session |
-| DELETE | `/api/v1/admin/sessions/{uuid}` | Bearer + Session + CSRF |
 | GET | `/api/v1/melolo/*` | Bearer |
+| GET | `/metrics` | Private collector only; restrict at the host firewall |
 
-See [architecture overview](docs/architecture.md), [OpenAPI](shared/openapi/openapi.yaml), [resource API](docs/api/resources.md), [authentication notes](docs/api/authentication.md), [Melolo integration](docs/integrations/melolo.md), [monitoring runbooks](docs/operations/monitoring.md), [host monitoring](docs/operations/host-monitoring.md), [backup and recovery](docs/operations/backup-recovery.md), [production security hardening](docs/operations/security-hardening.md), [host firewall/DDoS operations](docs/operations/firewall.md), and [administrator password recovery](docs/operations/admin-password-recovery.md), and [production readiness checklist](docs/operations/production-readiness.md).
+### Private Rust Admin API — `127.0.0.1:8081`
+
+This listener is loopback-only and is not routed by public Nginx. The browser must never call it directly; only the server-side Admin BFF may use it.
+
+| Method | Path | Access |
+|---|---|---|
+| POST | `/internal/admin/v1/auth/login` | BFF upstream; creates session |
+| GET | `/internal/admin/v1/auth/me` | Session |
+| POST | `/internal/admin/v1/auth/verify` | Session + CSRF |
+| POST | `/internal/admin/v1/auth/logout` | Session + CSRF |
+| POST | `/internal/admin/v1/auth/password` | Bearer + Session + CSRF |
+| GET/POST | `/internal/admin/v1/resources` | Bearer + Session; CSRF for writes |
+| PATCH/DELETE | `/internal/admin/v1/resources/{uuid}` | Bearer + Session + CSRF |
+| GET | `/internal/admin/v1/admin/overview` | Bearer + Session |
+| GET | `/internal/admin/v1/admin/audit` | Bearer + Session |
+| GET | `/internal/admin/v1/admin/monitoring` | Bearer + Session |
+| GET | `/internal/admin/v1/admin/host-metrics` | Bearer + Session |
+| GET | `/internal/admin/v1/admin/sessions` | Bearer + Session |
+| DELETE | `/internal/admin/v1/admin/sessions/{uuid}` | Bearer + Session + CSRF |
+
+The private listener validates the bootstrap Bearer token and the administrator session independently. Mutating admin operations also validate the CSRF cookie/header pair against the active database session.
+See [architecture overview](docs/architecture.md), [Public OpenAPI](shared/openapi/openapi.yaml) and [Private Admin OpenAPI](shared/openapi/internal-admin.openapi.yaml), [resource API](docs/api/resources.md), [authentication notes](docs/api/authentication.md), [Melolo integration](docs/integrations/melolo.md), [monitoring runbooks](docs/operations/monitoring.md), [host monitoring](docs/operations/host-monitoring.md), [backup and recovery](docs/operations/backup-recovery.md), [production security hardening](docs/operations/security-hardening.md), [host firewall/DDoS operations](docs/operations/firewall.md), and [administrator password recovery](docs/operations/admin-password-recovery.md), and [production readiness checklist](docs/operations/production-readiness.md).
 
 ## Local backend setup
 
