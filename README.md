@@ -23,6 +23,7 @@ Prometheus and Node Exporter provide application and host telemetry. CrowdSec is
 - Private Prometheus scrape template and monitoring/alerting guidance.
 - Public Next.js Home and documentation routes with responsive light/dark themes.
 - Nginx/systemd templates, PostgreSQL baseline tuning, backup/restore scripts, OpenAPI description and backend/frontend CI jobs.
+- Authenticated Melolo catalog, metadata and byte-range streaming integration.
 
 ## API endpoints
 
@@ -30,25 +31,26 @@ Prometheus and Node Exporter provide application and host telemetry. CrowdSec is
 |---|---|---|
 | GET | `/health` | No |
 | GET | `/ready` | No |
-| GET | `/metrics` | Restrict to local/private collector |
+| GET | `/metrics` | Local/private collector only |
 | GET | `/api/v1` | No |
 | GET/POST | `/api/v1/resources` | Bearer |
 | PATCH/DELETE | `/api/v1/resources/{uuid}` | Bearer |
-| POST | `/api/admin/login` | Same-origin BFF (rate-limited) |
+| POST | `/api/admin/login` | Same-origin Next.js BFF |
+| GET | `/api/admin/me` | Session cookie via BFF |
 | POST | `/api/v1/auth/login` | Internal BFF upstream only |
-| GET | `/api/v1/auth/me` | Internal BFF upstream |
-| POST | `/api/v1/auth/verify` | Internal BFF upstream |
-| POST | `/api/v1/auth/logout` | Internal BFF upstream |
-| POST | `/api/v1/auth/password` | Internal BFF upstream |
-| POST | `/api/v1/auth/password` | Bearer + Session + CSRF |
-| GET | `/api/v1/admin/overview` | Bearer (BFF only) |
-| GET | `/api/v1/admin/audit` | Bearer (BFF only) |
+| GET | `/api/v1/auth/me` | Internal BFF upstream only |
+| POST | `/api/v1/auth/verify` | Internal BFF upstream only |
+| POST | `/api/v1/auth/logout` | Internal BFF upstream only |
+| POST | `/api/v1/auth/password` | Bearer + Session + CSRF; internal BFF upstream |
+| GET | `/api/v1/admin/overview` | Bearer; BFF only |
+| GET | `/api/v1/admin/audit` | Bearer; BFF only |
 | GET | `/api/v1/admin/sessions` | Bearer + Session |
 | DELETE | `/api/v1/admin/sessions/{uuid}` | Bearer + Session + CSRF |
-| GET | `/api/v1/admin/monitoring` | Bearer (BFF only) |
-| GET | `/api/v1/admin/host-metrics` | Bearer (BFF only) |
+| GET | `/api/v1/admin/monitoring` | Bearer; BFF only |
+| GET | `/api/v1/admin/host-metrics` | Bearer; BFF only |
+| GET | `/api/v1/melolo/*` | Bearer |
 
-See [OpenAPI](shared/openapi/openapi.yaml), [resource API](docs/api/resources.md), [authentication notes](docs/api/authentication.md), [monitoring runbooks](docs/operations/monitoring.md), [host monitoring](docs/operations/host-monitoring.md), [backup and recovery](docs/operations/backup-recovery.md), and [production security hardening](docs/operations/security-hardening.md), and [host firewall/DDoS operations](docs/operations/firewall.md), and [administrator password recovery](docs/operations/admin-password-recovery.md).
+See [OpenAPI](shared/openapi/openapi.yaml), [resource API](docs/api/resources.md), [authentication notes](docs/api/authentication.md), [Melolo integration](docs/integrations/melolo.md), [monitoring runbooks](docs/operations/monitoring.md), [host monitoring](docs/operations/host-monitoring.md), [backup and recovery](docs/operations/backup-recovery.md), [production security hardening](docs/operations/security-hardening.md), [host firewall/DDoS operations](docs/operations/firewall.md), and [administrator password recovery](docs/operations/admin-password-recovery.md).
 
 ## Local backend setup
 
@@ -80,7 +82,7 @@ npm install
 npm run build
 ```
 
-The Next.js application now runs as a Node.js service behind Nginx. Public Home and Docs routes are rendered by Next.js; the protected Admin workspace uses a same-origin server-side BFF. The BFF validates the backend session before proxying resource operations with the server-only bootstrap token. Never embed the admin bearer token in client-side JavaScript.
+The Next.js application runs as a Node.js service behind Nginx. Public Home and Docs routes are rendered by Next.js; the protected Admin workspace uses a same-origin server-side BFF. The BFF validates the backend session before proxying resource operations with the server-only bootstrap token. Never embed the admin bearer token in client-side JavaScript.
 
 For a Node runtime deployment, install the frontend dependencies, build the application, configure `/etc/lightweight-api/web.env` from [the example](infrastructure/systemd/web.env.example), ensure the Next cache directory is writable by the service account, then enable `infrastructure/systemd/web.service`. Nginx routes public frontend pages and `/admin/*` to `127.0.0.1:3000`, while `/api/*` remains on the Rust service except `/api/admin/*`, which is handled by the BFF.
 
@@ -92,4 +94,4 @@ Do not expose PostgreSQL, `/metrics`, or admin endpoints directly to the public 
 
 ## Melolo integration
 
-The unofficial Melolo connector is documented in [docs/integrations/melolo.md](docs/integrations/melolo.md). It exposes authenticated search, categories, catalog discovery, series metadata, episode listing, fresh stream URL lookup, and app book/video metadata. Stream URLs are returned as metadata; video bytes are not proxied.
+The unofficial Melolo connector is documented in [docs/integrations/melolo.md](docs/integrations/melolo.md). It exposes authenticated search, categories, catalog discovery, series metadata, episode listing, stream proxying with HTTP Range support, and app book/video metadata. Only allowlisted HTTPS upstream hosts are accepted, and redirect destinations are revalidated.
