@@ -231,7 +231,7 @@ pub(super) async fn admin_sessions(State(s): State<AppState>, headers: HeaderMap
         .bind(&current_hash).fetch_optional(&s.db).await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session lookup failed"))?
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "unauthorized"))?;
-    let rows = sqlx::query("SELECT jsonb_build_object('id', id, 'created_at', created_at, 'expires_at', expires_at, 'last_seen_at', last_seen_at, 'user_agent', user_agent, 'current', token_hash=$2) AS item FROM app.admin_sessions WHERE admin_id=$1 AND expires_at > now() ORDER BY created_at DESC")
+    let rows = sqlx::query("SELECT jsonb_build_object('id', id, 'created_at', created_at, 'expires_at', expires_at, 'last_seen_at', last_seen_at, 'user_agent', user_agent, 'current', token_hash=$2) AS item FROM app.admin_sessions WHERE admin_id=$1 AND expires_at > now() ORDER BY created_at DESC, id DESC")
         .bind(admin_id).bind(current_hash).fetch_all(&s.db).await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session query failed"))?;
     Ok(Json(rows.into_iter().map(|row| row.get::<Value, _>("item")).collect()))
