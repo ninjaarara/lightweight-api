@@ -617,7 +617,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/v1", get(|| async { Json(serde_json::json!({"name":"lightweight-api","version":env!("CARGO_PKG_VERSION")})) }))
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/me", get(admin_me))
-        .route("/api/v1/auth/verify-csrf", post(verify_csrf))
+        .route("/api/v1/auth/verify", post(verify_csrf))
         .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/auth/password", post(change_password))
         .route("/api/v1/admin/sessions", get(admin_sessions))
