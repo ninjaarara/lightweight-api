@@ -53,10 +53,21 @@ async fn migrations_apply_to_a_fresh_postgres_database() {
     .await
     .expect("check stable resource pagination index");
 
+    let admin_session_index_definition: String = sqlx::query_scalar(
+        "SELECT indexdef FROM pg_indexes WHERE schemaname = 'app' AND indexname = 'admin_sessions_admin_created_idx'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("read admin session pagination index definition");
+
     assert!(api_keys_exists, "managed API key table must exist");
     assert!(settings_exists, "system settings table must exist");
     assert!(api_key_required_default, "API key enforcement must default to enabled");
     assert!(stable_resource_index, "stable resource pagination index must exist");
+    assert!(
+        admin_session_index_definition.contains("id"),
+        "admin session pagination index must include the id tie-breaker",
+    );
 
     pool.close().await;
 }
