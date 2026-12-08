@@ -54,7 +54,7 @@ Prometheus and Node Exporter provide application and host telemetry. CrowdSec is
 | GET | `/api/v1/melolo/*` | Bearer |
 | GET | `/metrics` | Private collector only; restrict at the host firewall |
 
-### Private Rust Admin API — `127.0.0.1:8081`
+### Private Rust Admin API — `127.0.0.1:8082`
 
 This listener is loopback-only and is not routed by public Nginx. The browser must never call it directly; only the server-side Admin BFF may use it.
 
@@ -98,7 +98,7 @@ Example public health request:
 curl http://127.0.0.1:8080/health
 ```
 
-Admin resource operations are available only through the authenticated same-origin BFF or the loopback-only private Admin listener on `127.0.0.1:8081`.
+Admin resource operations are available only through the authenticated same-origin BFF or the loopback-only private Admin listener on `127.0.0.1:8082`.
 
 ## Frontend
 
