@@ -360,11 +360,11 @@ export default function AdminPage() {
               </div>
             </section>
             <section className="admin-panel" id="admin-api-keys">
-              <div className="admin-section-heading"><div><div className="eyebrow">PUBLIC API / ACCESS CONTROL</div><h2>API Security</h2><p>Manage client credentials for the public API. Administrator access remains protected independently.</p></div><span className="admin-count">{apiKeys.filter((key) => key.status === "enabled").length} enabled</span></div>
+              <div className="admin-section-heading"><div><div className="eyebrow">MELOLO SERVICE / ACCESS CONTROL</div><h2>API Security</h2><p>Manage credentials for the public Melolo service endpoints. Administrator access remains protected independently.</p></div><span className="admin-count">{apiKeys.filter((key) => key.status === "enabled").length} enabled</span></div>
               <div className="admin-create-form">
-                <label htmlFor="api-key-required">Require API Key for Public API</label>
+                <label htmlFor="api-key-required">Require API Key for Melolo Service</label>
                 <div className="admin-api-key-policy">
-                  <span><strong>{apiKeyRequired ? "Authentication required" : "Authentication disabled"}</strong><small>{apiKeyRequired ? "Requests must include Authorization: Bearer YOUR_API_KEY." : "Public Melolo endpoints are accessible without a key."}</small></span>
+                  <span><strong>{apiKeyRequired ? "Authentication required" : "Authentication disabled"}</strong><small>{apiKeyRequired ? "Requests must include Authorization: Bearer YOUR_API_KEY." : "Melolo service endpoints are accessible without a key."}</small></span>
                   <button className={apiKeyRequired ? "button button-primary" : "button button-quiet"} type="button" disabled={keyBusy} onClick={() => void updateApiKeyRequirement(!apiKeyRequired)}>{apiKeyRequired ? "Turn off" : "Turn on"}</button>
                 </div>
               </div>
