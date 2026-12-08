@@ -27,13 +27,13 @@ The sample configuration in `infrastructure/monitoring/prometheus.yml` assumes P
 
 ## Admin monitoring summary
 
-The protected endpoint `GET /api/v1/admin/monitoring` returns the current process request counter total, in-flight requests, average latency, estimated p50/p95/p99 values from histogram buckets, status-class counts and PostgreSQL pool size/idle count. The Admin page refreshes this summary every 10 seconds. It is a process-lifetime view: counters reset when the API process restarts. Use Prometheus for durable time-series history, rates and alert evaluation.
+The protected endpoint `GET /internal/admin/v1/admin/monitoring` returns the current process request counter total, in-flight requests, average latency, estimated p50/p95/p99 values from histogram buckets, status-class counts and PostgreSQL pool size/idle count. The Admin page refreshes this summary every 10 seconds. It is a process-lifetime view: counters reset when the API process restarts. Use Prometheus for durable time-series history, rates and alert evaluation.
 
 ## Host metrics
 
 Install Prometheus Node Exporter using `infrastructure/monitoring/node-exporter.service`. The provided unit binds to loopback port 9100. The Prometheus configuration scrapes the API, Node Exporter and Nginx Exporter and loads the baseline rules in `alerts.yml`.
 
-Set `PROMETHEUS_URL=http://127.0.0.1:9090` in the Rust API service environment to enable the authenticated `GET /api/v1/admin/host-metrics` endpoint. The Admin BFF exposes this endpoint only after validating the administrator session. It queries Prometheus for five-minute CPU/network rates, current memory/filesystem percentages, Nginx request rate and active/waiting connections. If the setting is absent or the collector has no data, the dashboard shows that telemetry is unavailable rather than inventing values.
+Set `PROMETHEUS_URL=http://127.0.0.1:9090` in the Rust API service environment to enable the authenticated `GET /internal/admin/v1/admin/host-metrics` endpoint. The Admin BFF exposes this endpoint only after validating the administrator session. It queries Prometheus for five-minute CPU/network rates, current memory/filesystem percentages, Nginx request rate and active/waiting connections. If the setting is absent or the collector has no data, the dashboard shows that telemetry is unavailable rather than inventing values.
 
 Keep Prometheus, Node Exporter and Nginx Exporter on loopback or a private network/VPN. Do not expose either port publicly. See [host monitoring runbook](host-monitoring.md) for installation and query details.
 
