@@ -254,16 +254,21 @@ async fn logout(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<(Sta
     if csrf_cookie.as_bytes().ct_eq(csrf_header.as_bytes()).unwrap_u8() != 1 {
         return Err(err(StatusCode::FORBIDDEN, "csrf validation failed"));
     }
+    let mut tx = s.db.begin().await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database transaction failed"))?;
     let session = sqlx::query("DELETE FROM app.admin_sessions WHERE token_hash=$1 AND csrf_hash=$2 RETURNING admin_id")
-        .bind(digest(&token)).bind(digest(&csrf_cookie)).fetch_optional(&s.db).await
+        .bind(digest(&token)).bind(digest(&csrf_cookie)).fetch_optional(&mut *tx).await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "could not revoke session"))?;
-    if let Some(row) = session {
-        let admin_id: Uuid = row.try_get("admin_id").map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "audit failed"))?;
-        sqlx::query("INSERT INTO app.admin_audit_events (admin_id, event_type) VALUES ($1, 'auth.logout')")
-            .bind(admin_id).execute(&s.db).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "audit failed"))?;
-    } else {
+    let Some(row) = session else {
         return Err(err(StatusCode::UNAUTHORIZED, "unauthorized"));
-    }
+    };
+    let admin_id: Uuid = row.try_get("admin_id")
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "audit failed"))?;
+    sqlx::query("INSERT INTO app.admin_audit_events (admin_id, event_type) VALUES ($1, 'auth.logout')")
+        .bind(admin_id).execute(&mut *tx).await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "audit failed"))?;
+    tx.commit().await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database transaction commit failed"))?;
     let flags = cookie_flags(s.cookie_secure);
     let mut response_headers = HeaderMap::new();
     response_headers.append(SET_COOKIE, HeaderValue::from_str(&format!("{SESSION_COOKIE}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax{flags}"))
@@ -319,14 +324,17 @@ async fn change_password(
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "password hashing failed"))?;
     let password_hash = Argon2::default().hash_password(input.new_password.as_bytes(), &salt)
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "password hashing failed"))?.to_string();
+    let mut tx = s.db.begin().await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database transaction failed"))?;
     sqlx::query("UPDATE app.admin_users SET password_hash=$2, updated_at=now() WHERE id=$1")
-        .bind(admin_id).bind(password_hash).execute(&s.db).await
+        .bind(admin_id).bind(password_hash).execute(&mut *tx).await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "password update failed"))?;
     sqlx::query("DELETE FROM app.admin_sessions WHERE admin_id=$1 AND token_hash<>$2")
-        .bind(admin_id).bind(current_session_hash).execute(&s.db).await
+        .bind(admin_id).bind(current_session_hash).execute(&mut *tx).await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session revocation failed"))?;
-    record_audit(&s.db, &headers, "auth.password_change", serde_json::json!({"revoked_other_sessions": true}))
+    record_audit_tx(&mut tx, &headers, "auth.password_change", serde_json::json!({"revoked_other_sessions": true}))
         .await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "audit write failed"))?;
+    tx.commit().await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database transaction commit failed"))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -352,14 +360,17 @@ async fn revoke_admin_session(
 ) -> ApiResult<StatusCode> {
     require_admin(&headers, &s)?;
     let (admin_id, current_session_hash) = csrf_session(&s, &headers).await?;
+    let mut tx = s.db.begin().await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database transaction failed"))?;
     let deleted = sqlx::query("DELETE FROM app.admin_sessions WHERE id=$1 AND admin_id=$2 AND token_hash<>$3 RETURNING id")
-        .bind(session_id).bind(admin_id).bind(current_session_hash).fetch_optional(&s.db).await
+        .bind(session_id).bind(admin_id).bind(current_session_hash).fetch_optional(&mut *tx).await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session revocation failed"))?;
     if deleted.is_none() {
         return Err(err(StatusCode::NOT_FOUND, "session not found or is the current session"));
     }
-    record_audit(&s.db, &headers, "auth.session_revoke", serde_json::json!({"session_id": session_id}))
+    record_audit_tx(&mut tx, &headers, "auth.session_revoke", serde_json::json!({"session_id": session_id}))
         .await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "audit write failed"))?;
+    tx.commit().await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database transaction commit failed"))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
