@@ -676,7 +676,12 @@ async fn shutdown_signal() {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    tracing_subscriber::fmt().with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"))).init();
+    tracing_subscriber::fmt()
+        .json()
+        .with_current_span(true)
+        .with_span_list(true)
+        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
+        .init();
     let database_url = env::var("DATABASE_URL")?;
     let admin_token = env::var("ADMIN_API_TOKEN")?;
     if admin_token.len() < 32 { return Err("ADMIN_API_TOKEN must be at least 32 characters".into()); }
@@ -716,20 +721,33 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_state(state)
         .merge(melolo::router(admin_token))
         .layer(RequestBodyLimitLayer::new(1024 * 1024))
-        .layer(TraceLayer::new_for_http().make_span_with(|request: &Request| {
-            let route = request.extensions().get::<MatchedPath>()
-                .map(|matched| matched.as_str())
-                .unwrap_or("unmatched");
-            let request_id = request.headers().get("x-request-id")
-                .and_then(|value| value.to_str().ok())
-                .unwrap_or("not-provided");
-            tracing::info_span!(
-                "http_request",
-                method = %request.method(),
-                route = %route,
-                request_id = %request_id
-            )
-        }))
+        .layer(
+            TraceLayer::new_for_http()
+                .make_span_with(|request: &Request| {
+                    let route = request.extensions().get::<MatchedPath>()
+                        .map(|matched| matched.as_str())
+                        .unwrap_or("unmatched");
+                    let request_id = request.headers().get("x-request-id")
+                        .and_then(|value| value.to_str().ok())
+                        .unwrap_or("not-provided");
+                    tracing::info_span!(
+                        "http_request",
+                        method = %request.method(),
+                        route = %route,
+                        request_id = %request_id
+                    )
+                })
+                .on_request(|_request: &Request, _span: &tracing::Span| {
+                    tracing::info!("request started");
+                })
+                .on_response(|response: &Response, latency: Duration, _span: &tracing::Span| {
+                    tracing::info!(
+                        status = %response.status(),
+                        latency_ms = latency.as_millis(),
+                        "request completed"
+                    );
+                })
+        )
         .layer(middleware::from_fn_with_state(request_metrics, track_http_metrics));
     let host = env::var("APP_HOST").unwrap_or_else(|_| "127.0.0.1".into());
     let port = env::var("APP_PORT").unwrap_or_else(|_| "8080".into()).parse::<u16>()?;
