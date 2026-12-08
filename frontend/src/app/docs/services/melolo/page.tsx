@@ -16,7 +16,7 @@ export default function MeloloDocsPage() {
         <aside className="docs-sidebar" aria-label="Documentation navigation">
           <small>DOCUMENTATION</small><a href="/docs/">Overview</a><a href="/docs/getting-started/">Getting started</a>
           <small>API SERVICES</small><a href="/docs/services/">All services</a><a className="active" href="/docs/services/melolo/">Melolo API</a>
-          <small>MEL0LO API V1</small><a href="#authentication">Authentication</a><a href="#catalog">Catalog & search</a><a href="#series">Series & episodes</a><a href="#streaming">Video streaming</a><a href="#books">Books & app metadata</a>
+          <small>MELOLO API V1</small><a href="#authentication">Authentication</a><a href="#catalog">Catalog & search</a><a href="#series">Series & episodes</a><a href="#streaming">Video streaming</a><a href="#books">Books & app metadata</a>
           <small>REFERENCE</small><a href="/docs/api-reference/">API reference</a>
         </aside>
         <article className="docs-content">
