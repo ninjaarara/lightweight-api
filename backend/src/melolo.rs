@@ -82,6 +82,26 @@ fn app_params(language: &str, region: &str) -> Vec<(&'static str, String)> {
     ]
 }
 
+async fn read_json_limited(
+    mut response: reqwest::Response,
+    max_bytes: usize,
+) -> Result<Value, (StatusCode, Json<Value>)> {
+    if response.content_length().is_some_and(|length| length > max_bytes as u64) {
+        return Err(error(StatusCode::BAD_GATEWAY, "upstream response is too large"));
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await
+        .map_err(|_| error(StatusCode::BAD_GATEWAY, "invalid upstream response"))?
+    {
+        if bytes.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(error(StatusCode::BAD_GATEWAY, "upstream response is too large"));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&bytes)
+        .map_err(|_| error(StatusCode::BAD_GATEWAY, "invalid upstream response"))
+}
+
 async fn upstream_json(
     state: &MeloloState,
     url: &str,
@@ -95,7 +115,7 @@ async fn upstream_json(
     if !status.is_success() {
         return Err(error(StatusCode::BAD_GATEWAY, "Melolo upstream returned an error"));
     }
-    response.json::<Value>().await.map_err(|_| error(StatusCode::BAD_GATEWAY, "invalid response from Melolo upstream"))
+    read_json_limited(response, 4 * 1024 * 1024).await
 }
 
 async fn categories(State(s): State<MeloloState>, headers: HeaderMap) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
@@ -184,7 +204,7 @@ async fn series_data(s: &MeloloState, slug: &str, language: &str, episode_id: Op
         .send().await
         .map_err(|_| error(StatusCode::BAD_GATEWAY, "Melolo series API unavailable"))?;
     if !response.status().is_success() { return Err(error(StatusCode::BAD_GATEWAY, "Melolo series API returned an error")); }
-    response.json::<Value>().await.map_err(|_| error(StatusCode::BAD_GATEWAY, "invalid series response"))
+    read_json_limited(response, 4 * 1024 * 1024).await
 }
 
 async fn series(State(s): State<MeloloState>, headers: HeaderMap, Path(slug): Path<String>, Query(p): Query<LanguageQuery>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
@@ -323,7 +343,7 @@ async fn video_detail(State(s): State<MeloloState>, headers: HeaderMap, Path(ser
         .send().await
         .map_err(|_| error(StatusCode::BAD_GATEWAY, "Melolo app API unavailable"))?;
     if !response.status().is_success() { return Err(error(StatusCode::BAD_GATEWAY, "Melolo app API returned an error")); }
-    Ok(Json(response.json::<Value>().await.map_err(|_| error(StatusCode::BAD_GATEWAY, "invalid video detail response"))?))
+    Ok(Json(read_json_limited(response, 4 * 1024 * 1024).await?))
 }
 
 pub fn router(token: Arc<String>) -> Router {
