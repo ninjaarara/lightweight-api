@@ -23,7 +23,7 @@ Prometheus can derive latency quantiles from the histogram buckets. For example,
 
 ## Scraping
 
-The sample configuration in `infrastructure/monitoring/prometheus.yml` assumes Prometheus runs on the same host as the API. If Prometheus runs in a container or on another host, change the target to a private address reachable from that collector. Never publish the metrics listener to the internet.
+The sample configuration in `infrastructure/monitoring/prometheus/prometheus.yml` assumes Prometheus runs on the same host as the API. If Prometheus runs in a container or on another host, change the target to a private address reachable from that collector. Never publish the metrics listener to the internet.
 
 ## Admin monitoring summary
 
@@ -31,11 +31,11 @@ The protected endpoint `GET /internal/admin/v1/admin/monitoring` returns the cur
 
 ## Host metrics
 
-Install Prometheus Node Exporter using `infrastructure/monitoring/node-exporter.service`. The unit binds to `127.0.0.1:9100`.
+Install Prometheus Node Exporter using `infrastructure/systemd/node-exporter.service`. The unit binds to `127.0.0.1:9100`.
 
-Install Nginx Exporter using `infrastructure/monitoring/nginx-exporter.service` and configure its host-specific status URL in `/etc/default/nginx-prometheus-exporter`. The repository provides `infrastructure/monitoring/nginx-exporter.env.example`; keep both the Nginx status endpoint and exporter listener loopback-only. The systemd unit intentionally does not assume a particular Nginx service name or status port.
+Install Nginx Exporter using `infrastructure/systemd/nginx-exporter.service` and configure its host-specific status URL in `/etc/default/nginx-prometheus-exporter`. The repository provides `infrastructure/monitoring/exporters/nginx-exporter.env.example`; keep both the Nginx status endpoint and exporter listener loopback-only. The exporter is an independent systemd service and scrapes the dedicated API Nginx status endpoint at `127.0.0.1:18084`.
 
-The Prometheus configuration scrapes the API, Node Exporter and Nginx Exporter and loads the baseline rules in `infrastructure/monitoring/alerts.yml`.
+The Prometheus configuration scrapes the API, Node Exporter and API Nginx Exporter and loads the baseline rules in `infrastructure/monitoring/prometheus/alerts.yml`.
 
 Set `PROMETHEUS_URL=http://127.0.0.1:9090` in the Rust API service environment to enable the authenticated `GET /internal/admin/v1/admin/host-metrics` endpoint. The Admin BFF exposes this endpoint only after validating the administrator session. It queries Prometheus for five-minute CPU/network rates, current memory/filesystem percentages, Nginx request rate and active/waiting connections. If the setting is absent or the collector has no data, the dashboard shows that telemetry is unavailable rather than inventing values.
 
