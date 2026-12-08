@@ -445,3 +445,27 @@ button { font: inherit; }
   .admin-section-heading { flex-direction: column; }
   .admin-section-heading .admin-count { align-self: flex-start; }
 }
+
+.system-state-page {
+  min-height: calc(100vh - 150px);
+  display: grid;
+  place-items: center;
+  padding: 64px 20px;
+  background: radial-gradient(ellipse at 50% 0, var(--accent-soft), transparent 58%), var(--surface-soft);
+}
+.system-state-card {
+  width: min(560px, 100%);
+  padding: clamp(25px, 5vw, 42px);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.system-state-code { color: var(--accent); font: 700 10px "DM Mono", monospace; letter-spacing: .13em; }
+.system-state-card h1 { margin: 14px 0 10px; font-size: clamp(30px, 5vw, 42px); line-height: 1.12; letter-spacing: -.055em; }
+.system-state-card p { max-width: 440px; margin: 0; color: var(--muted); font-size: 13px; }
+.system-state-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
+@media (max-width: 480px) {
+  .system-state-actions { align-items: stretch; flex-direction: column; }
+  .system-state-actions .button { width: 100%; }
+}
