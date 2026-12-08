@@ -13,7 +13,7 @@ export async function validateSession(request: NextRequest): Promise<Response> {
   try {
     return await fetch(`${API_BASE}/api/v1/auth/me`, {
       method: "GET",
-      headers: { cookie, "x-request-id": request.headers.get("x-request-id") ?? "" },
+      headers: { cookie, "x-request-id": request.headers.get("x-request-id") ?? "not-provided" },
       cache: "no-store",
     });
   } catch {
@@ -46,7 +46,7 @@ export async function csrfValid(request: NextRequest): Promise<boolean> {
     headers: {
       cookie: request.headers.get("cookie") ?? "",
       "x-csrf-token": headerToken,
-      "x-request-id": request.headers.get("x-request-id") ?? "",
+      "x-request-id": request.headers.get("x-request-id") ?? "not-provided",
     },
     cache: "no-store",
   }).catch(() => null);
@@ -86,7 +86,7 @@ export async function backendAdminRequest(
     Authorization: `Bearer ${token}`,
     Accept: "application/json",
     Cookie: request.headers.get("cookie") ?? "",
-    "X-Request-ID": request.headers.get("x-request-id") ?? "",
+    "X-Request-ID": request.headers.get("x-request-id") ?? "not-provided",
   };
   const csrf = request.headers.get("x-csrf-token");
   if (csrf) headers["X-CSRF-Token"] = csrf;
