@@ -1,4 +1,4 @@
-use crate::{auth::record_audit_tx, repositories::resources::ResourceRepository};
+use crate::{audit::record_audit_tx, repositories::resources::ResourceRepository};
 use axum::http::HeaderMap;
 use serde_json::Value;
 use sqlx::PgPool;
