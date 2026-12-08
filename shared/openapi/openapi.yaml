@@ -2,217 +2,475 @@ openapi: 3.1.0
 info:
   title: Lightweight API — Public Services
   version: 0.1.0
-  description: >-
-    Public versioned service API. The first integrated service is Melolo,
-    providing catalog discovery, search, series and episode metadata,
-    book metadata, app player metadata and HTTP Range video streaming.
-    Administrator authentication, sessions, resource management and
-    monitoring are intentionally excluded from this public contract. Public service routes accept managed API keys when key enforcement is enabled in Admin → API Security.
+  summary: Public, versioned service API
+  description: |
+    Public versioned service API. Administrator authentication, sessions,
+    resource management and monitoring are excluded.
+
+    Public Melolo routes accept Authorization: Bearer <key> when API-key
+    enforcement is enabled in Admin → API Security. During migration, the
+    server-side ADMIN_API_TOKEN is also accepted as a legacy credential.
+    Disabling enforcement removes the credential requirement only from public
+    Melolo routes. Health, readiness and metrics are independent.
+
+    Several Melolo endpoints pass upstream JSON through unchanged. Their
+    upstream-defined fields are intentionally modeled as arbitrary JSON rather
+    than documenting invented fields.
 servers:
   - url: https://api.suraweb.tech
     description: Production API
   - url: http://127.0.0.1:8080
     description: Local development API
+tags:
+  - name: Operations
+  - name: API
+  - name: Melolo
 security:
   - bearerAuth: []
 paths:
   /health:
     get:
-      security: []
+      tags: [Operations]
+      operationId: getHealth
       summary: Liveness probe
+      description: Confirms the API process is responding; does not check PostgreSQL.
+      security: []
       responses:
-        "200": { description: Process is alive }
+        "200":
+          description: Process is alive
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HealthResponse" }
+              example: { status: ok }
   /ready:
     get:
+      tags: [Operations]
+      operationId: getReadiness
+      summary: Readiness probe
+      description: Executes a lightweight PostgreSQL query.
       security: []
-      summary: Readiness probe including PostgreSQL
       responses:
-        "200": { description: Ready }
-        "503": { description: Database unavailable }
+        "200":
+          description: API and database are ready
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReadinessResponse" }
+              example: { status: ready, database: ok }
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /metrics:
     get:
+      tags: [Operations]
+      operationId: getPrometheusMetrics
+      summary: Prometheus metrics
+      description: Prometheus text exposition. Restrict to a private collector/network.
       security: []
-      summary: Prometheus metrics; restrict to a private collector
       responses:
-        "200": { description: Metrics }
+        "200":
+          description: Prometheus metrics
+          content:
+            text/plain:
+              schema: { type: string }
+              example: |
+                # HELP api_up API process health indicator.
+                # TYPE api_up gauge
+                api_up 1
+        "500":
+          description: Metrics encoding failed
+          content:
+            text/plain:
+              schema: { type: string }
   /api/v1:
     get:
-      security: []
+      tags: [API]
+      operationId: getApiMetadata
       summary: API identity and version metadata
+      security: []
       responses:
         "200":
           description: API metadata
           content:
             application/json:
-              schema:
-                type: object
-                required: [name, version, api_version]
-                properties:
-                  name: { type: string }
-                  version: { type: string }
-                  api_version: { type: string }
+              schema: { $ref: "#/components/schemas/ApiMetadata" }
+              example: { name: lightweight-api, version: 0.1.0, api_version: v1 }
   /api/v1/melolo/categories:
     get:
+      tags: [Melolo]
       operationId: getMeloloCategories
       summary: Get Melolo app categories
-      description: Returns category data from the app-facing upstream service.
+      description: Returns the upstream category-list JSON without reshaping.
       responses:
-        "200": { description: Category payload from upstream }
-        "401": { description: Missing or invalid Bearer credential }
-        "502": { description: Upstream error }
+        "200":
+          description: Raw upstream JSON payload
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpstreamJson" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+        "502": { $ref: "#/components/responses/BadGateway" }
   /api/v1/melolo/search:
     get:
+      tags: [Melolo]
       operationId: searchMeloloCatalog
       summary: Search the Melolo catalog
+      description: |
+        Proxies the upstream search endpoint; response JSON is passed through.
+        offset is clamped to 0–10000 (default 0); limit is clamped to 1–30
+        (default 10). This is offset pagination, not a page/cursor envelope.
       parameters:
-        - in: query
-          name: q
-          required: true
-          schema: { type: string, minLength: 1, maxLength: 120 }
-        - in: query
-          name: offset
-          schema: { type: integer, minimum: 0, default: 0 }
-        - in: query
-          name: limit
+        - $ref: "#/components/parameters/SearchQuery"
+        - name: offset
+          in: query
+          description: Result offset, clamped by the server to 0–10000.
+          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+        - name: limit
+          in: query
+          description: Result count, clamped by the server to 1–30.
           schema: { type: integer, minimum: 1, maximum: 30, default: 10 }
-        - in: query
-          name: language
+        - name: language
+          in: query
           schema: { type: string, default: en }
-        - in: query
-          name: region
+        - name: region
+          in: query
           schema: { type: string, default: ID }
       responses:
-        "200": { description: Search results from upstream }
-        "400": { description: Invalid search query }
-        "401": { description: Unauthorized }
-        "502": { description: Upstream error }
+        "200":
+          description: Raw upstream search JSON
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpstreamJson" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+        "502": { $ref: "#/components/responses/BadGateway" }
   /api/v1/melolo/catalog:
     get:
+      tags: [Melolo]
       operationId: discoverMeloloCatalog
       summary: Discover drama slugs from the Melolo sitemap
-      description: >-
-        Returns discovered slugs and URLs, not full series metadata.
-        dubbed_only is a best-effort slug-name filter, not verified
-        language classification.
+      description: |
+        Parses unique valid /dramas/{slug} sitemap entries. total counts matches
+        after filters but before truncation; sitemap_entries counts unique
+        valid slugs before filters. dubbed_only is a best-effort slug substring
+        filter (contains 'dub'), not verified language classification. Does not
+        fetch full series metadata.
       parameters:
-        - in: query
-          name: q
+        - name: q
+          in: query
+          description: Optional case-insensitive substring filter on slug.
           schema: { type: string }
-        - in: query
-          name: limit
+        - name: limit
+          in: query
+          description: Maximum items; server clamps to 1–100.
           schema: { type: integer, minimum: 1, maximum: 100, default: 40 }
-        - in: query
-          name: dubbed_only
+        - name: dubbed_only
+          in: query
+          description: Keep slugs containing the substring 'dub'.
           schema: { type: boolean, default: false }
       responses:
-        "200": { description: Catalog entries with items, total and sitemap_entries }
-        "401": { description: Unauthorized }
-        "502": { description: Catalog unavailable }
+        "200":
+          description: Filtered catalog entries
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CatalogResponse" }
+              example:
+                items:
+                  - slug: example-drama-dub
+                    url: https://melolo.com/dramas/example-drama-dub
+                total: 1
+                sitemap_entries: 123
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+        "502": { $ref: "#/components/responses/BadGateway" }
   /api/v1/melolo/series/{slug}:
     get:
+      tags: [Melolo]
       operationId: getMeloloSeries
       summary: Get series metadata
+      description: Returns the upstream series JSON without reshaping.
       parameters:
-        - in: path
-          name: slug
-          required: true
-          schema: { type: string, maxLength: 180, pattern: "^[a-z0-9-]+$" }
-        - in: query
-          name: language
-          schema: { type: string, default: id }
+        - $ref: "#/components/parameters/SeriesSlug"
+        - $ref: "#/components/parameters/Language"
       responses:
-        "200": { description: Series metadata from upstream }
-        "400": { description: Invalid series slug }
-        "401": { description: Unauthorized }
-        "502": { description: Upstream error }
+        "200":
+          description: Raw upstream series JSON
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpstreamJson" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+        "502": { $ref: "#/components/responses/BadGateway" }
   /api/v1/melolo/series/{slug}/episodes:
     get:
+      tags: [Melolo]
       operationId: listMeloloEpisodes
       summary: List series episodes
+      description: |
+        Returns a stable wrapper around upstream data[0]. If data is absent
+        or empty, series is null. If episode_list is absent, episodes is [].
+        Nested upstream objects remain upstream-defined JSON.
       parameters:
-        - in: path
-          name: slug
-          required: true
-          schema: { type: string, maxLength: 180, pattern: "^[a-z0-9-]+$" }
-        - in: query
-          name: language
-          schema: { type: string, default: id }
+        - $ref: "#/components/parameters/SeriesSlug"
+        - $ref: "#/components/parameters/Language"
       responses:
-        "200": { description: Series and episode list }
-        "400": { description: Invalid series slug }
-        "401": { description: Unauthorized }
-        "502": { description: Upstream error }
+        "200":
+          description: Series summary and episode list
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EpisodesResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+        "502": { $ref: "#/components/responses/BadGateway" }
   /api/v1/melolo/series/{slug}/episodes/{episode_id}/stream:
     get:
+      tags: [Melolo]
       operationId: streamMeloloEpisode
       summary: Stream episode bytes with HTTP Range support
+      description: |
+        Resolves the episode URL, validates HTTPS host allowlisting, follows
+        at most five redirects while rechecking each host, and streams the
+        upstream body. Upstream status and selected media headers are preserved.
       parameters:
-        - in: path
-          name: slug
+        - $ref: "#/components/parameters/SeriesSlug"
+        - name: episode_id
+          in: path
           required: true
-          schema: { type: string, maxLength: 180, pattern: "^[a-z0-9-]+$" }
-        - in: path
-          name: episode_id
-          required: true
-          schema: { type: string, maxLength: 128, pattern: "^[A-Za-z0-9_-]+$" }
-        - in: query
-          name: language
-          schema: { type: string, default: id }
-        - in: header
-          name: Range
+          schema: { type: string, minLength: 1, maxLength: 128, pattern: "^[A-Za-z0-9_-]+$" }
+        - $ref: "#/components/parameters/Language"
+        - name: Range
+          in: header
+          description: Standard byte range request header.
           schema: { type: string, example: "bytes=0-1048575" }
       responses:
-        "200": { description: Full video response }
-        "206": { description: Partial video response }
-        "400": { description: Invalid slug or episode ID }
-        "401": { description: Unauthorized }
-        "404": { description: Episode or stream not found }
-        "416": { description: Range not satisfiable }
-        "502": { description: Upstream stream error }
+        "200":
+          description: Full successful upstream stream
+          headers:
+            Accept-Ranges: { schema: { type: string } }
+            Content-Length: { schema: { type: integer, minimum: 0 } }
+            ETag: { schema: { type: string } }
+            Last-Modified: { schema: { type: string } }
+            Cache-Control: { schema: { type: string } }
+          content:
+            video/mp4:
+              schema: { type: string, format: binary }
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "206":
+          description: Partial content response
+          headers:
+            Content-Range: { schema: { type: string } }
+            Accept-Ranges: { schema: { type: string } }
+            Content-Length: { schema: { type: integer, minimum: 0 } }
+          content:
+            video/mp4:
+              schema: { type: string, format: binary }
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "416":
+          description: Upstream server reports that the requested byte range is not satisfiable.
+          headers:
+            Content-Range: { schema: { type: string } }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+        "502": { $ref: "#/components/responses/BadGateway" }
   /api/v1/melolo/books/{book_id}:
     get:
+      tags: [Melolo]
       operationId: getMeloloBook
       summary: Get app book metadata
+      description: Returns the upstream book-detail JSON without reshaping.
       parameters:
-        - in: path
-          name: book_id
-          required: true
-          schema: { type: string, maxLength: 128, pattern: "^[A-Za-z0-9_-]+$" }
+        - $ref: "#/components/parameters/BookId"
       responses:
-        "200": { description: Book detail }
-        "400": { description: Invalid book ID }
-        "401": { description: Unauthorized }
-        "502": { description: Upstream error }
+        "200":
+          description: Raw upstream book JSON
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpstreamJson" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+        "502": { $ref: "#/components/responses/BadGateway" }
   /api/v1/melolo/books/{book_id}/directory:
     get:
+      tags: [Melolo]
       operationId: getMeloloBookDirectory
       summary: Get app book episode directory
+      description: Returns the upstream directory JSON without reshaping.
       parameters:
-        - in: path
-          name: book_id
-          required: true
-          schema: { type: string, maxLength: 128, pattern: "^[A-Za-z0-9_-]+$" }
+        - $ref: "#/components/parameters/BookId"
       responses:
-        "200": { description: Book directory }
-        "400": { description: Invalid book ID }
-        "401": { description: Unauthorized }
-        "502": { description: Upstream error }
+        "200":
+          description: Raw upstream directory JSON
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpstreamJson" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+        "502": { $ref: "#/components/responses/BadGateway" }
   /api/v1/melolo/app/series/{series_id}:
     get:
+      tags: [Melolo]
       operationId: getMeloloAppSeries
       summary: Get app player video detail
+      description: Returns the upstream player-detail JSON without reshaping.
       parameters:
-        - in: path
-          name: series_id
+        - name: series_id
+          in: path
           required: true
-          schema: { type: string, maxLength: 128, pattern: "^[A-Za-z0-9_-]+$" }
+          schema: { type: string, minLength: 1, maxLength: 128, pattern: "^[A-Za-z0-9_-]+$" }
       responses:
-        "200": { description: Video detail }
-        "400": { description: Invalid series ID }
-        "401": { description: Unauthorized }
-        "502": { description: Upstream error }
+        "200":
+          description: Raw upstream video-detail JSON
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpstreamJson" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+        "502": { $ref: "#/components/responses/BadGateway" }
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
+      bearerFormat: API key
+      description: Managed Public API key. Legacy ADMIN_API_TOKEN is also accepted while enforcement is enabled.
+  parameters:
+    SearchQuery:
+      name: q
+      in: query
+      required: true
+      description: Trimmed search term; must contain 1–120 characters.
+      schema: { type: string, minLength: 1, maxLength: 120 }
+    SeriesSlug:
+      name: slug
+      in: path
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 180, pattern: "^[a-z0-9-]+$" }
+    Language:
+      name: language
+      in: query
+      description: Language passed to the upstream catalog.
+      schema: { type: string, default: id }
+    BookId:
+      name: book_id
+      in: path
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 128, pattern: "^[A-Za-z0-9_-]+$" }
+  schemas:
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, const: ok }
+    ReadinessResponse:
+      type: object
+      additionalProperties: false
+      required: [status, database]
+      properties:
+        status: { type: string, const: ready }
+        database: { type: string, const: ok }
+    ApiMetadata:
+      type: object
+      additionalProperties: false
+      required: [name, version, api_version]
+      properties:
+        name: { type: string, const: lightweight-api }
+        version: { type: string }
+        api_version: { type: string, const: v1 }
+    CatalogItem:
+      type: object
+      additionalProperties: false
+      required: [slug, url]
+      properties:
+        slug: { type: string, pattern: "^[a-z0-9-]+$" }
+        url: { type: string, format: uri }
+    CatalogResponse:
+      type: object
+      additionalProperties: false
+      required: [items, total, sitemap_entries]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/CatalogItem" }
+        total: { type: integer, minimum: 0 }
+        sitemap_entries: { type: integer, minimum: 0 }
+    EpisodesResponse:
+      type: object
+      additionalProperties: false
+      required: [slug, series, episodes]
+      properties:
+        slug: { type: string }
+        series:
+          description: First upstream data item, or null when absent.
+          oneOf:
+            - $ref: "#/components/schemas/UpstreamJson"
+            - type: "null"
+        episodes:
+          description: Upstream episode_list, or an empty array when absent.
+          type: array
+          items: {}
+    UpstreamJson:
+      description: Arbitrary JSON value passed through from upstream; its fields are not controlled by this API.
+      oneOf:
+        - type: object
+          additionalProperties: true
+        - type: array
+          items: {}
+        - type: string
+        - type: number
+        - type: boolean
+        - type: "null"
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error: { type: string }
+  responses:
+    BadRequest:
+      description: Invalid request parameters
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: "q must be 1-120 characters" }
+    Unauthorized:
+      description: Missing or invalid Bearer credential while key enforcement is enabled
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: unauthorized }
+    NotFound:
+      description: Requested episode or stream was not found
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: episode not found }
+    InternalServerError:
+      description: Internal processing, database or authentication-settings failure
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: authentication settings unavailable }
+    BadGateway:
+      description: Upstream service unavailable, rejected the request or returned invalid data
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: Melolo upstream unavailable }
+    ServiceUnavailable:
+      description: Database readiness check failed
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: database unavailable }
