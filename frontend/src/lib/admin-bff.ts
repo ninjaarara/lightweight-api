@@ -10,11 +10,18 @@ export function cookieValue(request: NextRequest, name: string): string | undefi
 
 export async function validateSession(request: NextRequest): Promise<Response> {
   const cookie = request.headers.get("cookie") ?? "";
-  return fetch(`${API_BASE}/api/v1/auth/me`, {
-    method: "GET",
-    headers: { cookie },
-    cache: "no-store",
-  });
+  try {
+    return await fetch(`${API_BASE}/api/v1/auth/me`, {
+      method: "GET",
+      headers: { cookie },
+      cache: "no-store",
+    });
+  } catch {
+    return Response.json(
+      { error: "authentication service unavailable" },
+      { status: 503, headers: { "Cache-Control": "no-store" } },
+    );
+  }
 }
 
 export function unauthorized() {
@@ -51,7 +58,15 @@ export async function backendAdminRequest(
   method: string,
 ): Promise<NextResponse> {
   const session = await validateSession(request);
-  if (!session.ok) return unauthorized();
+  if (!session.ok) {
+    if (session.status >= 500) {
+      return NextResponse.json({ error: "authentication service unavailable" }, {
+        status: 502,
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
+    return unauthorized();
+  }
   const identity = await session.clone().json().catch(() => null) as { id?: string } | null;
 
   if (!["GET", "HEAD"].includes(method) && !(await csrfValid(request))) {
