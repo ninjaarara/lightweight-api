@@ -29,7 +29,7 @@ export function SiteHeader() {
   }
 
   const publicLinks = [
-    { href: "/#services", label: "Services" },
+    { href: "/docs/services/", label: "Services" },
     { href: "/docs/", label: "Documentation" },
     { href: "/docs/api-reference/", label: "API Reference" },
   ];
