@@ -71,12 +71,14 @@ async fn check_auth(headers: &HeaderMap, state: &MeloloState) -> Result<(), (Sta
     // Keep the existing ADMIN_API_TOKEN valid during the migration to managed keys.
     if authorized(headers, &state.token) { return Ok(()); }
     let hash = crate::auth::digest(token);
+    // Validate and record usage atomically so a concurrent revocation cannot
+    // race between a read check and a separate last-used update.
     let valid = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM app.api_keys WHERE key_hash=$1 AND status='enabled')"
-    ).bind(&hash).fetch_one(&state.db).await
-        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "API key validation unavailable"))?;
+        "UPDATE app.api_keys SET last_used_at=now() WHERE key_hash=$1 AND status='enabled' RETURNING TRUE"
+    ).bind(&hash).fetch_optional(&state.db).await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "API key validation unavailable"))?
+        .is_some();
     if !valid { return Err(error(StatusCode::UNAUTHORIZED, "unauthorized")); }
-    let _ = sqlx::query("UPDATE app.api_keys SET last_used_at=now() WHERE key_hash=$1").bind(hash).execute(&state.db).await;
     Ok(())
 }
 
