@@ -98,6 +98,9 @@ paths:
       operationId: getMeloloCategories
       summary: Get Melolo app categories
       description: Returns the upstream category-list JSON without reshaping.
+      security:
+        - bearerAuth: []
+        - {}
       responses:
         "200":
           description: Raw upstream JSON payload
