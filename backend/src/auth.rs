@@ -38,21 +38,6 @@ fn audit_actor(headers: &HeaderMap) -> Option<Uuid> {
         .and_then(|value| Uuid::parse_str(value).ok())
 }
 
-async fn record_audit(
-    db: &PgPool,
-    headers: &HeaderMap,
-    event_type: &str,
-    metadata: Value,
-) -> Result<(), sqlx::Error> {
-    sqlx::query("INSERT INTO app.admin_audit_events (admin_id, event_type, metadata) VALUES ($1, $2, $3)")
-        .bind(audit_actor(headers))
-        .bind(event_type)
-        .bind(metadata)
-        .execute(db)
-        .await?;
-    Ok(())
-}
-
 pub(crate) async fn record_audit_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     headers: &HeaderMap,
@@ -78,11 +63,11 @@ fn cookie_flags(secure: bool) -> &'static str {
 }
 
 #[derive(Deserialize)]
-struct LoginInput { username: String, password: String }
+pub(super) struct LoginInput { username: String, password: String }
 #[derive(Serialize)]
-struct AdminIdentity { id: Uuid, username: String, role: String }
+pub(super) struct AdminIdentity { id: Uuid, username: String, role: String }
 #[derive(Serialize)]
-struct LoginResponse { user: AdminIdentity, csrf_token: String }
+pub(super) struct LoginResponse { user: AdminIdentity, csrf_token: String }
 
 pub(super) async fn login(State(s): State<AppState>, headers: HeaderMap, Json(input): Json<LoginInput>) -> ApiResult<(StatusCode, HeaderMap, Json<LoginResponse>)> {
     let username = input.username.trim().to_ascii_lowercase();
@@ -217,7 +202,7 @@ async fn csrf_session(s: &AppState, headers: &HeaderMap) -> ApiResult<(Uuid, Str
 }
 
 #[derive(Deserialize)]
-struct ChangePasswordInput { current_password: String, new_password: String }
+pub(super) struct ChangePasswordInput { current_password: String, new_password: String }
 
 pub(super) async fn change_password(
     State(s): State<AppState>,
@@ -293,7 +278,7 @@ pub(super) async fn revoke_admin_session(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn provision_bootstrap_admin(db: &PgPool) -> Result<(), Box<dyn std::error::Error>> {
+pub(super) async fn provision_bootstrap_admin(db: &PgPool) -> Result<(), Box<dyn std::error::Error>> {
     let (username, password) = match (env::var("ADMIN_USERNAME"), env::var("ADMIN_PASSWORD")) {
         (Ok(username), Ok(password)) => (username, password),
         (Err(_), Err(_)) => {
