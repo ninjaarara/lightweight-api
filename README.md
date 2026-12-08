@@ -104,7 +104,7 @@ cd backend
 cargo run
 ```
 
-The public service defaults to `127.0.0.1:8080`; the private Admin listener defaults to `127.0.0.1:8082` (Nginx status uses `127.0.0.1:8081`). Migrations run automatically on startup.
+The public service defaults to `127.0.0.1:8080`; the private Admin listener defaults to `127.0.0.1:8082` (dedicated API Nginx status uses `127.0.0.1:18084`). Migrations run automatically on startup.
 
 Example public health request:
 
