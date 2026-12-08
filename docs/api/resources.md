@@ -82,7 +82,7 @@ Common status codes:
 - `413 Payload Too Large`: request body exceeds the 1 MiB limit.
 - `500 Internal Server Error`: database or audit operation failed.
 
-Resource create, update, and delete operations also write administrator audit events. The resource mutation and audit insert are currently separate database operations; treat a 500 response after a mutation as an outcome that should be reconciled before retrying blindly.
+Resource create, update, and delete operations write administrator audit events in the same PostgreSQL transaction as the resource mutation. If the audit insert fails, the resource change is rolled back as well.
 
 ## Scope and production considerations
 
