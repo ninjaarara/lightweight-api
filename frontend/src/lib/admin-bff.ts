@@ -17,10 +17,13 @@ export async function validateSession(request: NextRequest): Promise<Response> {
       cache: "no-store",
     });
   } catch {
-    return Response.json(
-      { error: "authentication service unavailable" },
-      { status: 503, headers: { "Cache-Control": "no-store" } },
-    );
+    return new Response(JSON.stringify({ error: "authentication service unavailable" }), {
+      status: 503,
+      headers: {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+      },
+    });
   }
 }
 
