@@ -61,7 +61,11 @@ export async function POST(request: NextRequest, context: RouteContext) {
     const apiBase = (process.env.API_INTERNAL_URL ?? "http://127.0.0.1:8080").replace(/\/$/, "");
     const upstream = await fetch(`${apiBase}/api/v1/auth/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "User-Agent": request.headers.get("user-agent") ?? "" },
+      headers: {
+        "Content-Type": "application/json",
+        "User-Agent": request.headers.get("user-agent") ?? "",
+        "X-Request-ID": request.headers.get("x-request-id") ?? "",
+      },
       body: await request.text(),
       cache: "no-store",
     }).catch(() => null);
@@ -99,6 +103,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
       headers: {
         Cookie: request.headers.get("cookie") ?? "",
         "X-CSRF-Token": request.headers.get("x-csrf-token") ?? "",
+        "X-Request-ID": request.headers.get("x-request-id") ?? "",
       },
       cache: "no-store",
     }).catch(() => null);
