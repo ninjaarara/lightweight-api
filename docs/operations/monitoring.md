@@ -42,7 +42,8 @@ Recommended initial alert rules:
 - API target unavailable for more than one scrape interval.
 - Sustained 5xx ratio above the agreed service threshold.
 - p95 request latency above the service objective for a sustained window.
-- PostgreSQL pool saturation.
+- PostgreSQL connection-pool saturation (busy connections versus configured pool size).
+- Node Exporter or Nginx Exporter scrape target unavailable.
 - Host memory pressure, disk exhaustion or unusual network throughput.
 
 Tune thresholds to the deployment workload; do not treat generic values as an established SLO.
