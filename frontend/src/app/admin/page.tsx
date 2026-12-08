@@ -186,6 +186,7 @@ export default function AdminPage() {
           <div className="admin-user">
             <span className="admin-avatar">{user?.username.slice(0, 1).toUpperCase() ?? "A"}</span>
             <span><strong>{user?.username ?? "Administrator"}</strong><small>Single admin</small></span>
+            <button className="button button-quiet" onClick={() => void load()} disabled={loading} type="button">{loading ? "Refreshing…" : "Refresh data"}</button>
             <button className="button button-quiet" onClick={logout} type="button">Sign out</button>
           </div>
         </div>
