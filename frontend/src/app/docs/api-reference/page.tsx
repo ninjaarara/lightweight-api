@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { ApiPlayground } from "@/components/api-playground";
+import { ApiPlayground } from "../../../components/api-playground";
 
 export const metadata: Metadata = {
   title: "API reference",
