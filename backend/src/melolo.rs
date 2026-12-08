@@ -126,10 +126,22 @@ async fn catalog(State(s): State<MeloloState>, headers: HeaderMap, Query(p): Que
         .send().await
         .map_err(|_| error(StatusCode::BAD_GATEWAY, "Melolo catalog unavailable"))?;
     if !response.status().is_success() { return Err(error(StatusCode::BAD_GATEWAY, "Melolo catalog returned an error")); }
-    if response.content_length().is_some_and(|length| length > 8 * 1024 * 1024) {
+    const MAX_CATALOG_BYTES: usize = 8 * 1024 * 1024;
+    if response.content_length().is_some_and(|length| length > MAX_CATALOG_BYTES as u64) {
         return Err(error(StatusCode::BAD_GATEWAY, "Melolo catalog response is too large"));
     }
-    let xml = response.text().await.map_err(|_| error(StatusCode::BAD_GATEWAY, "invalid catalog response"))?;
+    let mut response = response;
+    let mut xml_bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await
+        .map_err(|_| error(StatusCode::BAD_GATEWAY, "invalid catalog response"))?
+    {
+        if xml_bytes.len().saturating_add(chunk.len()) > MAX_CATALOG_BYTES {
+            return Err(error(StatusCode::BAD_GATEWAY, "Melolo catalog response is too large"));
+        }
+        xml_bytes.extend_from_slice(&chunk);
+    }
+    let xml = String::from_utf8(xml_bytes)
+        .map_err(|_| error(StatusCode::BAD_GATEWAY, "invalid catalog response"))?;
     let mut slugs = Vec::<String>::new();
     for loc in xml.split("<loc>").skip(1).filter_map(|x| x.split("</loc>").next()) {
         if let Some(part) = loc.split("/dramas/").nth(1) {
