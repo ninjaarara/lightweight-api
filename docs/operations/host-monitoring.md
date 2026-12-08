@@ -14,7 +14,7 @@ Application, proxy and host metrics are collected separately. Keep all exporter 
 
 1. Create a dedicated unprivileged `node_exporter` user.
 2. Install a pinned official release binary at `/usr/local/bin/node_exporter`.
-3. Install `infrastructure/monitoring/node-exporter.service` as `/etc/systemd/system/node-exporter.service`.
+3. Install `infrastructure/systemd/node-exporter.service` as `/etc/systemd/system/node-exporter.service`.
 
 The unit listens on `127.0.0.1:9100`.
 
@@ -48,8 +48,8 @@ The API instance binds only to `127.0.0.1:18082`; its private status endpoint is
 
 1. Create a dedicated unprivileged `nginx-exporter` user.
 2. Install a pinned official exporter binary at `/usr/local/bin/nginx-prometheus-exporter`.
-3. Install `infrastructure/monitoring/nginx-exporter.service` as `/etc/systemd/system/nginx-exporter.service`.
-4. Copy `infrastructure/monitoring/nginx-exporter.env.example` to `/etc/default/nginx-prometheus-exporter`.
+3. Install `infrastructure/systemd/nginx-exporter.service` as `/etc/systemd/system/nginx-exporter.service`.
+4. Copy `infrastructure/monitoring/exporters/nginx-exporter.env.example` to `/etc/default/nginx-prometheus-exporter`.
 
 The supplied environment example scrapes the dedicated API Nginx status endpoint:
 
@@ -65,7 +65,7 @@ If you change either listener, update both the environment file and Prometheus t
 1. Create a dedicated unprivileged `prometheus` user.
 2. Install a pinned Prometheus release at `/usr/local/bin/prometheus`.
 3. Create `/etc/prometheus` and `/var/lib/prometheus`, owned by the Prometheus service user.
-4. Copy `infrastructure/monitoring/prometheus.yml` and `infrastructure/monitoring/alerts.yml` into `/etc/prometheus/`.
+4. Copy `infrastructure/monitoring/prometheus/prometheus.yml` and `infrastructure/monitoring/prometheus/alerts.yml` into `/etc/prometheus/`.
 5. Install `infrastructure/monitoring/prometheus.service` as `/etc/systemd/system/prometheus.service`.
 
 Prometheus listens on `127.0.0.1:9090` and retains 15 days of time-series data.
