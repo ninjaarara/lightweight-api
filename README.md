@@ -13,8 +13,8 @@ Prometheus and Node Exporter provide application and host telemetry. CrowdSec is
 - Rust/Axum HTTP service with graceful SIGTERM shutdown and structured JSON request tracing.
 - PostgreSQL connection pool, bounded connection count and startup migrations.
 - Liveness `/health` and database readiness `/ready`.
-- Generic `resources` CRUD API with UUID identifiers, JSONB payloads, pagination, name-prefix filtering and allowlisted sorting, dedicated service/repository layers, atomic audit transactions and a 1 MiB request-body cap.
-- Bearer-token protection for resource CRUD and admin overview.
+- Admin-only generic resource CRUD with UUID identifiers, JSONB payloads, pagination, name-prefix filtering and allowlisted sorting, dedicated service/repository layers, atomic audit transactions and a 1 MiB request-body cap.
+- Separate loopback-only Rust Admin listener with defense-in-depth Bearer, administrator-session and CSRF enforcement; no admin/resource handlers are registered on the public listener.
 - Prometheus `/metrics` exposition for HTTP request volume, normalized route latency histograms, in-flight requests and SQLx pool size/idle count.
 - Authenticated Admin monitoring for request totals, status classes, average/p50/p95/p99 latency, response classes and ten-second refresh.
 - Private Prometheus integration for host CPU, memory, filesystem, network throughput, Nginx request rate and active connections using Node Exporter and Nginx Exporter.
@@ -90,7 +90,7 @@ cd backend
 cargo run
 ```
 
-The service defaults to `127.0.0.1:8080`. Migrations run automatically on startup.
+The public service defaults to `127.0.0.1:8080`; the private Admin listener defaults to `127.0.0.1:8082` (Nginx status uses `127.0.0.1:8081`). Migrations run automatically on startup.
 
 Example public health request:
 
