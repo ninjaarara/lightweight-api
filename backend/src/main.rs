@@ -1,8 +1,8 @@
 use axum::{
     extract::{MatchedPath, Request, State},
-    http::{header::AUTHORIZATION, HeaderMap, StatusCode},
+    http::{header::{AUTHORIZATION, COOKIE}, HeaderMap, Method, StatusCode},
     middleware::{self, Next},
-    response::Response,
+    response::{IntoResponse, Response},
     routing::{get, patch, post},
     Json, Router,
 };
@@ -104,6 +104,46 @@ fn authorized(headers: &HeaderMap, expected: &str) -> bool {
     let Some(token) = value.strip_prefix("Bearer ") else { return false };
     token.as_bytes().ct_eq(expected.as_bytes()).into()
 }
+async fn require_internal_admin(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    let headers = request.headers();
+    if !authorized(headers, state.admin_token.as_str()) {
+        return err(StatusCode::UNAUTHORIZED, "unauthorized").into_response();
+    }
+    let session = headers.get(COOKIE).and_then(|value| value.to_str().ok()).and_then(|cookies| {
+        cookies.split(';').find_map(|part| {
+            let (name, value) = part.trim().split_once('=')?;
+            (name == "lapi_session").then(|| value.to_owned())
+        })
+    });
+    let Some(session) = session else { return err(StatusCode::UNAUTHORIZED, "unauthorized").into_response(); };
+    let session_hash = auth::digest(&session);
+    let valid = if matches!(*request.method(), Method::GET | Method::HEAD | Method::OPTIONS) {
+        sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM app.admin_sessions WHERE token_hash=$1 AND expires_at > now())")
+            .bind(&session_hash).fetch_one(&state.db).await
+    } else {
+        let csrf_cookie = headers.get(COOKIE).and_then(|value| value.to_str().ok()).and_then(|cookies| {
+            cookies.split(';').find_map(|part| {
+                let (name, value) = part.trim().split_once('=')?;
+                (name == "lapi_csrf").then(|| value.to_owned())
+            })
+        });
+        let csrf_header = headers.get("x-csrf-token").and_then(|value| value.to_str().ok());
+        let (Some(csrf_cookie), Some(csrf_header)) = (csrf_cookie, csrf_header) else {
+            return err(StatusCode::FORBIDDEN, "csrf validation failed").into_response();
+        };
+        if csrf_cookie.as_bytes().ct_eq(csrf_header.as_bytes()).unwrap_u8() != 1 {
+            return err(StatusCode::FORBIDDEN, "csrf validation failed").into_response();
+        }
+        let csrf_hash = auth::digest(&csrf_cookie);
+        sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM app.admin_sessions WHERE token_hash=$1 AND csrf_hash=$2 AND expires_at > now())")
+            .bind(&session_hash).bind(&csrf_hash).fetch_one(&state.db).await
+    };
+    match valid {
+        Ok(true) => next.run(request).await,
+        Ok(false) => err(StatusCode::UNAUTHORIZED, "unauthorized").into_response(),
+        Err(_) => err(StatusCode::INTERNAL_SERVER_ERROR, "session validation unavailable").into_response(),
+    }
+}
 fn require_admin(headers: &HeaderMap, state: &AppState) -> ApiResult<()> {
     if authorized(headers, state.admin_token.as_str()) { Ok(()) } else { Err(err(StatusCode::UNAUTHORIZED, "unauthorized")) }
 }
@@ -157,62 +197,89 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         http: reqwest::Client::new(),
         prometheus_url: env::var("PROMETHEUS_URL").ok().filter(|value| !value.trim().is_empty()),
     };
-    let request_metrics = state.metrics.clone();
-    let app = Router::new()
+    let public_metrics = state.metrics.clone();
+    let internal_metrics = state.metrics.clone();
+
+    let public_app = Router::new()
         .route("/health", get(resources::health))
         .route("/ready", get(resources::ready))
         .route("/metrics", get(resources::metrics))
         .route("/api/v1", get(|| async { Json(serde_json::json!({"name":"lightweight-api","version":env!("CARGO_PKG_VERSION"),"api_version":lightweight_api::API_VERSION})) }))
-        .route("/api/v1/auth/login", post(auth::login))
-        .route("/api/v1/auth/me", get(auth::admin_me))
-        .route("/api/v1/auth/verify", post(auth::verify_csrf))
-        .route("/api/v1/auth/logout", post(auth::logout))
-        .route("/api/v1/auth/password", post(auth::change_password))
-        .route("/api/v1/admin/sessions", get(auth::admin_sessions))
-        .route("/api/v1/admin/sessions/{id}", axum::routing::delete(auth::revoke_admin_session))
-        .route("/api/v1/resources", get(resources::list_resources).post(resources::create_resource))
-        .route("/api/v1/resources/{id}", patch(resources::update_resource).delete(resources::delete_resource))
-        .route("/api/v1/admin/overview", get(resources::admin_overview))
-        .route("/api/v1/admin/audit", get(resources::admin_audit))
-        .route("/api/v1/admin/monitoring", get(resources::admin_monitoring))
-        .route("/api/v1/admin/host-metrics", get(resources::admin_host_metrics))
-        .with_state(state)
-        .merge(melolo::router(admin_token))
+        .with_state(state.clone())
+        .merge(melolo::router(admin_token.clone()))
         .layer(RequestBodyLimitLayer::new(1024 * 1024))
-        .layer(
-            TraceLayer::new_for_http()
-                .make_span_with(|request: &Request| {
-                    let route = request.extensions().get::<MatchedPath>()
-                        .map(|matched| matched.as_str())
-                        .unwrap_or("unmatched");
-                    let request_id = request.headers().get("x-request-id")
-                        .and_then(|value| value.to_str().ok())
-                        .unwrap_or("not-provided");
-                    tracing::info_span!(
-                        "http_request",
-                        method = %request.method(),
-                        route = %route,
-                        request_id = %request_id
-                    )
-                })
-                .on_request(|_request: &Request, _span: &tracing::Span| {
-                    tracing::info!("request started");
-                })
-                .on_response(|response: &Response, latency: Duration, _span: &tracing::Span| {
-                    tracing::info!(
-                        status = %response.status(),
-                        latency_ms = latency.as_millis(),
-                        "request completed"
-                    );
-                })
-        )
-        .layer(middleware::from_fn_with_state(request_metrics, track_http_metrics));
-    let host = env::var("APP_HOST").unwrap_or_else(|_| "127.0.0.1".into());
-    let port = env::var("APP_PORT").unwrap_or_else(|_| "8080".into()).parse::<u16>()?;
-    let addr: SocketAddr = format!("{host}:{port}").parse()?;
-    let listener = tokio::net::TcpListener::bind(addr).await?;
-    tracing::info!(%addr, "API listening");
-    axum::serve(listener, app).with_graceful_shutdown(shutdown_signal()).await?;
+        .layer(TraceLayer::new_for_http().make_span_with(|request: &Request| {
+            let route = request.extensions().get::<MatchedPath>().map(|matched| matched.as_str()).unwrap_or("unmatched");
+            let request_id = request.headers().get("x-request-id").and_then(|value| value.to_str().ok()).unwrap_or("not-provided");
+            tracing::info_span!("http_request", method = %request.method(), route = %route, request_id = %request_id)
+        }).on_request(|_request: &Request, _span: &tracing::Span| tracing::info!("request started"))
+          .on_response(|response: &Response, latency: Duration, _span: &tracing::Span| {
+              tracing::info!(status = %response.status(), latency_ms = latency.as_millis(), "request completed");
+          }))
+        .layer(middleware::from_fn_with_state(public_metrics, track_http_metrics));
+
+    let internal_auth = Router::new()
+        .route("/internal/admin/v1/auth/login", post(auth::login))
+        .route("/internal/admin/v1/auth/me", get(auth::admin_me))
+        .route("/internal/admin/v1/auth/verify", post(auth::verify_csrf))
+        .route("/internal/admin/v1/auth/logout", post(auth::logout))
+        .route("/internal/admin/v1/auth/password", post(auth::change_password))
+        .with_state(state.clone());
+
+    let internal_admin = Router::new()
+        .route("/internal/admin/v1/admin/sessions", get(auth::admin_sessions))
+        .route("/internal/admin/v1/admin/sessions/{id}", axum::routing::delete(auth::revoke_admin_session))
+        .route("/internal/admin/v1/resources", get(resources::list_resources).post(resources::create_resource))
+        .route("/internal/admin/v1/resources/{id}", patch(resources::update_resource).delete(resources::delete_resource))
+        .route("/internal/admin/v1/admin/overview", get(resources::admin_overview))
+        .route("/internal/admin/v1/admin/audit", get(resources::admin_audit))
+        .route("/internal/admin/v1/admin/monitoring", get(resources::admin_monitoring))
+        .route("/internal/admin/v1/admin/host-metrics", get(resources::admin_host_metrics))
+        .route_layer(middleware::from_fn_with_state(state.clone(), require_internal_admin))
+        .with_state(state.clone());
+
+    let internal_app = internal_auth.merge(internal_admin)
+        .layer(RequestBodyLimitLayer::new(1024 * 1024))
+        .layer(TraceLayer::new_for_http().make_span_with(|request: &Request| {
+            let route = request.extensions().get::<MatchedPath>().map(|matched| matched.as_str()).unwrap_or("unmatched");
+            let request_id = request.headers().get("x-request-id").and_then(|value| value.to_str().ok()).unwrap_or("not-provided");
+            tracing::info_span!("internal_admin_request", method = %request.method(), route = %route, request_id = %request_id)
+        }).on_request(|_request: &Request, _span: &tracing::Span| tracing::info!("internal admin request started"))
+          .on_response(|response: &Response, latency: Duration, _span: &tracing::Span| {
+              tracing::info!(status = %response.status(), latency_ms = latency.as_millis(), "internal admin request completed");
+          }))
+        .layer(middleware::from_fn_with_state(internal_metrics, track_http_metrics));
+
+    let public_host = env::var("APP_HOST").unwrap_or_else(|_| "127.0.0.1".into());
+    let public_port = env::var("APP_PORT").unwrap_or_else(|_| "8080".into()).parse::<u16>()?;
+    let public_addr: SocketAddr = format!("{public_host}:{public_port}").parse()?;
+    let admin_host = env::var("ADMIN_APP_HOST").unwrap_or_else(|_| "127.0.0.1".into());
+    let admin_port = env::var("ADMIN_APP_PORT").unwrap_or_else(|_| "8081".into()).parse::<u16>()?;
+    let admin_addr: SocketAddr = format!("{admin_host}:{admin_port}").parse()?;
+    if !admin_addr.ip().is_loopback() {
+        return Err("ADMIN_APP_HOST must resolve to a loopback address; the internal Admin API must never bind publicly".into());
+    }
+
+    let public_listener = tokio::net::TcpListener::bind(public_addr).await?;
+    let admin_listener = tokio::net::TcpListener::bind(admin_addr).await?;
+    tracing::info!(%public_addr, "public API listening");
+    tracing::info!(%admin_addr, "private Admin API listening");
+
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let mut public_shutdown_rx = shutdown_rx.clone();
+    let mut admin_shutdown_rx = shutdown_rx;
+    let public_server = axum::serve(public_listener, public_app).with_graceful_shutdown(async move {
+        if !*public_shutdown_rx.borrow() { let _ = public_shutdown_rx.changed().await; }
+    });
+    let admin_server = axum::serve(admin_listener, internal_app).with_graceful_shutdown(async move {
+        if !*admin_shutdown_rx.borrow() { let _ = admin_shutdown_rx.changed().await; }
+    });
+    let signal_task = tokio::spawn(async move {
+        shutdown_signal().await;
+        let _ = shutdown_tx.send(true);
+    });
+    tokio::try_join!(public_server, admin_server)?;
+    signal_task.await?;
     Ok(())
 }
 
