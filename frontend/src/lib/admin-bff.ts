@@ -2,7 +2,7 @@ import "server-only";
 
 import { NextRequest, NextResponse } from "next/server";
 
-const API_BASE = (process.env.API_INTERNAL_URL ?? "http://127.0.0.1:8081").replace(/\/$/, "");
+const API_BASE = (process.env.API_INTERNAL_URL ?? "http://127.0.0.1:8082").replace(/\/$/, "");
 
 export function cookieValue(request: NextRequest, name: string): string | undefined {
   return request.cookies.get(name)?.value;
