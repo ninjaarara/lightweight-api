@@ -4,7 +4,7 @@ const services = [
     category: "CONTENT",
     description: "Discover drama catalogs, search titles, retrieve series and episode metadata, and stream supported video content.",
     href: "/docs/services/melolo/",
-    status: "Available",
+    status: "Integrated",
     code: "GET /api/v1/melolo",
   },
 ];
