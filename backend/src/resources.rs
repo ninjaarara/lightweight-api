@@ -12,12 +12,12 @@ use std::{collections::BTreeMap, time::{Duration, SystemTime, UNIX_EPOCH}};
 use uuid::Uuid;
 
 #[derive(Deserialize)]
-struct CreateResource { name: String, #[serde(default = "empty_json")] data: Value }
+pub(super) struct CreateResource { name: String, #[serde(default = "empty_json")] data: Value }
 fn empty_json() -> Value { Value::Object(Default::default()) }
 #[derive(Deserialize)]
-struct UpdateResource { name: Option<String>, data: Option<Value> }
+pub(super) struct UpdateResource { name: Option<String>, data: Option<Value> }
 #[derive(Deserialize)]
-struct Pagination { limit: Option<i64>, offset: Option<i64> }
+pub(super) struct Pagination { limit: Option<i64>, offset: Option<i64> }
 
 pub(super) async fn health() -> Json<Value> { Json(serde_json::json!({"status":"ok"})) }
 pub(super) async fn ready(State(s): State<AppState>) -> ApiResult<Json<Value>> {
