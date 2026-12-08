@@ -196,6 +196,102 @@ paths:
       responses:
         "204": { description: Session revoked }
         "404": { description: Session not found or current session }
+  /settings/security:
+    get:
+      summary: Read Public API key-authentication policy
+      responses:
+        "200": { description: Current policy, including api_key_required }
+    patch:
+      summary: Enable or disable API key authentication for public service routes
+      parameters:
+        - in: header
+          name: X-CSRF-Token
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [api_key_required]
+              properties:
+                api_key_required: { type: boolean }
+      responses:
+        "204": { description: Policy updated and audited }
+  /settings/api-keys:
+    get:
+      summary: List managed API keys without returning secret material
+      responses:
+        "200": { description: API key metadata }
+    post:
+      summary: Create a managed API key; the plaintext secret is returned once
+      parameters:
+        - in: header
+          name: X-CSRF-Token
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+      responses:
+        "201": { description: Created key and one-time secret }
+  /settings/api-keys/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      summary: Enable or disable a managed API key
+      parameters:
+        - in: header
+          name: X-CSRF-Token
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        "204": { description: Key status updated }
+        "404": { description: Key not found or revoked }
+    delete:
+      summary: Permanently revoke a managed API key
+      parameters:
+        - in: header
+          name: X-CSRF-Token
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: Key revoked }
+        "404": { description: Key not found or already revoked }
+  /settings/api-keys/{id}/rotate:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      summary: Rotate a managed key and return its new secret once
+      parameters:
+        - in: header
+          name: X-CSRF-Token
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: New key secret; prior secret is invalidated }
 components:
   schemas:
     ResourceInput:
