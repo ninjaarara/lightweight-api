@@ -10,6 +10,7 @@ const sections = [
   { href: "/docs/services/", number: "02", title: "Services", description: "Browse the API services currently available on this platform." },
   { href: "/docs/services/melolo/", number: "03", title: "Melolo API", description: "Search catalogs, retrieve series and episodes, and stream video." },
   { href: "/docs/api-reference/", number: "04", title: "API reference", description: "Endpoint paths, query parameters, headers and HTTP status codes." },
+  { href: "/docs/api-reference/#playground", number: "05", title: "API playground", description: "Send live requests and inspect HTTP responses directly in your browser." },
 ];
 
 export default function DocsPage() {
