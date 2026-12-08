@@ -1,12 +1,14 @@
 # Host monitoring with Prometheus
 
-Application metrics and host metrics are separate:
+Application, proxy and host metrics are collected separately. Keep all exporter and collector listeners on loopback unless a private monitoring network is explicitly designed.
 
-- Rust API: request volume, latency, in-flight requests and SQLx pool gauges.
-- Node Exporter: host CPU, memory, filesystem and network counters.
-- Nginx Exporter: reverse-proxy request totals and connection gauges.
-
-All monitoring listeners should remain on loopback unless a private monitoring network is explicitly designed.
+| Component | Listener | Purpose |
+|---|---:|---|
+| Rust API | `127.0.0.1:8080/metrics` | API request volume, latency, in-flight requests, SQL pool |
+| API Nginx stub_status | `127.0.0.1:18084` | API reverse-proxy connections and requests |
+| Nginx Exporter | `127.0.0.1:9113` | Converts Nginx status to Prometheus metrics |
+| Node Exporter | `127.0.0.1:9100` | Host CPU, memory, filesystem and network |
+| Prometheus | `127.0.0.1:9090` | Scraping, time-series storage and alert evaluation |
 
 ## Install Node Exporter
 
@@ -16,22 +18,47 @@ All monitoring listeners should remain on loopback unless a private monitoring n
 
 The unit listens on `127.0.0.1:9100`.
 
+## Install the dedicated API Nginx
+
+Install the Nginx package/binary once; the gateway and API reverse proxy are separate Nginx master processes using distinct configuration files and systemd units.
+
+1. Create the configuration, log and cache directories. The worker user must be able to write the cache directories:
+
+   ```sh
+   sudo install -d -o root -g root -m 0755 /etc/nginx-api/snippets
+   sudo install -d -o root -g root -m 0755 /var/log/nginx-api
+   sudo install -d -o www-data -g www-data -m 0750 /var/cache/nginx-api/client_temp /var/cache/nginx-api/proxy_temp
+   ```
+
+2. Copy `infrastructure/nginx/api/nginx.conf` to `/etc/nginx-api/nginx.conf`.
+3. Copy `infrastructure/nginx/api/snippets/proxy-headers.conf` to `/etc/nginx-api/snippets/proxy-headers.conf`.
+4. Copy `infrastructure/systemd/nginx-api.service` to `/etc/systemd/system/nginx-api.service`.
+5. Ensure the Next.js service is listening on `127.0.0.1:3000` and Rust is listening on `127.0.0.1:8080`.
+6. Validate before starting:
+
+   ```sh
+   sudo nginx -t -c /etc/nginx-api/nginx.conf
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now nginx-api.service
+   ```
+
+The API instance binds only to `127.0.0.1:18082`; its private status endpoint is `127.0.0.1:18084/nginx_status`. It does not bind public ports 80/443.
+
 ## Install Nginx Exporter
 
-1. Ensure the active Nginx instance exposes a loopback-only `stub_status` endpoint.
-2. Create a dedicated unprivileged `nginx-exporter` user.
-3. Install a pinned official exporter binary at `/usr/local/bin/nginx-prometheus-exporter`.
-4. Copy `infrastructure/monitoring/nginx-exporter.service` to `/etc/systemd/system/nginx-exporter.service`.
-5. Copy `infrastructure/monitoring/nginx-exporter.env.example` to `/etc/default/nginx-prometheus-exporter` and edit the two values for the host.
+1. Create a dedicated unprivileged `nginx-exporter` user.
+2. Install a pinned official exporter binary at `/usr/local/bin/nginx-prometheus-exporter`.
+3. Install `infrastructure/monitoring/nginx-exporter.service` as `/etc/systemd/system/nginx-exporter.service`.
+4. Copy `infrastructure/monitoring/nginx-exporter.env.example` to `/etc/default/nginx-prometheus-exporter`.
 
-Example for a host whose Nginx status endpoint is `127.0.0.1:18081/nginx_status`:
+The supplied environment example scrapes the dedicated API Nginx status endpoint:
 
 ```ini
-NGINX_SCRAPE_URI=http://127.0.0.1:18081/nginx_status
+NGINX_SCRAPE_URI=http://127.0.0.1:18084/nginx_status
 EXPORTER_LISTEN_ADDRESS=127.0.0.1:9113
 ```
 
-The service is intentionally independent of a distro-specific Nginx unit name. This supports hosts using `nginx.service`, a custom systemd unit, or a separately managed Nginx instance. Do not expose the status endpoint or exporter publicly.
+If you change either listener, update both the environment file and Prometheus target. Do not expose the status endpoint or exporter publicly.
 
 ## Install Prometheus
 
@@ -43,7 +70,7 @@ The service is intentionally independent of a distro-specific Nginx unit name. T
 
 Prometheus listens on `127.0.0.1:9090` and retains 15 days of time-series data.
 
-## Enable services
+## Enable monitoring services
 
 After installing the binaries, environment file and systemd units:
 
@@ -54,15 +81,31 @@ sudo systemctl enable --now node-exporter.service nginx-exporter.service prometh
 
 Set `PROMETHEUS_URL=http://127.0.0.1:9090` in the Rust API environment file (for this deployment: `/etc/lightweight-api/api.env`). Restart the Rust API only if this environment value was added or changed.
 
+## Public gateway and existing 9Router migration
+
+The public gateway is a separate Nginx instance and is the only listener that should own public TCP ports 80 and 443. Do not enable it until the current `nginx-9router.service` configuration has been backed up and migrated.
+
+Required migration sequence:
+
+1. Back up the active `/etc/nginx-9router/nginx.conf` and all included files.
+2. Move the existing `9router.suraweb.tech` virtual host to a loopback HTTP listener at `127.0.0.1:18083`. Preserve its existing application upstream and WebSocket settings.
+3. Remove the API virtual host from the 9Router Nginx config; the dedicated API Nginx now owns that routing.
+4. Ensure the existing 9Router Nginx no longer binds public `:80` or `:443`.
+5. Confirm both certificate files referenced by `infrastructure/nginx/gateway/nginx.conf` exist.
+6. Copy the gateway config to `/etc/nginx-gateway/nginx.conf`; create `/var/log/nginx-gateway` and writable cache directories; install `infrastructure/systemd/nginx-gateway.service`.
+7. Validate the 9Router config and gateway config independently. Only after both pass should you schedule a controlled cutover of public port ownership.
+
+The gateway unit expects the existing host unit name `nginx-9router.service`. If the host uses a different unit name, adjust the `After=` and `Wants=` dependencies before enabling it. The gateway configuration is a deployment template, not permission to overwrite the live 9Router configuration. Keep a rollback copy and maintenance window available.
+
 ## Scrape targets
 
 The sample `infrastructure/monitoring/prometheus.yml` expects:
 
 - `lightweight-api` → `127.0.0.1:8080/metrics`
 - `node` → `127.0.0.1:9100/metrics`
-- `nginx` → `127.0.0.1:9113/metrics`
+- `nginx-api` → `127.0.0.1:9113/metrics`
 
-These are exporter/API scrape addresses, not the Nginx `stub_status` address. Configure the latter independently through `/etc/default/nginx-prometheus-exporter`.
+These are API/exporter scrape addresses, not the Nginx `stub_status` address. Configure the latter through `/etc/default/nginx-prometheus-exporter`.
 
 If Prometheus runs in a container or on another host, change targets to private addresses reachable from that collector and update `PROMETHEUS_URL`. Never expose Prometheus, exporters, PostgreSQL, the Admin listener or application `/metrics` publicly.
 
@@ -75,8 +118,8 @@ Configure an Alertmanager receiver separately. Keep credentials and webhook URLs
 - Filesystem used: `100 * (1 - node_filesystem_avail_bytes / node_filesystem_size_bytes)`
 - Network receive rate: `rate(node_network_receive_bytes_total[5m])`
 - Network transmit rate: `rate(node_network_transmit_bytes_total[5m])`
-- Nginx HTTP request rate: `sum(rate(nginx_http_requests_total[1m]))`
-- Nginx active connections: `nginx_connections_active`
-- Nginx waiting connections: `nginx_connections_waiting`
+- API Nginx HTTP request rate: `sum(rate(nginx_http_requests_total[1m]))`
+- API Nginx active connections: `nginx_connections_active`
+- API Nginx waiting connections: `nginx_connections_waiting`
 
 Use `rate()` for counters; raw counter values are cumulative totals, not current throughput.
