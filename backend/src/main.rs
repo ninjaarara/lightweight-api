@@ -17,6 +17,7 @@ use tracing_subscriber::EnvFilter;
 mod auth;
 mod melolo;
 mod resources;
+mod services;
 mod repositories;
 
 #[derive(Clone)]
