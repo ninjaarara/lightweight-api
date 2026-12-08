@@ -1,138 +1,108 @@
-const features = [
+const services = [
   {
-    icon: "01",
-    title: "Lean Rust core",
-    description:
-      "A focused Axum service with bounded PostgreSQL connections, predictable request handling and a deliberately small runtime footprint.",
+    name: "Melolo API",
+    category: "CONTENT",
+    description: "Discover drama catalogs, search titles, retrieve series and episode metadata, and stream supported video content.",
+    href: "/docs/services/melolo/",
+    status: "Available",
+    code: "GET /api/v1/melolo",
   },
-  {
-    icon: "02",
-    title: "Contract-first API",
-    description:
-      "A dedicated public OpenAPI contract keeps product-facing endpoints clear, versioned and separate from private administration.",
-  },
-  {
-    icon: "03",
-    title: "Operational visibility",
-    description:
-      "Prometheus metrics, request latency, in-flight traffic and host telemetry give operators a foundation for observing the service.",
-  },
-  {
-    icon: "04",
-    title: "Isolated administration",
-    description:
-      "A same-origin Next.js BFF fronts a loopback-only Rust Admin API, with session validation, CSRF protection and server-side credentials.",
-  },
-  {
-    icon: "05",
-    title: "PostgreSQL foundation",
-    description:
-      "Versioned migrations, transactional resource workflows and atomic audit events keep persistence consistent and maintainable.",
-  },
-  {
-    icon: "06",
-    title: "Operator control plane",
-    description:
-      "A private dashboard brings resource management, administrator sessions, audit history and live application monitoring together.",
-  },
+];
+
+const capabilities = [
+  ["One consistent API", "Versioned REST endpoints with predictable HTTP methods and JSON responses."],
+  ["Developer-first access", "Bearer authentication, clear request examples and documented response behavior."],
+  ["Content discovery", "Search, browse catalogs, inspect series metadata and retrieve episode lists."],
+  ["Streaming support", "HTTP Range forwarding for compatible players, seeking and resumable playback."],
 ];
 
 export default function Home() {
   return (
     <main>
-      <section className="hero">
-        <div className="container hero-grid">
-          <div>
-            <div className="eyebrow"><span className="eyebrow-dot" /> API PLATFORM · RUST POWERED</div>
-            <h1>Build APIs.<br /><span>Operate with clarity.</span></h1>
-            <p className="hero-copy">
-              A resource-efficient API platform with a clear public contract, a separately protected
-              administration plane and the operational visibility needed to run services confidently.
-            </p>
+      <section className="product-hero">
+        <div className="container product-hero-grid">
+          <div className="product-hero-copy">
+            <div className="eyebrow"><span className="eyebrow-dot" /> REST API SERVICE PLATFORM</div>
+            <h1>Useful services.<br /><span>One simple API.</span></h1>
+            <p>Connect your applications to content and digital services through a unified, versioned REST API. Start with Melolo and explore more services as they become available.</p>
             <div className="hero-actions">
-              <a className="button button-primary" href="/docs/">Explore documentation <span>↗</span></a>
-              <a className="button button-quiet" href="/docs/getting-started/">Get started <span>→</span></a>
+              <a className="button button-primary" href="/docs/">Read documentation <span>→</span></a>
+              <a className="button button-quiet" href="/docs/services/melolo/">Explore Melolo API</a>
             </div>
-            <p className="hero-note">Rust · Axum · PostgreSQL · Next.js · Self-hostable</p>
+            <div className="product-hero-meta"><span><i /> API v1</span><span>JSON responses</span><span>Bearer authentication</span></div>
           </div>
-          <div className="terminal" aria-label="Example public API request">
-            <div className="terminal-top">
-              <div className="terminal-dots"><i /><i /><i /></div>
-              <span>PUBLIC API / RESPONSE</span>
-              <span>HTTP</span>
+          <div className="product-code-card">
+            <div className="product-code-top"><span><i /><i /><i /></span><span>EXAMPLE REQUEST</span><span>REST</span></div>
+            <div className="product-code-body">
+              <p className="code-comment"># Search the Melolo catalog</p>
+              <p><b>GET</b> /api/v1/melolo/search?q=drama</p>
+              <p className="code-comment"># Authorization</p>
+              <p>Authorization: Bearer YOUR_API_TOKEN</p>
+              <div className="code-response"><span>200 OK</span><span>application/json</span></div>
+              <pre>{`{
+  "data": {
+    "items": [...]
+  }
+}`}</pre>
+              <small>Illustrative response shape. Upstream payload fields may vary.</small>
             </div>
-            <div className="terminal-body">
-              <div className="comment"># Check service readiness</div>
-              <div><span className="command">GET</span> /ready</div>
-              <br />
-              <div className="success">HTTP/1.1 200 OK</div>
-              <div>{"{"}</div>
-              <div>&nbsp;&nbsp;<span className="key">"status"</span>: <span className="success">"ready"</span>,</div>
-              <div>&nbsp;&nbsp;<span className="key">"database"</span>: <span className="success">"ok"</span></div>
-              <div>{"}"}</div>
-              <br />
-              <div className="comment"># Public API identity</div>
-              <div><span className="command">GET</span> /api/v1</div>
-              <div className="comment"># Admin operations use a separate private listener.</div>
-            </div>
-            <div className="terminal-footer">RUST · AXUM · POSTGRESQL · OPENAPI 3.1</div>
           </div>
         </div>
       </section>
 
-      <section className="trust-strip">
-        <div className="container trust-inner">
-          <span className="trust-label">Technology foundation</span>
-          <div className="stack-items"><span>Rust</span><span>Axum</span><span>PostgreSQL</span><span>Next.js</span><span>OpenAPI</span><span>Prometheus</span></div>
+      <section className="product-facts">
+        <div className="container product-facts-inner">
+          <div><strong>API v1</strong><span>Versioned endpoints</span></div>
+          <div><strong>REST</strong><span>HTTP + JSON</span></div>
+          <div><strong>1 service</strong><span>Available today</span></div>
+          <div><strong>Extensible</strong><span>Built to grow</span></div>
         </div>
       </section>
 
-      <section className="section" id="features">
+      <section className="section product-services-section" id="services">
         <div className="container">
-          <div className="section-heading">
-            <div className="eyebrow">BUILT FOR DEVELOPMENT AND OPERATIONS</div>
-            <h2>A dependable core.<br />A deliberate control plane.</h2>
-            <p>Keep product traffic, administrator access, persistence and infrastructure telemetry in clearly defined boundaries.</p>
+          <div className="section-heading product-section-heading">
+            <div className="eyebrow">SERVICE CATALOG</div>
+            <h2>Explore available services.</h2>
+            <p>Each service has its own documentation, endpoints and integration examples. Only services marked available should be treated as active.</p>
           </div>
-          <div className="feature-grid">
-            {features.map((feature) => (
-              <article className="feature-card" key={feature.title}>
-                <div className="feature-icon">{feature.icon}</div>
-                <h3>{feature.title}</h3>
-                <p>{feature.description}</p>
+          <div className="service-grid">
+            {services.map((service) => (
+              <article className="service-card" key={service.name}>
+                <div className="service-card-top"><span className="service-icon">M</span><span className="service-status"><i />{service.status}</span></div>
+                <small>{service.category} · API V1</small>
+                <h3>{service.name}</h3>
+                <p>{service.description}</p>
+                <code>{service.code}</code>
+                <a href={service.href}>View service documentation <span>→</span></a>
+              </article>
+            ))}
+          </div>
+          <p className="catalog-note">More services will appear here when they are implemented and ready for use.</p>
+        </div>
+      </section>
+
+      <section className="section product-capabilities-section">
+        <div className="container">
+          <div className="section-heading product-section-heading">
+            <div className="eyebrow">BUILT FOR DEVELOPERS</div>
+            <h2>Everything you need to integrate.</h2>
+          </div>
+          <div className="capability-grid">
+            {capabilities.map(([title, description], index) => (
+              <article className="capability-card" key={title}>
+                <span>0{index + 1}</span><h3>{title}</h3><p>{description}</p>
               </article>
             ))}
           </div>
         </div>
       </section>
 
-      <section className="section architecture">
-        <div className="container">
-          <div className="section-heading">
-            <div className="eyebrow">SYSTEM OVERVIEW</div>
-            <h2>Separate concerns.<br />Protect the boundaries.</h2>
-            <p>Public API consumers never need access to the administrator control plane or its credentials.</p>
-          </div>
-          <div className="architecture-flow">
-            <div className="arch-node"><small>01 / EDGE</small><strong>Client &amp; Edge</strong><span>DNS · CDN · DDoS controls</span></div>
-            <div className="arch-node"><small>02 / GATEWAY</small><strong>Nginx</strong><span>TLS · limits · routing</span></div>
-            <div className="arch-node"><small>03 / WEB</small><strong>Next.js BFF</strong><span>Admin session · CSRF</span></div>
-            <div className="arch-node"><small>04 / CORE</small><strong>Rust / Axum</strong><span>Public API · Private Admin</span></div>
-            <div className="arch-node"><small>05 / DATA</small><strong>PostgreSQL</strong><span>Storage · migrations · audit</span></div>
-            <div className="arch-node"><small>06 / OPS</small><strong>Observability</strong><span>Metrics · logs · alerts</span></div>
-          </div>
-          <p className="arch-note">Public Rust API: loopback port 8080. Private Admin API: loopback port 8082. Neither listener is intended to bind directly to a public interface.</p>
-        </div>
-      </section>
-
-      <section className="section">
+      <section className="section product-cta-section">
         <div className="container">
           <div className="cta-panel">
-            <div>
-              <h2>Start with a platform you can understand.</h2>
-              <p>Follow the quickstart, inspect the public contract and learn how the private control plane is protected.</p>
-            </div>
-            <a className="button button-primary" href="/docs/getting-started/">Read the quickstart <span>→</span></a>
+            <div><div className="eyebrow">READY TO BUILD?</div><h2>Start with your first API request.</h2><p>Read the authentication guide, choose a service and make your first request.</p></div>
+            <a className="button button-primary" href="/docs/getting-started/">Get started <span>→</span></a>
           </div>
         </div>
       </section>
