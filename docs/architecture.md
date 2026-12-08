@@ -2,6 +2,8 @@
 
 ## Runtime topology
 
+One public IPv4 address is shared by the services. Only the gateway binds public TCP ports 80 and 443. TLS terminates at the gateway; internal Nginx instances communicate over loopback HTTP.
+
 ```text
 Browser / API client
         |
@@ -9,33 +11,44 @@ Browser / API client
 Provider edge / CDN (optional)
         |
         v
-Nginx
-  |-- public pages and /admin/* ------> Next.js :3000
-  |-- /api/admin/* -------------------> Next.js BFF :3000
-  |-- /api/v1/* ----------------------> Rust public listener :8080
-  |-- /health, /ready, /metrics ------> Rust public listener :8080
-  |-- /internal/admin/* --------------> denied (404)
+Public IP :80 / :443
+        |
+        v
+nginx-gateway.service
+  |-- api.suraweb.tech ------> 127.0.0.1:18082
+  |                              |
+  |                              v
+  |                         nginx-api.service
+  |                           |-- /api/v1/* ------> Rust public API :8080
+  |                           |-- /api/admin/* ---> Next.js BFF :3000
+  |                           |-- /admin/* -------> Next.js :3000
+  |                           +-- / --------------> Next.js :3000
   |
-  +--------------------------------------+
-                                         |
-                                         v
-                              Rust private Admin :8082
-                              (127.0.0.1 only; BFF upstream)
-                                |-- auth and sessions
-                                |-- resources and audit
-                                |-- admin monitoring
-                                         |
-                                         v
-                                    PostgreSQL
+  +-- 9router.suraweb.tech -> 127.0.0.1:18083
+                                 |
+                                 v
+                           nginx-9router.service
+                           (existing host-managed instance)
 
-Rust public listener :8080
-  |-- API identity and public integrations (Melolo)
-  |-- health, readiness and Prometheus metrics
+Rust private Admin :8082 (loopback only; BFF upstream)
+  |-- auth and sessions
+  |-- resources and audit
+  +-- admin monitoring
+        |
+        v
+    PostgreSQL
 
-Prometheus <--- private scrape --- Rust /metrics, Node Exporter, Nginx Exporter
+Prometheus :9090 (loopback)
+  |-- Rust /metrics :8080
+  |-- Node Exporter :9100
+  +-- Nginx Exporter :9113 -> API Nginx stub_status :18084
 ```
 
-The public Rust listener and Next.js listener bind to loopback by default. The separate Admin Rust listener is hard-enforced to loopback (`ADMIN_APP_HOST=127.0.0.1`, `ADMIN_APP_PORT=8082`). It is not exposed through Nginx. PostgreSQL, Prometheus and exporters remain private. Provider/edge protection is required for volumetric DDoS; host firewall and Nginx limits are not substitutes for upstream capacity.
+The repository owns the gateway and API Nginx templates. The existing 9Router instance remains host-managed; its public virtual host must be migrated to the loopback listener at `127.0.0.1:18083` before the gateway is enabled. The gateway configuration references the existing TLS certificate paths for both domains. Do not enable the gateway until both certificates exist, the 9Router listener has been migrated, and the Nginx configuration passes validation.
+
+The dedicated API Nginx binds only to loopback (`:18082`); its `stub_status` endpoint is also loopback-only (`:18084`). The public gateway is the only service that should bind public `:80` and `:443`. Do not expose the Rust Admin listener, Prometheus, exporters, PostgreSQL or application `/metrics` publicly.
+
+Provider/edge protection is required for volumetric DDoS; host firewall and Nginx limits are not substitutes for upstream capacity.
 
 ## Backend module boundaries
 
@@ -72,10 +85,11 @@ Backups use PostgreSQL custom-format dumps, age encryption, optional rclone off-
 ## Observability
 
 - Rust exports Prometheus request counters, normalized-route latency histograms, in-flight request gauge and SQLx pool gauges.
-- Nginx generates X-Request-ID, returns it to clients, and forwards it through the BFF and Rust service.
+- The gateway generates `X-Request-ID`, returns it to clients and forwards it through the API Nginx, BFF and Rust service.
+- Gateway and API Nginx write separate access/error logs. The API Nginx log records request ID, request duration and upstream duration.
 - Rust request lifecycle logs are structured JSON and include method, normalized route, request ID, status and elapsed time.
 - Prometheus supplies durable time-series history and alert evaluation; the Admin summary is process-lifetime telemetry.
-- Node Exporter and Nginx Exporter supply private host and reverse-proxy telemetry.
+- Node Exporter and Nginx Exporter supply private host and API reverse-proxy telemetry.
 
 ## Current scaling boundaries
 
