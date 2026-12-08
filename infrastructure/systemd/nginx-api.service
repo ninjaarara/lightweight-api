@@ -1,9 +1,8 @@
 [Unit]
 Description=Nginx Reverse Proxy for Lightweight API
 Documentation=https://nginx.org/en/docs/
-After=network-online.target lightweight-api.service
+After=network-online.target
 Wants=network-online.target
-Requires=lightweight-api.service
 
 [Service]
 Type=forking
