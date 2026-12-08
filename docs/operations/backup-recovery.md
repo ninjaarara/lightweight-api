@@ -15,7 +15,7 @@ The script validates the PostgreSQL custom-format dump before encryption, encryp
 
 ## Restore drill
 
-Restore only into a separate staging database first:
+Restore uses `pg_restore --exit-on-error --single-transaction` so a failed restore is rolled back instead of leaving a partially applied schema. Restore only into a separate staging database first:
 
 ```sh
 export DATABASE_URL='postgres://restore_user:...@127.0.0.1:5432/lightweight_api_restore'
