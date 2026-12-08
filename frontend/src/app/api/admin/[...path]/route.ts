@@ -64,7 +64,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
       headers: {
         "Content-Type": "application/json",
         "User-Agent": request.headers.get("user-agent") ?? "",
-        "X-Request-ID": request.headers.get("x-request-id") ?? "",
+        "X-Request-ID": request.headers.get("x-request-id") ?? "not-provided",
       },
       body: await request.text(),
       cache: "no-store",
@@ -103,7 +103,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
       headers: {
         Cookie: request.headers.get("cookie") ?? "",
         "X-CSRF-Token": request.headers.get("x-csrf-token") ?? "",
-        "X-Request-ID": request.headers.get("x-request-id") ?? "",
+        "X-Request-ID": request.headers.get("x-request-id") ?? "not-provided",
       },
       cache: "no-store",
     }).catch(() => null);
