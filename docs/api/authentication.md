@@ -10,7 +10,7 @@ A separate browser-session flow is being introduced for the internal Admin appli
 
 - The browser submits credentials to the same-origin `POST /api/admin/login` Next.js BFF route, which validates the Origin and forwards to the internal Rust `POST /api/v1/auth/login` endpoint.
 - `GET /api/v1/auth/me` validates the opaque session cookie and returns the administrator identity.
-- `POST /api/v1/auth/verify-csrf` verifies the CSRF token against the active session record.
+- `POST /api/v1/auth/verify` verifies the CSRF token against the active session record.
 - `POST /api/v1/auth/logout` revokes the current session and expires both cookies.
 - `POST /api/v1/auth/password` verifies the current password, stores a new Argon2id hash and revokes all other sessions.
 - `GET /api/v1/admin/sessions` lists active sessions; `DELETE /api/v1/admin/sessions/{id}` revokes another session.
