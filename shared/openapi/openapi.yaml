@@ -7,7 +7,7 @@ info:
     providing catalog discovery, search, series and episode metadata,
     book metadata, app player metadata and HTTP Range video streaming.
     Administrator authentication, sessions, resource management and
-    monitoring are intentionally excluded from this public contract.
+    monitoring are intentionally excluded from this public contract. Public service routes accept managed API keys when key enforcement is enabled in Admin → API Security.
 servers:
   - url: https://api.suraweb.tech
     description: Production API
