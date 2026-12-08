@@ -626,16 +626,21 @@ async fn provision_bootstrap_admin(db: &PgPool) -> Result<(), Box<dyn std::error
     if username.is_empty() || username.len() > 80 || password.len() < 12 {
         return Err("ADMIN_USERNAME must be 1-80 chars and ADMIN_PASSWORD at least 12 chars".into());
     }
+    let mut tx = db.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(74829103)")
+        .execute(&mut *tx).await?;
     let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM app.admin_users)")
-        .fetch_one(db).await?;
+        .fetch_one(&mut *tx).await?;
     if exists {
+        tx.commit().await?;
         tracing::info!("administrator already provisioned; bootstrap credentials were not reapplied");
         return Ok(());
     }
     let salt = SaltString::encode_b64(Uuid::new_v4().as_bytes())?;
     let password_hash = Argon2::default().hash_password(password.as_bytes(), &salt)?.to_string();
     sqlx::query("INSERT INTO app.admin_users (username, password_hash) VALUES ($1, $2) ON CONFLICT (username) DO NOTHING")
-        .bind(username).bind(password_hash).execute(db).await?;
+        .bind(username).bind(password_hash).execute(&mut *tx).await?;
+    tx.commit().await?;
     tracing::info!("initial administrator provisioned");
     Ok(())
 }
