@@ -9,10 +9,16 @@ impl ResourceRepository {
         db: &PgPool,
         limit: i64,
         offset: i64,
+        search_pattern: Option<String>,
+        sort_by: &str,
+        sort_order: &str,
     ) -> Result<Vec<Value>, sqlx::Error> {
-        let rows = sqlx::query(
-            "SELECT jsonb_build_object('id', id, 'name', name, 'data', data, 'created_at', created_at, 'updated_at', updated_at) AS item FROM app.resources ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2"
-        )
+        // sort_by and sort_order are selected from fixed allowlists in the HTTP handler.
+        let query = format!(
+            "SELECT jsonb_build_object('id', id, 'name', name, 'data', data, 'created_at', created_at, 'updated_at', updated_at) AS item FROM app.resources WHERE ($1::text IS NULL OR lower(name) LIKE $1) ORDER BY {sort_by} {sort_order}, id DESC LIMIT $2 OFFSET $3"
+        );
+        let rows = sqlx::query(&query)
+        .bind(search_pattern)
         .bind(limit)
         .bind(offset)
         .fetch_all(db)
