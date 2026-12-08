@@ -94,7 +94,15 @@ Required migration sequence:
 3. Remove the API virtual host from the 9Router Nginx config; the dedicated API Nginx now owns that routing.
 4. Ensure the existing 9Router Nginx no longer binds public `:80` or `:443`.
 5. Confirm both certificate files referenced by `infrastructure/nginx/gateway/nginx.conf` exist.
-6. Copy the gateway config to `/etc/nginx-gateway/nginx.conf`; create `/var/log/nginx-gateway` and writable cache directories; install `infrastructure/systemd/nginx-gateway.service`.
+6. Create its configuration/log/cache directories and install the gateway config and unit:
+
+   ```sh
+   sudo install -d -o root -g root -m 0755 /etc/nginx-gateway
+   sudo install -d -o root -g root -m 0755 /var/log/nginx-gateway
+   sudo install -d -o www-data -g www-data -m 0750 /var/cache/nginx-gateway/client_temp /var/cache/nginx-gateway/proxy_temp
+   ```
+
+   Copy `infrastructure/nginx/gateway/nginx.conf` to `/etc/nginx-gateway/nginx.conf` and `infrastructure/systemd/nginx-gateway.service` to `/etc/systemd/system/nginx-gateway.service`. Run `sudo nginx -t -c /etc/nginx-gateway/nginx.conf`; do not start the gateway until the existing Nginx has released public ports 80/443.
 7. Validate the 9Router config and gateway config independently. Only after both pass should you schedule a controlled cutover of public port ownership.
 
 Copy `infrastructure/monitoring/exporters/nginx-gateway-exporter.env.example` to `/etc/default/nginx-gateway-prometheus-exporter` and install `infrastructure/systemd/nginx-gateway-exporter.service` as `/etc/systemd/system/nginx-gateway-exporter.service`. The gateway exporter scrapes `127.0.0.1:18085/nginx_status` and publishes metrics on `127.0.0.1:9114`.
