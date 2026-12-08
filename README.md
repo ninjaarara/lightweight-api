@@ -92,12 +92,13 @@ cargo run
 
 The service defaults to `127.0.0.1:8080`. Migrations run automatically on startup.
 
-Example request:
+Example public health request:
 
 ```sh
-curl -H "Authorization: Bearer $ADMIN_API_TOKEN" \
-  "http://127.0.0.1:8080/api/v1/resources"
+curl http://127.0.0.1:8080/health
 ```
+
+Admin resource operations are available only through the authenticated same-origin BFF or the loopback-only private Admin listener on `127.0.0.1:8081`.
 
 ## Frontend
 
