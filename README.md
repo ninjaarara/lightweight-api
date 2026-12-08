@@ -59,6 +59,10 @@ Prometheus and Node Exporter provide application and host telemetry. CrowdSec is
 | GET | `/api/admin/host-metrics` | Session |
 | GET | `/api/admin/sessions` | Session |
 | DELETE | `/api/admin/sessions/{uuid}` | Session + CSRF |
+| GET/PATCH | `/api/admin/settings/security` | Session; CSRF for writes |
+| GET/POST | `/api/admin/settings/api-keys` | Session; CSRF for writes |
+| PATCH/DELETE | `/api/admin/settings/api-keys/{uuid}` | Session + CSRF |
+| POST | `/api/admin/settings/api-keys/{uuid}/rotate` | Session + CSRF |
 
 ### Public Rust API — `127.0.0.1:8080`
 
