@@ -152,6 +152,16 @@ paths:
         - in: query
           name: offset
           schema: { type: integer, minimum: 0, default: 0 }
+        - in: query
+          name: q
+          description: Case-insensitive name prefix; wildcard characters are not accepted
+          schema: { type: string, maxLength: 160 }
+        - in: query
+          name: sort_by
+          schema: { type: string, enum: [created_at, name], default: created_at }
+        - in: query
+          name: sort_order
+          schema: { type: string, enum: [asc, desc], default: desc }
       responses:
         "200":
           description: Resource list ordered by creation time and UUID descending for deterministic pagination
@@ -161,6 +171,7 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/Resource"
+        "400": { description: Invalid filter or sort parameter }
         "401": { description: Unauthorized }
       default:
         $ref: "#/components/responses/ApiError"
