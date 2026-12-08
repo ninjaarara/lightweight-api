@@ -1,0 +1,218 @@
+openapi: 3.1.0
+info:
+  title: Lightweight API — Private Admin
+  version: 0.1.0
+  description: Private, loopback-only Admin API. Never publish this document as the public API contract or expose the listener through Nginx.
+servers:
+  - url: http://127.0.0.1:8081/internal/admin/v1
+security:
+  - bearerAuth: []
+    sessionCookie: []
+paths:
+  /auth/login:
+    post:
+      security: []
+      summary: BFF-only administrator login; creates HttpOnly session and CSRF cookies
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string, minLength: 1, maxLength: 80 }
+                password: { type: string, format: password, minLength: 1, maxLength: 1024 }
+      responses:
+        "200": { description: Authenticated; sets session and CSRF cookies }
+        "401": { description: Invalid credentials }
+  /auth/me:
+    get:
+      security:
+        - sessionCookie: []
+      summary: Return the current administrator identity
+      responses:
+        "200": { description: Current administrator }
+        "401": { description: Missing, expired or invalid session }
+  /auth/verify:
+    post:
+      security:
+        - sessionCookie: []
+      summary: Verify the CSRF token for the active session
+      parameters:
+        - in: header
+          name: X-CSRF-Token
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: CSRF token is valid }
+        "403": { description: CSRF validation failed }
+  /auth/logout:
+    post:
+      security:
+        - sessionCookie: []
+      summary: Revoke the current administrator session
+      parameters:
+        - in: header
+          name: X-CSRF-Token
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: Session revoked and cookies expired }
+        "403": { description: CSRF validation failed }
+  /auth/password:
+    post:
+      summary: Change the administrator password and revoke other sessions
+      parameters:
+        - in: header
+          name: X-CSRF-Token
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password]
+              properties:
+                current_password: { type: string, format: password }
+                new_password: { type: string, format: password, minLength: 12, maxLength: 1024 }
+      responses:
+        "204": { description: Password updated }
+        "403": { description: Current password or CSRF validation failed }
+  /resources:
+    get:
+      summary: List resources with bounded offset pagination and allowlisted sorting
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - in: query
+          name: offset
+          schema: { type: integer, minimum: 0, default: 0 }
+        - in: query
+          name: q
+          schema: { type: string, maxLength: 160 }
+        - in: query
+          name: sort_by
+          schema: { type: string, enum: [created_at, name], default: created_at }
+        - in: query
+          name: sort_order
+          schema: { type: string, enum: [asc, desc], default: desc }
+      responses:
+        "200": { description: Resource list }
+        "401": { description: Unauthorized }
+    post:
+      summary: Create a resource
+      parameters:
+        - in: header
+          name: X-CSRF-Token
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResourceInput"
+      responses:
+        "201": { description: Created resource }
+        "400": { description: Invalid input }
+  /resources/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      summary: Partially update a resource
+      parameters:
+        - in: header
+          name: X-CSRF-Token
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResourceInput"
+      responses:
+        "200": { description: Updated resource }
+        "404": { description: Not found }
+    delete:
+      summary: Delete a resource
+      parameters:
+        - in: header
+          name: X-CSRF-Token
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: Deleted }
+        "404": { description: Not found }
+  /admin/overview:
+    get:
+      summary: Administrator overview
+      responses:
+        "200": { description: Resource totals and database status }
+  /admin/audit:
+    get:
+      summary: List recent administrator audit events
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200": { description: Recent audit events }
+  /admin/monitoring:
+    get:
+      summary: Application request, latency and database pool telemetry
+      responses:
+        "200": { description: Request totals, in-flight count, latency and status distribution }
+  /admin/host-metrics:
+    get:
+      summary: Host telemetry from private Prometheus
+      responses:
+        "200": { description: Host CPU, memory, filesystem, network and Nginx metrics }
+  /admin/sessions:
+    get:
+      summary: List active administrator sessions
+      responses:
+        "200": { description: Active sessions with current-session marker }
+  /admin/sessions/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      summary: Revoke another administrator session
+      parameters:
+        - in: header
+          name: X-CSRF-Token
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: Session revoked }
+        "404": { description: Session not found or current session }
+components:
+  schemas:
+    ResourceInput:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 160 }
+        data: {}
+    ApiError:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: lapi_session
+    bearerAuth:
+      type: http
+      scheme: bearer
