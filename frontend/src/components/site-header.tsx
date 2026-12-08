@@ -1,9 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 
 export function SiteHeader() {
+  const pathname = usePathname();
+  const isAdmin = pathname.startsWith("/admin");
+  const isLogin = pathname.startsWith("/admin/login");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
     const stored = window.localStorage.getItem("lightweight-api-theme");
@@ -14,6 +19,10 @@ export function SiteHeader() {
     document.documentElement.dataset.theme = preferred;
   }, []);
 
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [pathname]);
+
   function toggleTheme() {
     const next = theme === "dark" ? "light" : "dark";
     setTheme(next);
@@ -21,26 +30,62 @@ export function SiteHeader() {
     window.localStorage.setItem("lightweight-api-theme", next);
   }
 
+  const publicLinks = [
+    { href: "/#features", label: "Platform" },
+    { href: "/docs/", label: "Documentation" },
+    { href: "/docs/api-reference/", label: "API Reference" },
+    { href: "/admin/", label: "Admin" },
+  ];
+
+  const adminLinks = [
+    { href: "/admin/", label: "Dashboard" },
+    { href: "/docs/", label: "Documentation" },
+    { href: "/", label: "Public website" },
+  ];
+
+  const links = isAdmin ? adminLinks : publicLinks;
+
   return (
-    <header className="site-header">
+    <header className={`site-header ${isAdmin ? "site-header-admin" : ""}`}>
       <div className="container header-inner">
-        <a className="brand" href="/" aria-label="Lightweight API home">
+        <a className="brand" href={isAdmin && !isLogin ? "/admin/" : "/"} aria-label="Lightweight API home">
           <span className="brand-mark">L</span>
-          <span>Lightweight API<small>PLATFORM</small></span>
+          <span>Lightweight API<small>{isAdmin ? (isLogin ? "ADMIN ACCESS" : "CONTROL PLANE") : "PLATFORM"}</small></span>
         </a>
-        <nav className="nav-links" aria-label="Main navigation">
-          <a href="/#features">Platform</a>
-          <a href="/docs/">Documentation</a>
-          <a href="/docs/api-reference/">API Reference</a>
-          <a href="/admin/">Admin</a>
-        </nav>
+        {!isLogin && (
+          <nav className="nav-links" aria-label={isAdmin ? "Admin navigation" : "Main navigation"}>
+            {links.map((link) => <a href={link.href} key={link.href}>{link.label}</a>)}
+          </nav>
+        )}
         <div className="header-actions">
           <button className="theme-toggle" type="button" onClick={toggleTheme} aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`} title="Toggle theme">
             {theme === "dark" ? "☼" : "☾"}
           </button>
-          <a className="button button-quiet" href="/docs/getting-started/">Get started <span>↗</span></a>
+          {isLogin ? (
+            <a className="button button-quiet" href="/">Back to site <span>↗</span></a>
+          ) : (
+            <a className="button button-quiet header-primary-link" href={isAdmin ? "/" : "/docs/getting-started/"}>
+              {isAdmin ? "Website" : "Get started"} <span>↗</span>
+            </a>
+          )}
+          {!isLogin && (
+            <button
+              className="mobile-menu-toggle"
+              type="button"
+              aria-label={menuOpen ? "Close navigation" : "Open navigation"}
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((open) => !open)}
+            >
+              <span>{menuOpen ? "×" : "☰"}</span>
+            </button>
+          )}
         </div>
       </div>
+      {menuOpen && !isLogin && (
+        <nav className="mobile-nav" aria-label="Mobile navigation">
+          {links.map((link) => <a href={link.href} key={link.href}>{link.label}<span>→</span></a>)}
+        </nav>
+      )}
     </header>
   );
 }
