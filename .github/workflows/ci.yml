@@ -49,3 +49,15 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build
+
+  openapi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Lint public OpenAPI contract
+        run: npx --yes @redocly/cli lint shared/openapi/openapi.yaml --extends=minimal
+      - name: Lint private Admin OpenAPI contract
+        run: npx --yes @redocly/cli lint shared/openapi/internal-admin.openapi.yaml --extends=minimal
