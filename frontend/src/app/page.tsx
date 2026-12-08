@@ -1,39 +1,39 @@
 const features = [
   {
     icon: "01",
-    title: "Lean by design",
+    title: "Lean Rust core",
     description:
-      "A focused Rust and Axum core with bounded database connections, predictable resource usage and a small operational footprint.",
+      "A focused Axum service with bounded PostgreSQL connections, predictable request handling and a deliberately small runtime footprint.",
   },
   {
     icon: "02",
-    title: "A clear API contract",
+    title: "Contract-first API",
     description:
-      "OpenAPI-first documentation gives developers a discoverable contract and a reliable place to understand endpoints and payloads.",
+      "A dedicated public OpenAPI contract keeps product-facing endpoints clear, versioned and separate from private administration.",
   },
   {
     icon: "03",
     title: "Operational visibility",
     description:
-      "Health, readiness and Prometheus-compatible metrics provide the foundation for monitoring latency, traffic and service health.",
+      "Prometheus metrics, request latency, in-flight traffic and host telemetry give operators a foundation for observing the service.",
   },
   {
     icon: "04",
-    title: "Security at the edge",
+    title: "Isolated administration",
     description:
-      "Designed to sit behind Nginx, TLS and rate controls, with private metrics and explicit boundaries around administrative access.",
+      "A same-origin Next.js BFF fronts a loopback-only Rust Admin API, with session validation, CSRF protection and server-side credentials.",
   },
   {
     icon: "05",
     title: "PostgreSQL foundation",
     description:
-      "Transactional storage, versioned migrations and a bounded connection pool keep data access straightforward and maintainable.",
+      "Versioned migrations, transactional resource workflows and atomic audit events keep persistence consistent and maintainable.",
   },
   {
     icon: "06",
-    title: "Built to evolve",
+    title: "Operator control plane",
     description:
-      "A modular roadmap makes room for secure admin sessions, audit events, richer observability and future role-based access.",
+      "A private dashboard brings resource management, administrator sessions, audit history and live application monitoring together.",
   },
 ];
 
@@ -43,22 +43,22 @@ export default function Home() {
       <section className="hero">
         <div className="container hero-grid">
           <div>
-            <div className="eyebrow"><span className="eyebrow-dot" /> API PLATFORM · OPEN FOUNDATION</div>
-            <h1>APIs should be <span>simple.</span><br />Operations should not.</h1>
+            <div className="eyebrow"><span className="eyebrow-dot" /> API PLATFORM · RUST POWERED</div>
+            <h1>Build APIs.<br /><span>Operate with clarity.</span></h1>
             <p className="hero-copy">
-              A resource-efficient API platform for teams that value predictable performance,
-              clear contracts and practical operational control. Built on Rust, Axum and PostgreSQL.
+              A resource-efficient API platform with a clear public contract, a separately protected
+              administration plane and the operational visibility needed to run services confidently.
             </p>
             <div className="hero-actions">
               <a className="button button-primary" href="/docs/">Explore documentation <span>↗</span></a>
               <a className="button button-quiet" href="/docs/getting-started/">Get started <span>→</span></a>
             </div>
-            <p className="hero-note">Open foundation · Self-hostable · Developer and internal use</p>
+            <p className="hero-note">Rust · Axum · PostgreSQL · Next.js · Self-hostable</p>
           </div>
-          <div className="terminal" aria-label="Example API request">
+          <div className="terminal" aria-label="Example public API request">
             <div className="terminal-top">
               <div className="terminal-dots"><i /><i /><i /></div>
-              <span>REQUEST / RESPONSE</span>
+              <span>PUBLIC API / RESPONSE</span>
               <span>HTTP</span>
             </div>
             <div className="terminal-body">
@@ -71,9 +71,9 @@ export default function Home() {
               <div>&nbsp;&nbsp;<span className="key">"database"</span>: <span className="success">"ok"</span></div>
               <div>{"}"}</div>
               <br />
-              <div className="comment"># Authenticated resource request</div>
-              <div><span className="command">GET</span> /api/v1/resources</div>
-              <div><span className="comment">Authorization: Bearer $API_TOKEN</span></div>
+              <div className="comment"># Public API identity</div>
+              <div><span className="command">GET</span> /api/v1</div>
+              <div className="comment"># Admin operations use a separate private listener.</div>
             </div>
             <div className="terminal-footer">RUST · AXUM · POSTGRESQL · OPENAPI 3.1</div>
           </div>
@@ -82,17 +82,17 @@ export default function Home() {
 
       <section className="trust-strip">
         <div className="container trust-inner">
-          <span className="trust-label">The foundation</span>
-          <div className="stack-items"><span>Rust</span><span>Axum</span><span>PostgreSQL</span><span>Next.js</span><span>OpenAPI</span></div>
+          <span className="trust-label">Technology foundation</span>
+          <div className="stack-items"><span>Rust</span><span>Axum</span><span>PostgreSQL</span><span>Next.js</span><span>OpenAPI</span><span>Prometheus</span></div>
         </div>
       </section>
 
       <section className="section" id="features">
         <div className="container">
           <div className="section-heading">
-            <div className="eyebrow">BUILT FOR REAL OPERATIONS</div>
-            <h2>Small surface area.<br />Strong foundations.</h2>
-            <p>Everything starts with a dependable API core, then grows into the tools developers and operators actually need.</p>
+            <div className="eyebrow">BUILT FOR DEVELOPMENT AND OPERATIONS</div>
+            <h2>A dependable core.<br />A deliberate control plane.</h2>
+            <p>Keep product traffic, administrator access, persistence and infrastructure telemetry in clearly defined boundaries.</p>
           </div>
           <div className="feature-grid">
             {features.map((feature) => (
@@ -110,17 +110,18 @@ export default function Home() {
         <div className="container">
           <div className="section-heading">
             <div className="eyebrow">SYSTEM OVERVIEW</div>
-            <h2>A straightforward path<br />from request to data.</h2>
-            <p>Keep public traffic, application logic, persistence and private operational telemetry in clearly defined layers.</p>
+            <h2>Separate concerns.<br />Protect the boundaries.</h2>
+            <p>Public API consumers never need access to the administrator control plane or its credentials.</p>
           </div>
           <div className="architecture-flow">
             <div className="arch-node"><small>01 / EDGE</small><strong>Client &amp; Edge</strong><span>DNS · CDN · DDoS controls</span></div>
             <div className="arch-node"><small>02 / GATEWAY</small><strong>Nginx</strong><span>TLS · limits · routing</span></div>
-            <div className="arch-node"><small>03 / CORE</small><strong>Rust / Axum</strong><span>API · validation · auth</span></div>
-            <div className="arch-node"><small>04 / DATA</small><strong>PostgreSQL</strong><span>Storage · migrations</span></div>
-            <div className="arch-node"><small>05 / OPS</small><strong>Observability</strong><span>Metrics · logs · alerts</span></div>
+            <div className="arch-node"><small>03 / WEB</small><strong>Next.js BFF</strong><span>Admin session · CSRF</span></div>
+            <div className="arch-node"><small>04 / CORE</small><strong>Rust / Axum</strong><span>Public API · Private Admin</span></div>
+            <div className="arch-node"><small>05 / DATA</small><strong>PostgreSQL</strong><span>Storage · migrations · audit</span></div>
+            <div className="arch-node"><small>06 / OPS</small><strong>Observability</strong><span>Metrics · logs · alerts</span></div>
           </div>
-          <p className="arch-note">Metrics and administrative interfaces are intended for authenticated or private access—not direct public exposure.</p>
+          <p className="arch-note">Public Rust API: loopback port 8080. Private Admin API: loopback port 8082. Neither listener is intended to bind directly to a public interface.</p>
         </div>
       </section>
 
@@ -128,8 +129,8 @@ export default function Home() {
         <div className="container">
           <div className="cta-panel">
             <div>
-              <h2>Build on a foundation you can understand.</h2>
-              <p>Start with the quickstart, inspect the API contract and shape the platform around your workload.</p>
+              <h2>Start with a platform you can understand.</h2>
+              <p>Follow the quickstart, inspect the public contract and learn how the private control plane is protected.</p>
             </div>
             <a className="button button-primary" href="/docs/getting-started/">Read the quickstart <span>→</span></a>
           </div>
