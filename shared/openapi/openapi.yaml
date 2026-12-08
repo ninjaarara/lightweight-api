@@ -30,9 +30,14 @@ paths:
   /api/v1:
     get:
       security: []
-      summary: API identity
+      summary: API identity and version metadata
       responses:
-        "200": { description: API metadata }
+        "200":
+          description: API metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceInfo"
   /api/v1/auth/login:
     post:
       security: []
@@ -399,6 +404,13 @@ components:
         error:
           type: string
           description: Stable, non-sensitive error message suitable for clients
+    ServiceInfo:
+      type: object
+      required: [name, version, api_version]
+      properties:
+        name: { type: string, example: lightweight-api }
+        version: { type: string, example: 0.1.0 }
+        api_version: { type: string, example: v1 }
     Resource:
       type: object
       required: [id, name, data, created_at, updated_at]
