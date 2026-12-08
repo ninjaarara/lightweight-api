@@ -75,9 +75,12 @@ export default function AdminPage() {
     if (!user) return;
     const refresh = async () => {
       const [response, hostResponse] = await Promise.all([adminFetch("monitoring"), adminFetch("host-metrics")]);
+      if (response.status === 401 || hostResponse.status === 401) {
+        router.replace("/admin/login/");
+        return;
+      }
       if (response.ok) setMonitoring(await response.json());
       if (hostResponse.ok) setHostMetrics(await hostResponse.json());
-      else if (response.status === 401) router.replace("/admin/login/");
     };
     const timer = window.setInterval(() => { void refresh(); }, 10000);
     return () => window.clearInterval(timer);
@@ -125,9 +128,18 @@ export default function AdminPage() {
 
 
   async function logout() {
-    await adminFetch("logout", { method: "POST" });
-    router.replace("/admin/login/");
-    router.refresh();
+    setError("");
+    try {
+      const response = await adminFetch("logout", { method: "POST" });
+      if (!response.ok) {
+        setError("Unable to end the session. Please retry.");
+        return;
+      }
+      router.replace("/admin/login/");
+      router.refresh();
+    } catch {
+      setError("Authentication service is unavailable. The session was not confirmed as revoked.");
+    }
   }
 
   async function changePassword(event: FormEvent<HTMLFormElement>) {
@@ -178,6 +190,13 @@ export default function AdminPage() {
           </div>
         </div>
 
+        <nav className="admin-subnav" aria-label="Dashboard sections">
+          <a href="#admin-monitoring">Monitoring</a>
+          <a href="#admin-resources">Resources</a>
+          <a href="#admin-sessions">Sessions</a>
+          <a href="#admin-security">Account security</a>
+          <a href="#admin-audit">Audit trail</a>
+        </nav>
         {error && <div className="admin-alert" role="alert">{error}</div>}
         {loading ? <div className="admin-panel admin-loading">Loading secure workspace…</div> : (
           <>
@@ -188,7 +207,7 @@ export default function AdminPage() {
               <article className="admin-stat"><span>API latency p95</span><strong>{monitoring?.latency.p95_ms != null ? `${monitoring.latency.p95_ms.toFixed(1)} ms` : "—"}</strong><small>p50 {monitoring?.latency.p50_ms != null ? `${monitoring.latency.p50_ms.toFixed(1)} ms` : "—"} · p99 {monitoring?.latency.p99_ms != null ? `${monitoring.latency.p99_ms.toFixed(1)} ms` : "—"}</small></article>
             </div>
 
-            <section className="admin-panel">
+            <section className="admin-panel" id="admin-monitoring">
               <div className="admin-section-heading"><div><div className="eyebrow">HOST / INFRASTRUCTURE</div><h2>Live host telemetry</h2><p>CPU, memory, filesystem and network rates from the private Prometheus collector.</p></div><span className="admin-count">{hostMetrics?.available ? "Live data" : hostMetrics?.configured ? "No data" : "Not configured"}</span></div>
               {hostMetrics?.configured && hostMetrics.available ? (
                 <div className="admin-stat-grid">
@@ -202,12 +221,12 @@ export default function AdminPage() {
               ) : <p className="admin-empty">Host metrics are unavailable. Configure Node Exporter, Nginx Exporter, Prometheus and PROMETHEUS_URL using the host-monitoring runbook; the dashboard never substitutes sample values.</p>}
             </section>
 
-            <section className="admin-panel admin-traffic-panel">
+            <section className="admin-panel admin-traffic-panel" id="admin-traffic">
               <div className="admin-section-heading"><div><div className="eyebrow">TRAFFIC / STATUS</div><h2>Response distribution</h2><p>HTTP response classes since the API process started.</p></div></div>
               <div className="admin-status-pills">{Object.entries(monitoring?.status_counts ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([status, count]) => <span key={status}><strong>{status}</strong>{count.toLocaleString()}</span>)}{Object.keys(monitoring?.status_counts ?? {}).length === 0 && <small>No requests recorded yet.</small>}</div>
             </section>
 
-            <section className="admin-panel">
+            <section className="admin-panel" id="admin-resources">
               <div className="admin-section-heading">
                 <div><div className="eyebrow">API MANAGEMENT</div><h2>Resources</h2><p>Manage records stored by the API.</p></div>
                 <span className="admin-count">{resources.length} shown</span>
@@ -226,14 +245,14 @@ export default function AdminPage() {
                 </table>
               </div>
             </section>
-            <section className="admin-panel">
+            <section className="admin-panel" id="admin-sessions">
               <div className="admin-section-heading"><div><div className="eyebrow">SECURITY / SESSIONS</div><h2>Active administrator sessions</h2><p>Revoke sessions that you no longer recognize. The current session cannot be revoked here.</p></div><span className="admin-count">{sessions.length} active</span></div>
               <div className="admin-audit-list">
                 {sessions.map((session) => <div className="admin-audit-row" key={session.id}><span className="admin-audit-indicator" /><div><strong>{session.current ? "Current session" : "Other session"}</strong><small>{session.user_agent ?? "Unknown client"} · expires {new Date(session.expires_at).toLocaleString()}</small></div>{!session.current && <button className="admin-delete" type="button" onClick={() => void revokeSession(session.id)}>Revoke</button>}</div>)}
                 {sessions.length === 0 && <p className="admin-empty">No active sessions.</p>}
               </div>
             </section>
-            <section className="admin-panel">
+            <section className="admin-panel" id="admin-security">
               <div className="admin-section-heading"><div><div className="eyebrow">ACCOUNT SECURITY</div><h2>Change administrator password</h2><p>Changing the password revokes every other active session.</p></div></div>
               <form className="admin-create-form" onSubmit={changePassword}>
                 <label htmlFor="current-password">Current password</label>
@@ -242,7 +261,7 @@ export default function AdminPage() {
                 <div><input id="new-password" type="password" autoComplete="new-password" minLength={12} maxLength={1024} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required /><button className="button button-primary" type="submit" disabled={passwordBusy}>{passwordBusy ? "Updating…" : "Update password"}</button></div>
               </form>
             </section>
-            <section className="admin-panel admin-audit-panel">
+            <section className="admin-panel admin-audit-panel" id="admin-audit">
               <div className="admin-section-heading"><div><div className="eyebrow">SECURITY / AUDIT</div><h2>Recent activity</h2><p>Authentication, session and resource-management events.</p></div><span className="admin-count">{auditEvents.length} events</span></div>
               <div className="admin-audit-list">
                 {auditEvents.map((event) => <div className="admin-audit-row" key={event.id}><span className="admin-audit-indicator" /><div><strong>{event.event_type}</strong><small>{event.username ?? "System"} · {new Date(event.created_at).toLocaleString()}</small></div></div>)}
