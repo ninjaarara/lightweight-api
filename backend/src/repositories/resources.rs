@@ -11,7 +11,7 @@ impl ResourceRepository {
         offset: i64,
     ) -> Result<Vec<Value>, sqlx::Error> {
         let rows = sqlx::query(
-            "SELECT jsonb_build_object('id', id, 'name', name, 'data', data, 'created_at', created_at, 'updated_at', updated_at) AS item FROM app.resources ORDER BY created_at DESC LIMIT $1 OFFSET $2"
+            "SELECT jsonb_build_object('id', id, 'name', name, 'data', data, 'created_at', created_at, 'updated_at', updated_at) AS item FROM app.resources ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2"
         )
         .bind(limit)
         .bind(offset)
