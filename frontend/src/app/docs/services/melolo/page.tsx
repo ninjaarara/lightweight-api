@@ -30,10 +30,10 @@ export default function MeloloDocsPage() {
           </div>
           <div className="docs-callout docs-callout-warning"><strong>Unofficial integration</strong><span>This service integrates with upstream Melolo web and app endpoints. Upstream behavior, availability and response fields may change without notice. Use only content you are authorized to access. This integration does not bypass login, paywalls, DRM or other access controls.</span></div>
           <h2 id="authentication">Authentication</h2>
-          <p>All Melolo endpoints require a Bearer credential. Send it in the HTTP Authorization header. Never place a real credential in a URL, source-control repository, browser bundle or public client application.</p>
+          <p>Melolo API key enforcement is configurable in Admin → API Security. When enabled, send a managed consumer key in the HTTP Authorization header. Never place a real credential in a URL, source-control repository, browser bundle or public client application.</p>
           <Code>{`Authorization: Bearer YOUR_API_TOKEN
 Accept: application/json`}</Code>
-          <p><strong>Important access limitation:</strong> the current deployment uses one operator-configured shared credential for protected service routes. Customer-specific API keys, key rotation per customer, usage quotas and self-service access management are not implemented. The administrator bootstrap credential must not be distributed. Dedicated consumer API keys are required before public customer onboarding.</p>
+          <p><strong>Access model:</strong> managed consumer API keys can be created, disabled, rotated and revoked in Admin → API Security. The full secret is shown only once. During migration, the server-side ADMIN_API_TOKEN remains accepted as a legacy master credential; never distribute it to API clients. Per-customer quotas and tenant isolation are not implemented.</p>
           <h2 id="catalog">Catalog and search</h2>
           <div className="docs-endpoint-card">
             <div className="docs-endpoint-heading"><span className="method-chip method-get">GET</span><code>/api/v1/melolo/categories</code></div>
