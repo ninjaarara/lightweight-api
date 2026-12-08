@@ -148,7 +148,14 @@ paths:
           name: offset
           schema: { type: integer, minimum: 0, default: 0 }
       responses:
-        "200": { description: Resource list }
+        "200":
+          description: Resource list ordered by creation time descending
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Resource"
         "401": { description: Unauthorized }
     post:
       summary: Create a resource
@@ -163,7 +170,12 @@ paths:
                 name: { type: string, minLength: 1, maxLength: 160 }
                 data: {}
       responses:
-        "201": { description: Created }
+        "201":
+          description: Created resource
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Resource"
         "400": { description: Invalid input }
         "401": { description: Unauthorized }
   /api/v1/resources/{id}:
@@ -185,7 +197,12 @@ paths:
                 name: { type: string, minLength: 1, maxLength: 160 }
                 data: {}
       responses:
-        "200": { description: Updated resource }
+        "200":
+          description: Updated resource
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Resource"
         "400": { description: Invalid input }
         "401": { description: Unauthorized }
         "404": { description: Not found }
@@ -382,6 +399,27 @@ components:
         error:
           type: string
           description: Stable, non-sensitive error message suitable for clients
+    Resource:
+      type: object
+      required: [id, name, data, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 160 }
+        data: {}
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CreateResource:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 160 }
+        data: {}
+    UpdateResource:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 1, maxLength: 160 }
+        data: {}
   responses:
     ApiError:
       description: Standard JSON API error response
