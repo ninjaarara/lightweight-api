@@ -37,7 +37,7 @@ Prometheus and Node Exporter provide application and host telemetry. CrowdSec is
 | POST | `/api/admin/login` | Same-origin BFF (rate-limited) |
 | POST | `/api/v1/auth/login` | Internal BFF upstream only |
 | GET | `/api/v1/auth/me` | Internal BFF upstream |
-| POST | `/api/v1/auth/verify-csrf` | Internal BFF upstream |
+| POST | `/api/v1/auth/verify` | Internal BFF upstream |
 | POST | `/api/v1/auth/logout` | Internal BFF upstream |
 | POST | `/api/v1/auth/password` | Internal BFF upstream |
 | POST | `/api/v1/auth/password` | Bearer + Session + CSRF |
