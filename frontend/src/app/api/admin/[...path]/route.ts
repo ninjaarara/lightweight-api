@@ -58,7 +58,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     } catch {
       return NextResponse.json({ error: "origin validation failed" }, { status: 403 });
     }
-    const apiBase = (process.env.API_INTERNAL_URL ?? "http://127.0.0.1:8081").replace(/\/$/, "");
+    const apiBase = (process.env.API_INTERNAL_URL ?? "http://127.0.0.1:8082").replace(/\/$/, "");
     const upstream = await fetch(`${apiBase}/internal/admin/v1/auth/login`, {
       method: "POST",
       headers: {
@@ -97,7 +97,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
       });
     }
 
-    const apiBase = (process.env.API_INTERNAL_URL ?? "http://127.0.0.1:8081").replace(/\/$/, "");
+    const apiBase = (process.env.API_INTERNAL_URL ?? "http://127.0.0.1:8082").replace(/\/$/, "");
     const upstream = await fetch(`${apiBase}/internal/admin/v1/auth/logout`, {
       method: "POST",
       headers: {
