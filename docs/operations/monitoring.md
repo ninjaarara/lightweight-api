@@ -33,9 +33,9 @@ The protected endpoint `GET /internal/admin/v1/admin/monitoring` returns the cur
 
 Install Prometheus Node Exporter using `infrastructure/systemd/node-exporter.service`. The unit binds to `127.0.0.1:9100`.
 
-Install Nginx Exporter using `infrastructure/systemd/nginx-exporter.service` and configure its host-specific status URL in `/etc/default/nginx-prometheus-exporter`. The repository provides `infrastructure/monitoring/exporters/nginx-exporter.env.example`; keep both the Nginx status endpoint and exporter listener loopback-only. The exporter is an independent systemd service and scrapes the dedicated API Nginx status endpoint at `127.0.0.1:18084`.
+Install the API and gateway Nginx Exporters using `infrastructure/systemd/nginx-exporter.service` and `infrastructure/systemd/nginx-gateway-exporter.service`. Their environment templates are in `infrastructure/monitoring/exporters/`; they scrape the API status endpoint at `127.0.0.1:18084` and gateway status endpoint at `127.0.0.1:18085`, publishing metrics on loopback ports `9113` and `9114` respectively. Keep all status and exporter listeners private.
 
-The Prometheus configuration scrapes the API, Node Exporter and API Nginx Exporter and loads the baseline rules in `infrastructure/monitoring/prometheus/alerts.yml`.
+The Prometheus configuration scrapes the API, Node Exporter, API Nginx Exporter and gateway Nginx Exporter and loads the baseline rules in `infrastructure/monitoring/prometheus/alerts.yml`.
 
 Set `PROMETHEUS_URL=http://127.0.0.1:9090` in the Rust API service environment to enable the authenticated `GET /internal/admin/v1/admin/host-metrics` endpoint. The Admin BFF exposes this endpoint only after validating the administrator session. It queries Prometheus for five-minute CPU/network rates, current memory/filesystem percentages, Nginx request rate and active/waiting connections. If the setting is absent or the collector has no data, the dashboard shows that telemetry is unavailable rather than inventing values.
 
