@@ -436,3 +436,12 @@ button { font: inherit; }
   .admin-audit-row small { overflow-wrap: anywhere; }
   .footer-links { gap: 12px; flex-wrap: wrap; }
 }
+
+.header-spacer { flex: 1; }
+@media (max-width: 620px) {
+  .architecture-step, .security-control { padding: 15px; gap: 12px; }
+  .docs-content h2 { margin-top: 34px; }
+  .api-surface-card > div { padding: 17px; }
+  .admin-section-heading { flex-direction: column; }
+  .admin-section-heading .admin-count { align-self: flex-start; }
+}
