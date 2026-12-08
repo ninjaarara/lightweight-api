@@ -42,6 +42,12 @@ export async function GET(request: NextRequest, context: RouteContext) {
   if (target === "sessions") {
     return backendAdminRequest(request, "/internal/admin/v1/admin/sessions", "GET");
   }
+  if (target === "settings/security") {
+    return backendAdminRequest(request, "/internal/admin/v1/settings/security", "GET");
+  }
+  if (target === "settings/api-keys") {
+    return backendAdminRequest(request, "/internal/admin/v1/settings/api-keys", "GET");
+  }
   return NextResponse.json({ error: "not found" }, { status: 404 });
 }
 
@@ -119,19 +125,34 @@ export async function POST(request: NextRequest, context: RouteContext) {
   if (target === "password") {
     return backendAdminRequest(request, "/internal/admin/v1/auth/password", "POST");
   }
+  if (target === "settings/api-keys") {
+    return backendAdminRequest(request, "/internal/admin/v1/settings/api-keys", "POST");
+  }
+  if (path.length === 4 && path[0] === "settings" && path[1] === "api-keys" && path[3] === "rotate") {
+    return backendAdminRequest(request, `/internal/admin/v1/settings/api-keys/${encodeURIComponent(path[2])}/rotate`, "POST");
+  }
   return NextResponse.json({ error: "not found" }, { status: 404 });
 }
 
 export async function PATCH(request: NextRequest, context: RouteContext) {
   const { path } = await context.params;
-  if (path.length !== 2 || path[0] !== "resources") {
-    return NextResponse.json({ error: "not found" }, { status: 404 });
+  if (path.length === 2 && path[0] === "resources") {
+    return backendAdminRequest(request, `/internal/admin/v1/resources/${encodeURIComponent(path[1])}`, "PATCH");
   }
-  return backendAdminRequest(request, `/internal/admin/v1/resources/${encodeURIComponent(path[1])}`, "PATCH");
+  if (path.length === 2 && path[0] === "settings" && path[1] === "security") {
+    return backendAdminRequest(request, "/internal/admin/v1/settings/security", "PATCH");
+  }
+  if (path.length === 3 && path[0] === "settings" && path[1] === "api-keys") {
+    return backendAdminRequest(request, `/internal/admin/v1/settings/api-keys/${encodeURIComponent(path[2])}`, "PATCH");
+  }
+  return NextResponse.json({ error: "not found" }, { status: 404 });
 }
 
 export async function DELETE(request: NextRequest, context: RouteContext) {
   const { path } = await context.params;
+  if (path.length === 3 && path[0] === "settings" && path[1] === "api-keys") {
+    return backendAdminRequest(request, `/internal/admin/v1/settings/api-keys/${encodeURIComponent(path[2])}`, "DELETE");
+  }
   if (path.length !== 2 || !["resources", "sessions"].includes(path[0])) {
     return NextResponse.json({ error: "not found" }, { status: 404 });
   }
