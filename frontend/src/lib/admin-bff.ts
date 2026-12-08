@@ -2,7 +2,7 @@ import "server-only";
 
 import { NextRequest, NextResponse } from "next/server";
 
-const API_BASE = (process.env.API_INTERNAL_URL ?? "http://127.0.0.1:8080").replace(/\/$/, "");
+const API_BASE = (process.env.API_INTERNAL_URL ?? "http://127.0.0.1:8081").replace(/\/$/, "");
 
 export function cookieValue(request: NextRequest, name: string): string | undefined {
   return request.cookies.get(name)?.value;
@@ -11,7 +11,7 @@ export function cookieValue(request: NextRequest, name: string): string | undefi
 export async function validateSession(request: NextRequest): Promise<Response> {
   const cookie = request.headers.get("cookie") ?? "";
   try {
-    return await fetch(`${API_BASE}/api/v1/auth/me`, {
+    return await fetch(`${API_BASE}/internal/admin/v1/auth/me`, {
       method: "GET",
       headers: { cookie, "x-request-id": request.headers.get("x-request-id") ?? "not-provided" },
       cache: "no-store",
@@ -44,7 +44,7 @@ export async function csrfValid(request: NextRequest): Promise<boolean> {
     return false;
   }
 
-  const response = await fetch(`${API_BASE}/api/v1/auth/verify`, {
+  const response = await fetch(`${API_BASE}/internal/admin/v1/auth/verify`, {
     method: "POST",
     headers: {
       cookie: request.headers.get("cookie") ?? "",
