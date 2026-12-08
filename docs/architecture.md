@@ -28,7 +28,7 @@ PostgreSQL
 Prometheus <--- private scrape --- Rust /metrics, Node Exporter, Nginx Exporter
 ```
 
-The public Rust listener and Next.js listener bind to loopback by default. The separate Admin Rust listener is hard-enforced to loopback (`ADMIN_APP_HOST=127.0.0.1`, `ADMIN_APP_PORT=8081`). It is not exposed through Nginx. PostgreSQL, Prometheus and exporters remain private. Provider/edge protection is required for volumetric DDoS; host firewall and Nginx limits are not substitutes for upstream capacity.
+The public Rust listener and Next.js listener bind to loopback by default. The separate Admin Rust listener is hard-enforced to loopback (`ADMIN_APP_HOST=127.0.0.1`, `ADMIN_APP_PORT=8082`). It is not exposed through Nginx. PostgreSQL, Prometheus and exporters remain private. Provider/edge protection is required for volumetric DDoS; host firewall and Nginx limits are not substitutes for upstream capacity.
 
 ## Backend module boundaries
 
