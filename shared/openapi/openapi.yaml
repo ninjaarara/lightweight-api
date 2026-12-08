@@ -192,7 +192,7 @@ paths:
       tags: [Melolo]
       operationId: getMeloloSeries
       summary: Get series metadata
-      description: |
+      description: Returns the upstream series JSON without reshaping.
       security:
         - bearerAuth: []
         - {}
@@ -299,7 +299,7 @@ paths:
       tags: [Melolo]
       operationId: getMeloloBook
       summary: Get app book metadata
-      description: |
+      description: Returns the upstream book-detail JSON without reshaping.
       security:
         - bearerAuth: []
         - {}
@@ -320,7 +320,7 @@ paths:
       tags: [Melolo]
       operationId: getMeloloBookDirectory
       summary: Get app book episode directory
-      description: |
+      description: Returns the upstream directory JSON without reshaping.
       security:
         - bearerAuth: []
         - {}
@@ -341,7 +341,7 @@ paths:
       tags: [Melolo]
       operationId: getMeloloAppSeries
       summary: Get app player video detail
-      description: |
+      description: Returns the upstream player-detail JSON without reshaping.
       security:
         - bearerAuth: []
         - {}
