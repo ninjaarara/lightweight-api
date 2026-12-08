@@ -58,7 +58,7 @@ Request body:
 }
 ```
 
-A missing field is left unchanged. The resource identifier must be a UUID. A missing resource returns `404 Not Found`.
+A missing field is left unchanged. At least one recognized field must be supplied; an empty patch returns `400 Bad Request`. The resource identifier must be a UUID. A missing resource returns `404 Not Found`.
 
 ## Delete a resource
 
