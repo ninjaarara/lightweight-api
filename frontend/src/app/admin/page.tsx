@@ -60,6 +60,8 @@ export default function AdminPage() {
         adminFetch("monitoring"),
         adminFetch("sessions"),
         adminFetch("host-metrics"),
+        adminFetch("settings/security"),
+        adminFetch("settings/api-keys"),
       ]);
       const responses = [overviewResponse, resourcesResponse, auditResponse, monitoringResponse, sessionsResponse, hostResponse, securityResponse, apiKeysResponse];
       if (responses.some((response) => response.status === 401)) {
