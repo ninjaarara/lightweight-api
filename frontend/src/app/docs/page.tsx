@@ -2,60 +2,60 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "Documentation",
-  description: "Guides, API references, architecture and security documentation for Lightweight API.",
+  description: "Learn how to use Lightweight API services, authenticate requests and integrate the Melolo API.",
 };
 
-const guides = [
-  { href: "/docs/getting-started/", eyebrow: "START HERE", title: "Quickstart", description: "Configure PostgreSQL, start both Rust listeners and verify the service." },
-  { href: "/docs/api-reference/", eyebrow: "DEVELOPERS", title: "API reference", description: "Explore the public endpoints and the same-origin Admin BFF contract." },
-  { href: "/docs/architecture/", eyebrow: "SYSTEM DESIGN", title: "Architecture", description: "Understand the public API, private Admin API, BFF and data layers." },
-  { href: "/docs/security/", eyebrow: "OPERATIONS", title: "Security model", description: "Review session, CSRF, network isolation and production hardening." },
+const sections = [
+  { href: "/docs/getting-started/", number: "01", title: "Getting started", description: "Base URL, authentication, request headers and your first API call." },
+  { href: "/docs/services/", number: "02", title: "Services", description: "Browse the API services currently available on this platform." },
+  { href: "/docs/services/melolo/", number: "03", title: "Melolo API", description: "Search catalogs, retrieve series and episodes, and stream video." },
+  { href: "/docs/api-reference/", number: "04", title: "API reference", description: "Endpoint paths, query parameters, headers and HTTP status codes." },
 ];
 
 export default function DocsPage() {
   return (
-    <main className="container docs-layout">
-      <aside className="docs-sidebar" aria-label="Documentation navigation">
-        <small>GET STARTED</small>
-        <a className="active" href="/docs/">Introduction</a>
-        <a href="/docs/getting-started/">Quickstart</a>
-        <small>DEVELOPERS</small>
-        <a href="/docs/api-reference/">API reference</a>
-        <a href="https://github.com/ninjaarara/lightweight-api/blob/main/docs/api/authentication.md">Authentication ↗</a>
-        <a href="https://github.com/ninjaarara/lightweight-api/blob/main/docs/api/resources.md">Resource management ↗</a>
-        <small>OPERATIONS</small>
-        <a href="/docs/architecture/">Architecture</a>
-        <a href="/docs/security/">Security model</a>
-      </aside>
-      <article className="docs-content">
-        <div className="eyebrow">DOCUMENTATION / OVERVIEW</div>
-        <h1>Everything starts with a clear boundary.</h1>
-        <p className="docs-lead">Lightweight API is a self-hostable REST API foundation built with Rust, Axum and PostgreSQL, with a Next.js web experience and a separately isolated administrator control plane.</p>
-        <div className="callout">
-          <strong>Two distinct API surfaces.</strong> Product-facing endpoints run on the public Rust listener at <code>127.0.0.1:8080</code>. Administrator authentication, sessions, resource management and monitoring run on the loopback-only private listener at <code>127.0.0.1:8082</code>.
-        </div>
-        <h2>Choose a guide</h2>
-        <div className="doc-link-grid">
-          {guides.map((guide) => (
-            <a className="doc-link" href={guide.href} key={guide.href}>
-              <small>{guide.eyebrow}</small>
-              <strong>{guide.title} <span aria-hidden="true">→</span></strong>
-              <span>{guide.description}</span>
-            </a>
-          ))}
-        </div>
-        <h2>Platform principles</h2>
-        <ul>
-          <li><strong>Public by intent:</strong> the public OpenAPI contract contains product-facing routes, not administrator internals.</li>
-          <li><strong>Private by default:</strong> the Admin API binds to loopback and is reached by the server-side BFF, not browser JavaScript.</li>
-          <li><strong>Defense in depth:</strong> backend admin operations validate the Bearer secret, active administrator session and CSRF token where required.</li>
-          <li><strong>Observable operations:</strong> application metrics and optional host telemetry feed the dashboard and Prometheus.</li>
-        </ul>
-        <div className="docs-next-step">
-          <div><strong>New to the project?</strong><p>Start with the local setup guide before configuring the production reverse proxy.</p></div>
-          <a className="button button-primary" href="/docs/getting-started/">Open quickstart <span>→</span></a>
-        </div>
-      </article>
+    <main className="docs-page">
+      <div className="container docs-shell">
+        <aside className="docs-sidebar" aria-label="Documentation navigation">
+          <small>DOCUMENTATION</small>
+          <a className="active" href="/docs/">Overview</a>
+          <a href="/docs/getting-started/">Getting started</a>
+          <small>API SERVICES</small>
+          <a href="/docs/services/">All services</a>
+          <a href="/docs/services/melolo/">Melolo API</a>
+          <small>REFERENCE</small>
+          <a href="/docs/api-reference/">API reference</a>
+          <a href="/docs/changelog/">Changelog</a>
+        </aside>
+        <article className="docs-content docs-overview">
+          <div className="eyebrow">DEVELOPER DOCUMENTATION</div>
+          <h1>Build with our APIs.</h1>
+          <p className="docs-lead">Everything you need to connect your application to Lightweight API services: how to authenticate, which endpoints are available, and how to handle responses.</p>
+          <div className="docs-callout docs-callout-info"><strong>API base URL</strong><code>https://api.suraweb.tech</code><span>Current production API host. All versioned service endpoints use the <code>/api/v1</code> prefix.</span></div>
+          <h2>Start here</h2>
+          <div className="docs-guide-grid">
+            {sections.map((item) => (
+              <a className="docs-guide-card" href={item.href} key={item.href}>
+                <span>{item.number}</span><div><strong>{item.title}</strong><p>{item.description}</p></div><b>→</b>
+              </a>
+            ))}
+          </div>
+          <h2>Available services</h2>
+          <a className="docs-service-feature" href="/docs/services/melolo/">
+            <span className="docs-service-mark">M</span>
+            <span className="docs-service-copy"><small>CONTENT · API V1</small><strong>Melolo API</strong><span>Search, discover and retrieve drama content metadata with an HTTP video streaming endpoint.</span></span>
+            <span className="service-status"><i />Available</span>
+          </a>
+          <h2>Before you integrate</h2>
+          <ul>
+            <li>Send your credential in the <code>Authorization: Bearer</code> header.</li>
+            <li>Use the versioned <code>/api/v1</code> routes for service integrations.</li>
+            <li>Handle non-2xx HTTP status codes and upstream service errors.</li>
+            <li>Do not expose server-side credentials in public frontend code or mobile application bundles.</li>
+          </ul>
+          <div className="docs-callout docs-callout-warning"><strong>Current access model</strong><span>The current deployment uses a single operator-configured Bearer credential for protected service endpoints. Per-customer API keys, quotas and self-service key management are not implemented yet. Do not distribute the administrator bootstrap credential. Separate consumer API keys must be implemented before opening this service to untrusted public users.</span></div>
+        </article>
+      </div>
     </main>
   );
 }
