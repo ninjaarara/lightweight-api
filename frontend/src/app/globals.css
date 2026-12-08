@@ -1079,3 +1079,16 @@ body { letter-spacing: -.008em; }
   .product-code-body { padding: 19px 15px; font-size: 9px; }
   .product-hero-meta { gap: 9px 13px; font-size: 9px; }
 }
+
+/* Admin API key management */
+.admin-api-key-policy { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-muted, var(--surface)); }
+.admin-api-key-policy > span { display: grid; gap: 5px; }
+.admin-api-key-policy small, .admin-api-key-secret strong { color: var(--muted); font-size: 12px; line-height: 1.6; }
+.admin-api-key-secret { display: grid; gap: 10px; margin: 18px 0; padding: 16px; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line)); border-radius: 12px; }
+.admin-api-key-secret code { display: block; overflow-wrap: anywhere; padding: 12px; border-radius: 8px; background: var(--surface-muted, var(--surface)); font-size: 12px; }
+.admin-api-key-secret .button { justify-self: start; }
+.admin-table td small { display: block; margin-top: 4px; color: var(--muted); }
+.admin-row-actions button:disabled { opacity: .45; cursor: not-allowed; }
+@media (max-width: 700px) {
+  .admin-api-key-policy { align-items: flex-start; flex-direction: column; }
+}
