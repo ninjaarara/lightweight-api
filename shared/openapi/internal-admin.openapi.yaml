@@ -394,7 +394,7 @@ paths:
               example:
                 id: 8f9e1b7a-8b2e-4c2e-9f1a-4d5e6f708192
                 name: Production integration
-                key_prefix: lapi_12345678
+                key_prefix: lapi_01234567
                 status: enabled
                 api_key: lapi_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
         "400": { $ref: "#/components/responses/BadRequest" }
@@ -453,7 +453,7 @@ paths:
               schema: { $ref: "#/components/schemas/RotatedApiKey" }
               example:
                 id: 8f9e1b7a-8b2e-4c2e-9f1a-4d5e6f708192
-                key_prefix: lapi_87654321
+                key_prefix: lapi_fedcba98
                 api_key: lapi_fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
                 status: enabled
         "401": { $ref: "#/components/responses/Unauthorized" }
