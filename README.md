@@ -27,27 +27,44 @@ Prometheus and Node Exporter provide application and host telemetry. CrowdSec is
 
 ## API endpoints
 
-| Method | Path | Auth |
+### Same-origin Admin BFF
+
+| Method | Path | Access |
 |---|---|---|
-| GET | `/health` | No |
-| GET | `/ready` | No |
-| GET | `/metrics` | Local/private collector only |
-| GET | `/api/v1` | No |
-| GET/POST | `/api/v1/resources` | Bearer |
-| PATCH/DELETE | `/api/v1/resources/{uuid}` | Bearer |
-| POST | `/api/admin/login` | Same-origin Next.js BFF |
-| GET | `/api/admin/me` | Session cookie via BFF |
+| POST | `/api/admin/login` | Same-origin login; Nginx rate-limited |
+| GET | `/api/admin/me` | Valid session |
+| POST | `/api/admin/logout` | Session + CSRF |
+| POST | `/api/admin/password` | Session + CSRF + current password |
+| GET/POST | `/api/admin/resources` | Session; CSRF for writes |
+| PATCH/DELETE | `/api/admin/resources/{uuid}` | Session + CSRF |
+| GET | `/api/admin/overview` | Session |
+| GET | `/api/admin/audit` | Session |
+| GET | `/api/admin/monitoring` | Session |
+| GET | `/api/admin/host-metrics` | Session |
+| GET | `/api/admin/sessions` | Session |
+| DELETE | `/api/admin/sessions/{uuid}` | Session + CSRF |
+
+### Rust API
+
+| Method | Path | Access |
+|---|---|---|
+| GET | `/health` | No authentication |
+| GET | `/ready` | No authentication |
+| GET | `/metrics` | Private collector only |
+| GET | `/api/v1` | No authentication |
 | POST | `/api/v1/auth/login` | Internal BFF upstream only |
 | GET | `/api/v1/auth/me` | Internal BFF upstream only |
 | POST | `/api/v1/auth/verify` | Internal BFF upstream only |
 | POST | `/api/v1/auth/logout` | Internal BFF upstream only |
-| POST | `/api/v1/auth/password` | Bearer + Session + CSRF; internal BFF upstream |
-| GET | `/api/v1/admin/overview` | Bearer; BFF only |
-| GET | `/api/v1/admin/audit` | Bearer; BFF only |
+| POST | `/api/v1/auth/password` | Bearer + Session + CSRF |
+| GET/POST | `/api/v1/resources` | Bearer |
+| PATCH/DELETE | `/api/v1/resources/{uuid}` | Bearer |
+| GET | `/api/v1/admin/overview` | Bearer |
+| GET | `/api/v1/admin/audit` | Bearer |
+| GET | `/api/v1/admin/monitoring` | Bearer |
+| GET | `/api/v1/admin/host-metrics` | Bearer |
 | GET | `/api/v1/admin/sessions` | Bearer + Session |
 | DELETE | `/api/v1/admin/sessions/{uuid}` | Bearer + Session + CSRF |
-| GET | `/api/v1/admin/monitoring` | Bearer; BFF only |
-| GET | `/api/v1/admin/host-metrics` | Bearer; BFF only |
 | GET | `/api/v1/melolo/*` | Bearer |
 
 See [OpenAPI](shared/openapi/openapi.yaml), [resource API](docs/api/resources.md), [authentication notes](docs/api/authentication.md), [Melolo integration](docs/integrations/melolo.md), [monitoring runbooks](docs/operations/monitoring.md), [host monitoring](docs/operations/host-monitoring.md), [backup and recovery](docs/operations/backup-recovery.md), [production security hardening](docs/operations/security-hardening.md), [host firewall/DDoS operations](docs/operations/firewall.md), and [administrator password recovery](docs/operations/admin-password-recovery.md).
