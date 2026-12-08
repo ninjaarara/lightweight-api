@@ -41,6 +41,9 @@ paths:
             schema: { $ref: "#/components/schemas/LoginRequest" }
             example: { username: operator, password: "correct horse battery staple" }
       responses:
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "200":
           description: Authenticated; sets lapi_session and lapi_csrf cookies
           headers:
@@ -125,6 +128,8 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/ChangePasswordRequest" }
       responses:
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "204": { description: Password updated }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -182,6 +187,8 @@ paths:
             schema: { $ref: "#/components/schemas/CreateResourceRequest" }
             example: { name: Example integration, data: { environment: staging, enabled: true } }
       responses:
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "201":
           description: Created resource
           content:
@@ -213,6 +220,8 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/UpdateResourceRequest" }
       responses:
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "200":
           description: Updated resource
           content:
@@ -354,6 +363,9 @@ paths:
             schema: { $ref: "#/components/schemas/SecuritySettings" }
             example: { api_key_required: false }
       responses:
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "204": { description: Policy updated and audit event recorded }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -388,6 +400,8 @@ paths:
             schema: { $ref: "#/components/schemas/CreateApiKeyRequest" }
             example: { name: Production integration }
       responses:
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "201":
           description: Created key and one-time plaintext secret
           content:
@@ -420,6 +434,9 @@ paths:
             schema: { $ref: "#/components/schemas/UpdateApiKeyRequest" }
             example: { enabled: false }
       responses:
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "204": { description: Key status updated }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -677,6 +694,13 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
           example: { error: "name must be 1-160 characters" }
+        text/plain:
+          schema: { type: string }
+    PayloadTooLarge:
+      description: Request body exceeds the 1 MiB limit enforced by the Rust router.
+    UnsupportedMediaType:
+      description: Request body Content-Type is not supported by the JSON extractor.
+      content:
         text/plain:
           schema: { type: string }
     Unauthorized:
