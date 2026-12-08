@@ -17,7 +17,13 @@ fn empty_json() -> Value { Value::Object(Default::default()) }
 #[derive(Deserialize)]
 pub(super) struct UpdateResource { name: Option<String>, data: Option<Value> }
 #[derive(Deserialize)]
-pub(super) struct Pagination { limit: Option<i64>, offset: Option<i64> }
+pub(super) struct Pagination {
+    limit: Option<i64>,
+    offset: Option<i64>,
+    q: Option<String>,
+    sort_by: Option<String>,
+    sort_order: Option<String>,
+}
 
 pub(super) async fn health() -> Json<Value> { Json(serde_json::json!({"status":"ok"})) }
 pub(super) async fn ready(State(s): State<AppState>) -> ApiResult<Json<Value>> {
@@ -42,7 +48,24 @@ pub(super) async fn list_resources(State(s): State<AppState>, headers: HeaderMap
     require_admin(&headers, &s)?;
     let limit = p.limit.unwrap_or(50).clamp(1, 100);
     let offset = p.offset.unwrap_or(0).max(0);
-    let items = ResourceService::list(&s.db, limit, offset).await
+    let search = p.q.map(|value| value.trim().to_ascii_lowercase()).filter(|value| !value.is_empty());
+    if search.as_ref().is_some_and(|value| {
+        value.len() > 160 || value.contains('%') || value.contains('_') || value.contains('\\')
+    }) {
+        return Err(err(StatusCode::BAD_REQUEST, "q must be at most 160 characters and cannot contain wildcard characters"));
+    }
+    let sort_by = match p.sort_by.as_deref() {
+        None | Some("created_at") => "created_at",
+        Some("name") => "name",
+        _ => return Err(err(StatusCode::BAD_REQUEST, "sort_by must be name or created_at")),
+    };
+    let sort_order = match p.sort_order.as_deref() {
+        None | Some("desc") => "DESC",
+        Some("asc") => "ASC",
+        _ => return Err(err(StatusCode::BAD_REQUEST, "sort_order must be asc or desc")),
+    };
+    let search_pattern = search.map(|value| format!("{value}%"));
+    let items = ResourceService::list(&s.db, limit, offset, search_pattern, sort_by, sort_order).await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
     Ok(Json(items))
 }
