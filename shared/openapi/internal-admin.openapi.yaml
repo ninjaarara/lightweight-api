@@ -12,7 +12,9 @@ info:
     token and a valid lapi_session cookie. State-changing routes additionally
     require X-CSRF-Token matching the lapi_csrf cookie and active database
     session. Login is unauthenticated; /auth/me, /auth/verify and /auth/logout
-    use the session/CSRF checks described on each operation.
+    use the session/CSRF checks described on each operation. The Rust router
+    applies a 1 MiB request-body limit. Explicit handler errors use the JSON
+    Error schema; Axum JSON/query/path extraction rejections may be text/plain.
 servers:
   - url: http://127.0.0.1:8082/internal/admin/v1
     description: Private loopback listener
@@ -675,6 +677,8 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
           example: { error: "name must be 1-160 characters" }
+        text/plain:
+          schema: { type: string }
     Unauthorized:
       description: Missing or invalid bootstrap Bearer token or administrator session
       content:
