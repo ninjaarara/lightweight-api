@@ -440,7 +440,12 @@ async fn create_resource(State(s): State<AppState>, headers: HeaderMap, Json(inp
 }
 async fn update_resource(State(s): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>, Json(input): Json<UpdateResource>) -> ApiResult<Json<Value>> {
     require_admin(&headers, &s)?;
-    if input.name.as_ref().is_some_and(|n| n.trim().is_empty() || n.len() > 160) { return Err(err(StatusCode::BAD_REQUEST, "name must be 1-160 characters")); }
+    if input.name.is_none() && input.data.is_none() {
+        return Err(err(StatusCode::BAD_REQUEST, "at least one of name or data must be provided"));
+    }
+    if input.name.as_ref().is_some_and(|n| n.trim().is_empty() || n.trim().len() > 160) {
+        return Err(err(StatusCode::BAD_REQUEST, "name must be 1-160 characters"));
+    }
     let mut tx = s.db.begin().await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database transaction failed"))?;
     let row = sqlx::query("UPDATE app.resources SET name=COALESCE($2,name), data=COALESCE($3,data), updated_at=now() WHERE id=$1 RETURNING jsonb_build_object('id',id,'name',name,'data',data,'created_at',created_at,'updated_at',updated_at) AS item")
