@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ApiPlayground } from "@/components/api-playground";
 
 export const metadata: Metadata = {
   title: "API reference",
@@ -25,13 +26,14 @@ export default function ApiReferencePage() {
         <aside className="docs-sidebar" aria-label="Documentation navigation">
           <small>DOCUMENTATION</small><a href="/docs/">Overview</a><a href="/docs/getting-started/">Getting started</a>
           <small>API SERVICES</small><a href="/docs/services/">All services</a><a href="/docs/services/melolo/">Melolo API</a>
-          <small>REFERENCE</small><a className="active" href="/docs/api-reference/">API reference</a><a href="/docs/changelog/">Changelog</a>
+          <small>REFERENCE</small><a className="active" href="/docs/api-reference/">API reference</a><a href="#playground">API playground</a><a href="/docs/changelog/">Changelog</a>
         </aside>
         <article className="docs-content">
           <div className="eyebrow">API V1 / REFERENCE</div>
           <h1>Public API endpoints.</h1>
           <p className="docs-lead">The public API is organized under <code>/api/v1</code>. Service endpoints return upstream JSON payloads unless otherwise noted. The stream endpoint returns video bytes.</p>
           <div className="docs-inline-value"><span>Base URL</span><code>https://api.suraweb.tech</code></div>
+          <ApiPlayground />
           <h2>Endpoint index</h2>
           <div className="endpoint-table-wrap">
             <table className="endpoint-table">
@@ -40,6 +42,7 @@ export default function ApiReferencePage() {
             </table>
           </div>
           <div className="docs-callout docs-callout-info"><strong>Authentication note</strong><span>“Yes” means the endpoint requires the configured Bearer credential. The API identity route is unauthenticated. The private administrator API is intentionally not part of this public reference.</span></div>
+          <div className="docs-callout docs-callout-info"><strong>Playground coverage</strong><span>The interactive explorer supports JSON metadata and catalog endpoints. Video streaming is intentionally excluded because it returns binary media rather than a JSON response.</span></div>
           <h2>Service-specific reference</h2>
           <a className="docs-next-link" href="/docs/services/melolo/"><span><small>CONTENT SERVICE</small><strong>Melolo API</strong><span>Read endpoint-specific parameters, examples and streaming behavior.</span></span><b>→</b></a>
           <h2>Machine-readable contract</h2>
