@@ -1,4 +1,4 @@
-use crate::{auth::record_audit_tx, err, require_admin, repositories::resources::ResourceRepository, ApiResult, AppState};
+use crate::{err, require_admin, services::resources::ResourceService, ApiResult, AppState};
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
@@ -42,7 +42,7 @@ pub(super) async fn list_resources(State(s): State<AppState>, headers: HeaderMap
     require_admin(&headers, &s)?;
     let limit = p.limit.unwrap_or(50).clamp(1, 100);
     let offset = p.offset.unwrap_or(0).max(0);
-    let items = ResourceRepository::list(&s.db, limit, offset).await
+    let items = ResourceService::list(&s.db, limit, offset).await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
     Ok(Json(items))
 }
@@ -50,15 +50,8 @@ pub(super) async fn create_resource(State(s): State<AppState>, headers: HeaderMa
     require_admin(&headers, &s)?;
     let name = input.name.trim();
     if name.is_empty() || name.len() > 160 { return Err(err(StatusCode::BAD_REQUEST, "name must be 1-160 characters")); }
-    let mut tx = s.db.begin().await
-        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database transaction failed"))?;
-    let item = ResourceRepository::create(&mut tx, name, input.data).await
-        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
-    record_audit_tx(&mut tx, &headers, "resource.create", serde_json::json!({
-        "resource_id": item.get("id"),
-        "resource_name": item.get("name")
-    })).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "audit write failed"))?;
-    tx.commit().await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database transaction commit failed"))?;
+    let item = ResourceService::create(&s.db, &headers, name, input.data).await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "resource create failed"))?;
     Ok((StatusCode::CREATED, Json(item)))
 }
 pub(super) async fn update_resource(State(s): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>, Json(input): Json<UpdateResource>) -> ApiResult<Json<Value>> {
@@ -69,35 +62,22 @@ pub(super) async fn update_resource(State(s): State<AppState>, headers: HeaderMa
     if input.name.as_ref().is_some_and(|n| n.trim().is_empty() || n.trim().len() > 160) {
         return Err(err(StatusCode::BAD_REQUEST, "name must be 1-160 characters"));
     }
-    let mut tx = s.db.begin().await
-        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database transaction failed"))?;
-    let item = ResourceRepository::update(
-        &mut tx,
+    let item = ResourceService::update(
+        &s.db,
+        &headers,
         id,
         input.name.map(|name| name.trim().to_owned()),
         input.data,
     ).await
-        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "resource update failed"))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "resource not found"))?;
-    record_audit_tx(&mut tx, &headers, "resource.update", serde_json::json!({
-        "resource_id": id,
-        "resource_name": item.get("name")
-    })).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "audit write failed"))?;
-    tx.commit().await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database transaction commit failed"))?;
     Ok(Json(item))
 }
 pub(super) async fn delete_resource(State(s): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
     require_admin(&headers, &s)?;
-    let mut tx = s.db.begin().await
-        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database transaction failed"))?;
-    let name = ResourceRepository::delete(&mut tx, id).await
-        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?
+    ResourceService::delete(&s.db, &headers, id).await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "resource delete failed"))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "resource not found"))?;
-    record_audit_tx(&mut tx, &headers, "resource.delete", serde_json::json!({
-        "resource_id": id,
-        "resource_name": name
-    })).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "audit write failed"))?;
-    tx.commit().await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database transaction commit failed"))?;
     Ok(StatusCode::NO_CONTENT)
 }
 pub(super) async fn admin_overview(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
