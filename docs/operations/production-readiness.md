@@ -35,7 +35,9 @@ The repository currently assigns these SQLx migration versions:
 - `0004_api_key_management.sql`
 - `0005_query_indexes.sql`
 
-The query-index migration was moved from the conflicting `0003` version to `0005` in the application branch. **Do not deploy this migration change to an existing database until its recorded SQLx history has been inspected.** A migration filename change changes the version/checksum SQLx expects; it is not a safe way to rewrite an already-applied migration.
+The query-index migration was moved from the conflicting `0003` version to `0005` in the application branch. Version 0005 also explicitly replaces `admin_sessions_admin_created_idx`, because version 0003 creates an index with that same name but without the `id` pagination tie-breaker. The fresh-database integration test asserts that the final index definition contains the tie-breaker.
+
+**Do not deploy this migration change to an existing database until its recorded SQLx history has been inspected.** A migration filename change changes the version/checksum SQLx expects; it is not a safe way to rewrite an already-applied migration.
 
 Before any production migration, take a verified database backup and run this read-only query against the target database:
 
