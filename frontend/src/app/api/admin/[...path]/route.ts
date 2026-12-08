@@ -24,23 +24,23 @@ export async function GET(request: NextRequest, context: RouteContext) {
 
   if (target === "resources") {
     const query = request.nextUrl.searchParams.toString();
-    return backendAdminRequest(request, `/api/v1/resources${query ? `?${query}` : ""}`, "GET");
+    return backendAdminRequest(request, `/internal/admin/v1/resources${query ? `?${query}` : ""}`, "GET");
   }
   if (target === "overview") {
-    return backendAdminRequest(request, "/api/v1/admin/overview", "GET");
+    return backendAdminRequest(request, "/internal/admin/v1/admin/overview", "GET");
   }
   if (target === "monitoring") {
-    return backendAdminRequest(request, "/api/v1/admin/monitoring", "GET");
+    return backendAdminRequest(request, "/internal/admin/v1/admin/monitoring", "GET");
   }
   if (target === "host-metrics") {
-    return backendAdminRequest(request, "/api/v1/admin/host-metrics", "GET");
+    return backendAdminRequest(request, "/internal/admin/v1/admin/host-metrics", "GET");
   }
   if (target === "audit") {
     const query = request.nextUrl.searchParams.toString();
-    return backendAdminRequest(request, `/api/v1/admin/audit${query ? `?${query}` : ""}`, "GET");
+    return backendAdminRequest(request, `/internal/admin/v1/admin/audit${query ? `?${query}` : ""}`, "GET");
   }
   if (target === "sessions") {
-    return backendAdminRequest(request, "/api/v1/admin/sessions", "GET");
+    return backendAdminRequest(request, "/internal/admin/v1/admin/sessions", "GET");
   }
   return NextResponse.json({ error: "not found" }, { status: 404 });
 }
@@ -58,8 +58,8 @@ export async function POST(request: NextRequest, context: RouteContext) {
     } catch {
       return NextResponse.json({ error: "origin validation failed" }, { status: 403 });
     }
-    const apiBase = (process.env.API_INTERNAL_URL ?? "http://127.0.0.1:8080").replace(/\/$/, "");
-    const upstream = await fetch(`${apiBase}/api/v1/auth/login`, {
+    const apiBase = (process.env.API_INTERNAL_URL ?? "http://127.0.0.1:8081").replace(/\/$/, "");
+    const upstream = await fetch(`${apiBase}/internal/admin/v1/auth/login`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -98,7 +98,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     }
 
     const apiBase = (process.env.API_INTERNAL_URL ?? "http://127.0.0.1:8080").replace(/\/$/, "");
-    const upstream = await fetch(`${apiBase}/api/v1/auth/logout`, {
+    const upstream = await fetch(`${apiBase}/internal/admin/v1/auth/logout`, {
       method: "POST",
       headers: {
         Cookie: request.headers.get("cookie") ?? "",
@@ -114,10 +114,10 @@ export async function POST(request: NextRequest, context: RouteContext) {
   }
 
   if (target === "resources") {
-    return backendAdminRequest(request, "/api/v1/resources", "POST");
+    return backendAdminRequest(request, "/internal/admin/v1/resources", "POST");
   }
   if (target === "password") {
-    return backendAdminRequest(request, "/api/v1/auth/password", "POST");
+    return backendAdminRequest(request, "/internal/admin/v1/auth/password", "POST");
   }
   return NextResponse.json({ error: "not found" }, { status: 404 });
 }
@@ -127,7 +127,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
   if (path.length !== 2 || path[0] !== "resources") {
     return NextResponse.json({ error: "not found" }, { status: 404 });
   }
-  return backendAdminRequest(request, `/api/v1/resources/${encodeURIComponent(path[1])}`, "PATCH");
+  return backendAdminRequest(request, `/internal/admin/v1/resources/${encodeURIComponent(path[1])}`, "PATCH");
 }
 
 export async function DELETE(request: NextRequest, context: RouteContext) {
@@ -135,6 +135,6 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
   if (path.length !== 2 || !["resources", "sessions"].includes(path[0])) {
     return NextResponse.json({ error: "not found" }, { status: 404 });
   }
-  const target = path[0] === "resources" ? "/api/v1/resources" : "/api/v1/admin/sessions";
+  const target = path[0] === "resources" ? "/internal/admin/v1/resources" : "/internal/admin/v1/admin/sessions";
   return backendAdminRequest(request, `${target}/${encodeURIComponent(path[1])}`, "DELETE");
 }
