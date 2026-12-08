@@ -5,11 +5,11 @@ import { SiteFooter } from "../components/site-footer";
 
 export const metadata: Metadata = {
   title: {
-    default: "Lightweight API — A focused API platform",
+    default: "Lightweight API — REST API Service Platform",
     template: "%s · Lightweight API",
   },
   description:
-    "A resource-efficient API platform built with Rust, Axum and PostgreSQL. Clear documentation, operational visibility and a dependable foundation.",
+    "Explore and integrate Lightweight API services through a unified, versioned REST API. Start with the Melolo content API.",
   applicationName: "Lightweight API",
 };
 
