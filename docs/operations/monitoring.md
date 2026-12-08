@@ -56,4 +56,4 @@ Tune thresholds to the deployment workload; do not treat generic values as an es
 
 ## Alert rules
 
-The baseline rules in `infrastructure/monitoring/alerts.yml` cover target availability, sustained 5xx ratio, p95 latency, host memory and filesystem usage, plus elevated Nginx waiting connections. Load them through the provided Prometheus configuration and configure an Alertmanager receiver outside the repository. Tune thresholds to the workload before treating them as an SLO.
+The baseline rules in `infrastructure/monitoring/prometheus/alerts.yml` cover target availability, sustained 5xx ratio, p95 latency, host memory and filesystem usage, plus elevated Nginx waiting connections. Load them through the provided Prometheus configuration and configure an Alertmanager receiver outside the repository. Tune thresholds to the workload before treating them as an SLO.
