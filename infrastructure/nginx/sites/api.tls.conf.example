@@ -78,6 +78,11 @@ server {
         deny all;
     }
 
+    # Legacy admin and resource routes must never be reintroduced on the public listener.
+    location ^~ /api/v1/admin/ { return 404; }
+    location = /api/v1/resources { return 404; }
+    location ^~ /api/v1/resources/ { return 404; }
+
     location ^~ /api/admin/login {
         limit_req zone=auth_per_ip burst=5 nodelay;
         limit_req_status 429;
