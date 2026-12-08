@@ -54,8 +54,12 @@ ADMIN_APP_PORT=8082
 COOKIE_SECURE=false`}</pre>
         <div className="callout"><strong>Bootstrap behavior:</strong> the first administrator is provisioned only when the administrator table is empty. Store the bootstrap password securely and remove it from the runtime environment after initial provisioning where your deployment process allows.</div>
         <h2>3. Start the Rust service</h2>
-        <pre className="code-block">{`cd backend
-# Export values from your protected environment file first.
+        <pre className="code-block">{`# Run from the repository root after replacing the example values:
+set -a
+. ./.env
+set +a
+
+cd backend
 cargo run`}</pre>
         <p>Database migrations run at startup. The process fails to start if either Rust listener is configured on a non-loopback interface.</p>
         <h2>4. Verify the public API</h2>
@@ -65,13 +69,12 @@ curl http://127.0.0.1:8080/api/v1`}</pre>
         <p>Health and readiness do not require authentication. The API identity route returns the service name, package version and API version.</p>
         <h2>5. Configure the Admin web application</h2>
         <p>Configure the Next.js server with the private listener URL and the same server-side bootstrap Bearer secret. Never prefix the token with <code>NEXT_PUBLIC_</code>.</p>
-        <pre className="code-block">{`cd frontend
+        <pre className="code-block">{`# Use a second terminal from the repository root:
+cd frontend
 npm install
 
-# In the protected Next.js runtime environment:
-API_INTERNAL_URL=http://127.0.0.1:8082
-ADMIN_API_TOKEN=<same-server-side-token>
-
+export API_INTERNAL_URL=http://127.0.0.1:8082
+export ADMIN_API_TOKEN="<same-server-side-token>"
 npm run dev`}</pre>
         <p>Open <code>http://localhost:3000/admin/login/</code>. The browser communicates only with the same-origin <code>/api/admin/*</code> BFF. It must never call port <code>8082</code> directly.</p>
         <h2>6. Explore the API</h2>
