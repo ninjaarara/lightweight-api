@@ -23,4 +23,4 @@ fi
 
 pg_restore --list "$INPUT" >/dev/null
 echo "Restoring into the configured database. This operation may replace existing objects."
-pg_restore --clean --if-exists --no-owner --dbname="$DATABASE_URL" "$INPUT"
+pg_restore --exit-on-error --single-transaction --clean --if-exists --no-owner --dbname="$DATABASE_URL" "$INPUT"
