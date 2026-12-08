@@ -157,6 +157,8 @@ paths:
                 items:
                   $ref: "#/components/schemas/Resource"
         "401": { description: Unauthorized }
+      default:
+        $ref: "#/components/responses/ApiError"
     post:
       summary: Create a resource
       requestBody:
@@ -174,6 +176,8 @@ paths:
                 $ref: "#/components/schemas/Resource"
         "400": { description: Invalid input }
         "401": { description: Unauthorized }
+      default:
+        $ref: "#/components/responses/ApiError"
   /api/v1/resources/{id}:
     parameters:
       - in: path
@@ -198,12 +202,16 @@ paths:
         "400": { description: Invalid input }
         "401": { description: Unauthorized }
         "404": { description: Not found }
+      default:
+        $ref: "#/components/responses/ApiError"
     delete:
       summary: Delete a resource
       responses:
         "204": { description: Deleted }
         "401": { description: Unauthorized }
         "404": { description: Not found }
+      default:
+        $ref: "#/components/responses/ApiError"
   /api/v1/admin/overview:
     get:
       summary: Admin overview
