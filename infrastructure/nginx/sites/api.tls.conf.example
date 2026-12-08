@@ -1,5 +1,11 @@
-# Production HTTPS site. Replace api.example.com and provision the certificate first.
-# Install this file only after validating the certificate paths and the Nginx config.
+# Production HTTPS site.
+# Replace api.example.com and provision the certificate before enabling this file.
+# Do not enable infrastructure/nginx/sites/api.conf at the same time.
+#
+# Expected certificate paths are created by Certbot:
+#   /etc/letsencrypt/live/api.example.com/fullchain.pem
+#   /etc/letsencrypt/live/api.example.com/privkey.pem
+
 server {
     listen 80;
     listen [::]:80;
@@ -8,19 +14,41 @@ server {
     location ^~ /.well-known/acme-challenge/ {
         root /var/www/certbot;
         default_type text/plain;
+        try_files $uri =404;
     }
+
     location / {
         return 308 https://$host$request_uri;
     }
 }
 
+# Reject unknown Host headers on plaintext HTTP.
 server {
-    listen 80;
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+    return 444;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name api.example.com;
+
+    ssl_certificate /etc/letsencrypt/live/api.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/api.example.com/privkey.pem;
+    include /etc/letsencrypt/options-ssl-nginx.conf;
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+
     access_log /var/log/nginx/access.log;
     access_log /var/log/nginx/security-events.log security_events if=$log_security_event;
-    server_name _;
     client_max_body_size 1m;
 
+    add_header Strict-Transport-Security "max-age=31536000" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     add_header X-Frame-Options "DENY" always;
@@ -53,6 +81,7 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID $request_id;
         proxy_pass http://127.0.0.1:3000;
     }
 
@@ -64,6 +93,7 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID $request_id;
         proxy_pass http://127.0.0.1:3000;
     }
 
@@ -79,6 +109,7 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID $request_id;
         proxy_pass http://127.0.0.1:3000;
     }
 
@@ -92,6 +123,7 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID $request_id;
         proxy_pass http://127.0.0.1:8080;
     }
 
@@ -103,6 +135,7 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID $request_id;
         proxy_pass http://127.0.0.1:3000;
     }
 
