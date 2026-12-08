@@ -475,8 +475,8 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
           example: { error: "q must be 1-120 characters" }
-      text/plain:
-        schema: { type: string }
+        text/plain:
+          schema: { type: string }
     Unauthorized:
       description: Missing or invalid Bearer credential while key enforcement is enabled
       content:
