@@ -44,7 +44,7 @@ export default function DocsPage() {
           <a className="docs-service-feature" href="/docs/services/melolo/">
             <span className="docs-service-mark">M</span>
             <span className="docs-service-copy"><small>CONTENT · API V1</small><strong>Melolo API</strong><span>Search, discover and retrieve drama content metadata with an HTTP video streaming endpoint.</span></span>
-            <span className="service-status"><i />Available</span>
+            <span className="service-status"><i />Integrated</span>
           </a>
           <h2>Before you integrate</h2>
           <ul>
