@@ -154,7 +154,7 @@ paths:
           schema: { type: integer, minimum: 0, default: 0 }
       responses:
         "200":
-          description: Resource list ordered by creation time descending
+          description: Resource list ordered by creation time and UUID descending for deterministic pagination
           content:
             application/json:
               schema:
