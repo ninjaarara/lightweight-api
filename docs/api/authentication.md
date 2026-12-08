@@ -53,3 +53,17 @@ The Admin workspace displays active sessions and allows revoking other sessions;
 ## Lost-password recovery
 
 There is deliberately no unauthenticated HTTP reset route. Operators with trusted host access can use the offline `admin-reset-password` binary to update the Argon2id hash, revoke all active sessions and record an audit event. Follow [the password recovery runbook](../operations/admin-password-recovery.md).
+
+## Managed Public API keys
+
+Manage client credentials in **Admin → API Security**. The administrator can switch the Public API key requirement on or off and create, disable, rotate, or revoke individual keys. These controls affect only public service routes; they do not weaken the private Admin API, its Bearer secret, administrator session, or CSRF checks.
+
+When key enforcement is enabled, send the generated credential as:
+
+```http
+Authorization: Bearer lapi_YOUR_GENERATED_KEY
+```
+
+The backend stores only a SHA-256 digest of each generated key. The full secret is returned only when a key is created or rotated; copy it at that time because it cannot be retrieved later. Disabled and revoked managed keys are rejected. Revocation is permanent.
+
+For compatibility during migration, the existing server-side `ADMIN_API_TOKEN` is still accepted by the Public API while key enforcement is enabled. Treat it as a legacy master credential and keep it server-side; rotate it out after clients have moved to managed keys. Turning the Public API key requirement off bypasses managed-key checks for public service endpoints only. Health, readiness and metrics remain separate operational endpoints.
