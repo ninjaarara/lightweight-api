@@ -21,7 +21,7 @@ export default function MeloloDocsPage() {
         </aside>
         <article className="docs-content">
           <div className="eyebrow">SERVICES / CONTENT / API V1</div>
-          <div className="docs-title-row"><h1>Melolo API.</h1><span className="service-status"><i />Available</span></div>
+          <div className="docs-title-row"><h1>Melolo API.</h1><span className="service-status"><i />Integrated</span></div>
           <p className="docs-lead">A content integration for discovering Melolo drama titles, searching the catalog, retrieving series and episode information, and relaying supported video streams.</p>
           <div className="docs-service-summary">
             <div><small>BASE URL</small><strong>https://api.suraweb.tech</strong></div>
