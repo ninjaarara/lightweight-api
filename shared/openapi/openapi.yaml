@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
-  title: Lightweight API
+  title: Lightweight API — Public
   version: 0.1.0
-  description: REST API platform with bootstrap Bearer authentication for existing API operations and cookie sessions for the single-admin browser identity flow.
+  description: Public-facing Rust API. Administrator authentication, sessions, resource management and monitoring are intentionally excluded and served by a separate loopback-only listener.
 servers:
   - url: http://127.0.0.1:8080
 security:
@@ -24,7 +24,7 @@ paths:
   /metrics:
     get:
       security: []
-      summary: Prometheus metrics for request counts, normalized route latency, in-flight requests and database pool; restrict to a private collector
+      summary: Prometheus metrics; restrict to a private collector
       responses:
         "200": { description: Metrics }
   /api/v1:
@@ -37,225 +37,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ServiceInfo"
-  /api/v1/auth/login:
-    post:
-      security: []
-      summary: Internal BFF upstream: create a single-admin browser session; direct public access is denied by Nginx
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [username, password]
-              properties:
-                username: { type: string, minLength: 1, maxLength: 80 }
-                password: { type: string, format: password, minLength: 1, maxLength: 1024 }
-      responses:
-        "200": { description: Authenticated; sets HttpOnly session and CSRF cookies }
-        "401": { description: Invalid credentials }
-        "429": { description: Login rate limit exceeded }
-  /api/v1/auth/me:
-    get:
-      security:
-        - sessionCookie: []
-      summary: Return the current administrator identity
-      responses:
-        "200": { description: Current administrator }
-        "401": { description: Missing, expired or invalid session }
-  /api/v1/auth/verify:
-    post:
-      security:
-        - sessionCookie: []
-      parameters:
-        - in: header
-          name: X-CSRF-Token
-          required: true
-          schema: { type: string }
-      responses:
-        "204": { description: CSRF token matches the active session }
-        "401": { description: Missing or invalid session }
-        "403": { description: CSRF validation failed }
-  /api/v1/auth/logout:
-    post:
-      security:
-        - sessionCookie: []
-      parameters:
-        - in: header
-          name: X-CSRF-Token
-          required: true
-          schema: { type: string }
-      responses:
-        "204": { description: Session revoked and cookies expired }
-        "401": { description: Missing or invalid session }
-        "403": { description: CSRF validation failed }
-  /api/v1/auth/password:
-    post:
-      security:
-        - bearerAuth: []
-          sessionCookie: []
-      summary: Change the administrator password and revoke other sessions
-      parameters:
-        - in: header
-          name: X-CSRF-Token
-          required: true
-          schema: { type: string }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [current_password, new_password]
-              properties:
-                current_password: { type: string, format: password }
-                new_password: { type: string, format: password, minLength: 12, maxLength: 1024 }
-      responses:
-        "204": { description: Password updated; all other sessions revoked }
-        "403": { description: Current password or CSRF validation failed }
-  /api/v1/admin/sessions:
-    get:
-      security:
-        - bearerAuth: []
-          sessionCookie: []
-      summary: List active administrator sessions
-      responses:
-        "200": { description: Active sessions, including current-session marker }
-        "401": { description: Unauthorized }
-  /api/v1/admin/sessions/{id}:
-    parameters:
-      - in: path
-        name: id
-        required: true
-        schema: { type: string, format: uuid }
-    delete:
-      security:
-        - bearerAuth: []
-          sessionCookie: []
-      summary: Revoke another administrator session
-      parameters:
-        - in: header
-          name: X-CSRF-Token
-          required: true
-          schema: { type: string }
-      responses:
-        "204": { description: Session revoked }
-        "404": { description: Session not found or current session }
-  /api/v1/resources:
-    get:
-      summary: List resources
-      parameters:
-        - in: query
-          name: limit
-          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
-        - in: query
-          name: offset
-          schema: { type: integer, minimum: 0, default: 0 }
-        - in: query
-          name: q
-          description: Case-insensitive name prefix; wildcard characters are not accepted
-          schema: { type: string, maxLength: 160 }
-        - in: query
-          name: sort_by
-          schema: { type: string, enum: [created_at, name], default: created_at }
-        - in: query
-          name: sort_order
-          schema: { type: string, enum: [asc, desc], default: desc }
-      responses:
-        "200":
-          description: Resource list ordered by creation time and UUID descending for deterministic pagination
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/Resource"
-        "400": { description: Invalid filter or sort parameter }
-        "401": { description: Unauthorized }
-      default:
-        $ref: "#/components/responses/ApiError"
-    post:
-      summary: Create a resource
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateResource"
-      responses:
-        "201":
-          description: Created resource
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Resource"
-        "400": { description: Invalid input }
-        "401": { description: Unauthorized }
-      default:
-        $ref: "#/components/responses/ApiError"
-  /api/v1/resources/{id}:
-    parameters:
-      - in: path
-        name: id
-        required: true
-        schema: { type: string, format: uuid }
-    patch:
-      summary: Partially update a resource
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/UpdateResource"
-      responses:
-        "200":
-          description: Updated resource
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Resource"
-        "400": { description: Invalid input }
-        "401": { description: Unauthorized }
-        "404": { description: Not found }
-      default:
-        $ref: "#/components/responses/ApiError"
-    delete:
-      summary: Delete a resource
-      responses:
-        "204": { description: Deleted }
-        "401": { description: Unauthorized }
-        "404": { description: Not found }
-      default:
-        $ref: "#/components/responses/ApiError"
-  /api/v1/admin/overview:
-    get:
-      summary: Admin overview
-      responses:
-        "200": { description: Overview }
-        "401": { description: Unauthorized }
-  /api/v1/admin/monitoring:
-    get:
-      summary: Get live application request and latency telemetry
-      responses:
-        "200": { description: Request totals, in-flight count, latency summary, status distribution and database pool gauges }
-        "401": { description: Unauthorized }
-  /api/v1/admin/host-metrics:
-    get:
-      summary: Get host CPU, memory, filesystem and network telemetry from private Prometheus
-      responses:
-        "200": { description: Host telemetry or an explicit not-configured response }
-        "401": { description: Unauthorized }
-  /api/v1/admin/audit:
-    get:
-      summary: List recent administrator audit events
-      parameters:
-        - in: query
-          name: limit
-          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
-      responses:
-        "200": { description: Recent audit events }
-        "401": { description: Unauthorized }
+                type: object
+                required: [name, version, api_version]
+                properties:
+                  name: { type: string }
+                  version: { type: string }
+                  api_version: { type: string }
   /api/v1/melolo/categories:
     get:
       summary: Melolo app categories
@@ -336,7 +123,7 @@ paths:
         "502": { description: Upstream error }
   /api/v1/melolo/series/{slug}/episodes/{episode_id}/stream:
     get:
-      summary: Stream episode video bytes directly; supports HTTP Range and seeking
+      summary: Stream episode bytes with HTTP Range support
       parameters:
         - in: path
           name: slug
@@ -353,22 +140,11 @@ paths:
           name: Range
           schema: { type: string, example: "bytes=0-1048575" }
       responses:
-        "200":
-          description: Full video response
-          content:
-            video/mp4: {}
-            application/octet-stream: {}
-        "206":
-          description: Partial video content for seeking
-          headers:
-            Content-Range: { schema: { type: string } }
-            Accept-Ranges: { schema: { type: string } }
-          content:
-            video/mp4: {}
-            application/octet-stream: {}
+        "200": { description: Full video response }
+        "206": { description: Partial video response }
         "401": { description: Unauthorized }
         "404": { description: Episode or stream not found }
-        "416": { description: Requested byte range is not satisfiable }
+        "416": { description: Range not satisfiable }
         "502": { description: Upstream stream error }
   /api/v1/melolo/books/{book_id}:
     get:
@@ -407,54 +183,7 @@ paths:
         "401": { description: Unauthorized }
         "502": { description: Upstream error }
 components:
-  schemas:
-    ApiError:
-      type: object
-      required: [error]
-      properties:
-        error:
-          type: string
-          description: Stable, non-sensitive error message suitable for clients
-    ServiceInfo:
-      type: object
-      required: [name, version, api_version]
-      properties:
-        name: { type: string, example: lightweight-api }
-        version: { type: string, example: 0.1.0 }
-        api_version: { type: string, example: v1 }
-    Resource:
-      type: object
-      required: [id, name, data, created_at, updated_at]
-      properties:
-        id: { type: string, format: uuid }
-        name: { type: string, minLength: 1, maxLength: 160 }
-        data: {}
-        created_at: { type: string, format: date-time }
-        updated_at: { type: string, format: date-time }
-    CreateResource:
-      type: object
-      required: [name]
-      properties:
-        name: { type: string, minLength: 1, maxLength: 160 }
-        data: {}
-    UpdateResource:
-      type: object
-      minProperties: 1
-      properties:
-        name: { type: string, minLength: 1, maxLength: 160 }
-        data: {}
-  responses:
-    ApiError:
-      description: Standard JSON API error response
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ApiError"
   securitySchemes:
-    sessionCookie:
-      type: apiKey
-      in: cookie
-      name: lapi_session
     bearerAuth:
       type: http
       scheme: bearer
