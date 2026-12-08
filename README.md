@@ -1,6 +1,20 @@
 # Lightweight API
 
-A resource-efficient REST API platform starter built around Rust, Axum, SQLx and PostgreSQL, with a Next.js public frontend and native Linux systemd deployment.
+A self-hostable REST API service platform built around Rust, Axum, SQLx and PostgreSQL, with a Next.js developer portal and a separately isolated administrator control plane. The first integrated public service is the Melolo content API.
+
+## Developer portal
+
+The public website is a service-oriented API portal, not an installation guide. It provides:
+
+- Home: platform overview and the current service catalog.
+- Documentation: API consumer quickstart, authentication guidance and service-specific documentation.
+- Services: the Melolo API integration, including search, catalog discovery, series and episode metadata, book metadata, app player metadata and HTTP Range video streaming.
+- API reference: public versioned endpoint index and the machine-readable OpenAPI contract.
+- Admin: a separate protected control plane for platform operations.
+
+The production API base URL is `https://api.suraweb.tech`. See the [developer documentation](https://api.suraweb.tech/docs/) and [Melolo API guide](https://api.suraweb.tech/docs/services/melolo/).
+
+**Access model limitation:** protected service routes currently use one operator-configured shared Bearer credential. Per-customer API keys, quotas, customer-level revocation and self-service key management are not implemented. Do not distribute the administrator bootstrap credential. Dedicated consumer API keys must be implemented before untrusted public customer onboarding.
 
 ## Architecture
 
