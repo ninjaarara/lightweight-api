@@ -15,6 +15,7 @@ use tower_http::{limit::RequestBodyLimitLayer, trace::TraceLayer};
 use tracing_subscriber::EnvFilter;
 
 mod audit;
+mod api_keys;
 mod auth;
 mod melolo;
 mod resources;
@@ -206,7 +207,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/metrics", get(resources::metrics))
         .route("/api/v1", get(|| async { Json(serde_json::json!({"name":"lightweight-api","version":env!("CARGO_PKG_VERSION"),"api_version":lightweight_api::API_VERSION})) }))
         .with_state(state.clone())
-        .merge(melolo::router(admin_token.clone()))
+        .merge(melolo::router(admin_token.clone(), state.db.clone()))
         .layer(RequestBodyLimitLayer::new(1024 * 1024))
         .layer(TraceLayer::new_for_http().make_span_with(|request: &Request| {
             let route = request.extensions().get::<MatchedPath>().map(|matched| matched.as_str()).unwrap_or("unmatched");
@@ -235,6 +236,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/internal/admin/v1/admin/audit", get(resources::admin_audit))
         .route("/internal/admin/v1/admin/monitoring", get(resources::admin_monitoring))
         .route("/internal/admin/v1/admin/host-metrics", get(resources::admin_host_metrics))
+        .route("/internal/admin/v1/settings/security", get(api_keys::get_security).patch(api_keys::update_security))
+        .route("/internal/admin/v1/settings/api-keys", get(api_keys::list_keys).post(api_keys::create_key))
+        .route("/internal/admin/v1/settings/api-keys/{id}", patch(api_keys::update_key).delete(api_keys::revoke_key))
+        .route("/internal/admin/v1/settings/api-keys/{id}/rotate", post(api_keys::rotate_key))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_internal_admin))
         .with_state(state.clone());
 
