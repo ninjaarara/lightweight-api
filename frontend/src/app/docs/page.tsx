@@ -49,12 +49,12 @@ export default function DocsPage() {
           </a>
           <h2>Before you integrate</h2>
           <ul>
-            <li>Send your credential in the <code>Authorization: Bearer</code> header.</li>
+            <li>When API-key enforcement is enabled, send a managed key in the <code>Authorization: Bearer</code> header.</li>
             <li>Use the versioned <code>/api/v1</code> routes for service integrations.</li>
             <li>Handle non-2xx HTTP status codes and upstream service errors.</li>
             <li>Do not expose server-side credentials in public frontend code or mobile application bundles.</li>
           </ul>
-          <div className="docs-callout docs-callout-warning"><strong>Current access model</strong><span>The current deployment uses a single operator-configured Bearer credential for protected service endpoints. Per-customer API keys, quotas and self-service key management are not implemented yet. Do not distribute the administrator bootstrap credential. Separate consumer API keys must be implemented before opening this service to untrusted public users.</span></div>
+          <div className="docs-callout docs-callout-info"><strong>Public API access</strong><span>Managed consumer API keys are issued and managed in Admin → API Security. The administrator can enable or disable the credential requirement and create, disable, rotate or revoke keys. The legacy server-side bootstrap token remains accepted during migration and must never be distributed to clients.</span></div>
         </article>
       </div>
     </main>
