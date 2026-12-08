@@ -55,7 +55,12 @@ export default function AdminPage() {
         adminFetch("sessions"),
         adminFetch("host-metrics"),
       ]);
-      if (!overviewResponse.ok || !resourcesResponse.ok || !auditResponse.ok || !monitoringResponse.ok || !sessionsResponse.ok || !hostResponse.ok) throw new Error("Unable to load API administration data.");
+      const responses = [overviewResponse, resourcesResponse, auditResponse, monitoringResponse, sessionsResponse, hostResponse];
+      if (responses.some((response) => response.status === 401)) {
+        router.replace("/admin/login/");
+        return;
+      }
+      if (responses.some((response) => !response.ok)) throw new Error("Unable to load API administration data.");
       setOverview(await overviewResponse.json());
       setResources(await resourcesResponse.json());
       setAuditEvents(await auditResponse.json());
@@ -74,13 +79,17 @@ export default function AdminPage() {
   useEffect(() => {
     if (!user) return;
     const refresh = async () => {
-      const [response, hostResponse] = await Promise.all([adminFetch("monitoring"), adminFetch("host-metrics")]);
-      if (response.status === 401 || hostResponse.status === 401) {
-        router.replace("/admin/login/");
-        return;
+      try {
+        const [response, hostResponse] = await Promise.all([adminFetch("monitoring"), adminFetch("host-metrics")]);
+        if (response.status === 401 || hostResponse.status === 401) {
+          router.replace("/admin/login/");
+          return;
+        }
+        if (response.ok) setMonitoring(await response.json());
+        if (hostResponse.ok) setHostMetrics(await hostResponse.json());
+      } catch {
+        // Keep the last known telemetry visible; the next interval retries automatically.
       }
-      if (response.ok) setMonitoring(await response.json());
-      if (hostResponse.ok) setHostMetrics(await hostResponse.json());
     };
     const timer = window.setInterval(() => { void refresh(); }, 10000);
     return () => window.clearInterval(timer);
@@ -109,21 +118,30 @@ export default function AdminPage() {
 
   async function deleteResource(id: string) {
     if (!window.confirm("Delete this resource? This action cannot be undone.")) return;
-    const response = await adminFetch(`resources/${encodeURIComponent(id)}`, { method: "DELETE" });
-    if (response.status === 401) { router.replace("/admin/login/"); return; }
-    if (!response.ok) { setError("Resource could not be deleted."); return; }
-    await load();
+    try {
+      const response = await adminFetch(`resources/${encodeURIComponent(id)}`, { method: "DELETE" });
+      if (response.status === 401) { router.replace("/admin/login/"); return; }
+      if (!response.ok) throw new Error("Resource could not be deleted.");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Resource could not be deleted.");
+    }
   }
   async function renameResource(resource: Resource) {
     const nextName = window.prompt("New resource name", resource.name);
     if (nextName === null || !nextName.trim() || nextName.trim() === resource.name) return;
-    const response = await adminFetch(`resources/${encodeURIComponent(resource.id)}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: nextName.trim() }),
-    });
-    if (!response.ok) { setError("Resource could not be updated."); return; }
-    await load();
+    try {
+      const response = await adminFetch(`resources/${encodeURIComponent(resource.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: nextName.trim() }),
+      });
+      if (response.status === 401) { router.replace("/admin/login/"); return; }
+      if (!response.ok) throw new Error("Resource could not be updated.");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Resource could not be updated.");
+    }
   }
 
 
@@ -169,9 +187,14 @@ export default function AdminPage() {
 
   async function revokeSession(id: string) {
     if (!window.confirm("Revoke this administrator session?")) return;
-    const response = await adminFetch(`sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
-    if (!response.ok) { setError("Session could not be revoked."); return; }
-    await load();
+    try {
+      const response = await adminFetch(`sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
+      if (response.status === 401) { router.replace("/admin/login/"); return; }
+      if (!response.ok) throw new Error("Session could not be revoked.");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Session could not be revoked.");
+    }
   }
 
   return (
