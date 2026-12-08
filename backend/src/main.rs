@@ -204,15 +204,19 @@ async fn login(State(s): State<AppState>, headers: HeaderMap, Json(input): Json<
     let session_token = Uuid::new_v4().to_string();
     let csrf_token = Uuid::new_v4().to_string();
     let agent = headers.get("user-agent").and_then(|v| v.to_str().ok()).unwrap_or("");
+    let mut tx = s.db.begin().await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database transaction failed"))?;
     sqlx::query("INSERT INTO app.admin_sessions (admin_id, token_hash, csrf_hash, expires_at, user_agent) VALUES ($1, $2, $3, now() + ($4 * interval '1 second'), $5)")
         .bind(id).bind(digest(&session_token)).bind(digest(&csrf_token)).bind(SESSION_TTL_SECONDS)
         .bind(agent.chars().take(512).collect::<String>())
-        .execute(&s.db).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "could not create session"))?;
-    sqlx::query("UPDATE app.admin_users SET last_login_at = now() WHERE id = $1").bind(id).execute(&s.db).await
+        .execute(&mut *tx).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "could not create session"))?;
+    sqlx::query("UPDATE app.admin_users SET last_login_at = now() WHERE id = $1").bind(id).execute(&mut *tx).await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "could not update login timestamp"))?;
     sqlx::query("INSERT INTO app.admin_audit_events (admin_id, event_type, user_agent) VALUES ($1, 'auth.login', $2)")
-        .bind(id).bind(agent.chars().take(512).collect::<String>()).execute(&s.db).await
+        .bind(id).bind(agent.chars().take(512).collect::<String>()).execute(&mut *tx).await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "could not record audit event"))?;
+    tx.commit().await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database transaction commit failed"))?;
 
     let flags = cookie_flags(s.cookie_secure);
     let session_cookie = format!("{SESSION_COOKIE}={session_token}; Max-Age={SESSION_TTL_SECONDS}; Path=/; HttpOnly; SameSite=Lax{flags}");
