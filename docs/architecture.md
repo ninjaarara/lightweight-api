@@ -76,7 +76,7 @@ Before operating multiple public replicas or tenants, plan and implement:
 
 - A shared distributed rate-limit and account lockout policy rather than relying only on per-host Nginx limits.
 - Explicit RBAC and tenant/ownership authorization at the service/repository boundary.
-- Cursor pagination and appropriate indexes for large resource collections.
+- Cursor pagination for very large collections; the current API uses bounded offset pagination with supporting indexes.
 - Shared session revocation semantics and coordinated secret rotation across replicas.
 - Centralized log aggregation and an Alertmanager receiver.
 - Database connection budgeting across all replicas and background workers.
