@@ -14,6 +14,7 @@ use subtle::ConstantTimeEq;
 use tower_http::{limit::RequestBodyLimitLayer, trace::TraceLayer};
 use tracing_subscriber::EnvFilter;
 
+mod audit;
 mod auth;
 mod melolo;
 mod resources;
