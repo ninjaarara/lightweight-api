@@ -1,4 +1,4 @@
-use crate::{err, require_admin, ApiResult, AppState};
+use crate::{audit::record_audit_tx, err, require_admin, ApiResult, AppState};
 use argon2::{
     password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
     Argon2,
@@ -32,26 +32,6 @@ async fn record_login_failure(db: &PgPool, headers: &HeaderMap, username: &str) 
         .execute(db).await;
 }
 
-fn audit_actor(headers: &HeaderMap) -> Option<Uuid> {
-    headers.get("x-admin-actor")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| Uuid::parse_str(value).ok())
-}
-
-pub(crate) async fn record_audit_tx(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    headers: &HeaderMap,
-    event_type: &str,
-    metadata: Value,
-) -> Result<(), sqlx::Error> {
-    sqlx::query("INSERT INTO app.admin_audit_events (admin_id, event_type, metadata) VALUES ($1, $2, $3)")
-        .bind(audit_actor(headers))
-        .bind(event_type)
-        .bind(metadata)
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
-}
 fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
     headers.get(COOKIE)?.to_str().ok()?.split(';').find_map(|part| {
         let (key, value) = part.trim().split_once('=')?;
