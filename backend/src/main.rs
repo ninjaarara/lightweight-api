@@ -417,7 +417,7 @@ async fn list_resources(State(s): State<AppState>, headers: HeaderMap, Query(p):
     require_admin(&headers, &s)?;
     let limit = p.limit.unwrap_or(50).clamp(1, 100);
     let offset = p.offset.unwrap_or(0).max(0);
-    let rows = sqlx::query("SELECT jsonb_build_object('id', id, 'name', name, 'data', data, 'created_at', created_at) AS item FROM app.resources ORDER BY created_at DESC LIMIT $1 OFFSET $2")
+    let rows = sqlx::query("SELECT jsonb_build_object('id', id, 'name', name, 'data', data, 'created_at', created_at, 'updated_at', updated_at) AS item FROM app.resources ORDER BY created_at DESC LIMIT $1 OFFSET $2")
         .bind(limit).bind(offset).fetch_all(&s.db).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
     Ok(Json(rows.into_iter().map(|r| r.get::<Value, _>("item")).collect()))
 }
@@ -427,7 +427,7 @@ async fn create_resource(State(s): State<AppState>, headers: HeaderMap, Json(inp
     if name.is_empty() || name.len() > 160 { return Err(err(StatusCode::BAD_REQUEST, "name must be 1-160 characters")); }
     let mut tx = s.db.begin().await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database transaction failed"))?;
-    let row = sqlx::query("INSERT INTO app.resources (name, data) VALUES ($1, $2) RETURNING jsonb_build_object('id', id, 'name', name, 'data', data, 'created_at', created_at) AS item")
+    let row = sqlx::query("INSERT INTO app.resources (name, data) VALUES ($1, $2) RETURNING jsonb_build_object('id', id, 'name', name, 'data', data, 'created_at', created_at, 'updated_at', updated_at) AS item")
         .bind(name).bind(input.data).fetch_one(&mut *tx).await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
     let item: Value = row.get("item");
