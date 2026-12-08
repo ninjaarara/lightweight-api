@@ -7,7 +7,7 @@ This repository contains application code and deployment templates. A successful
 - [ ] Provision a dedicated unprivileged `lightweight-api` account.
 - [ ] Store `api.env`, `web.env`, and `backup.env` outside the repository with root ownership and mode `0600`.
 - [ ] Generate independent high-entropy values for `ADMIN_API_TOKEN` and the administrator password.
-- [ ] Confirm the public API binds to `127.0.0.1:8080`, the private Admin API binds to `127.0.0.1:8081`, and Next.js binds to `127.0.0.1:3000`.\n- [ ] Confirm `ADMIN_APP_HOST` is a loopback address; startup must fail if the private Admin listener is configured on a public interface.\n- [ ] Set `API_INTERNAL_URL=http://127.0.0.1:8081` in the protected Next.js environment.
+- [ ] Confirm the public API binds to `127.0.0.1:8080`, the private Admin API binds to `127.0.0.1:8082`, and Next.js binds to `127.0.0.1:3000`.\n- [ ] Confirm `ADMIN_APP_HOST` is a loopback address; startup must fail if the private Admin listener is configured on a public interface.\n- [ ] Set `API_INTERNAL_URL=http://127.0.0.1:8082` in the protected Next.js environment.
 - [ ] Keep PostgreSQL, Prometheus, Node Exporter, Nginx Exporter and CrowdSec Local API private.
 - [ ] Configure the provider firewall/security group before host firewall enforcement.
 - [ ] If traffic arrives through a CDN/reverse proxy, configure real-client-IP handling using only the provider's published proxy CIDRs. Never trust arbitrary `X-Forwarded-For` values.
@@ -20,7 +20,7 @@ This repository contains application code and deployment templates. A successful
 - [ ] Disable `api.conf` when enabling the TLS template; do not load both.
 - [ ] Run `nginx -t` before reload.
 - [ ] Verify TCP 80 redirects to HTTPS and TCP 443 serves the expected certificate.
-- [ ] Verify the private listener on `127.0.0.1:8081` is unreachable from external hosts and is not proxied by Nginx.\n- [ ] Verify the same-origin `/api/admin/*` BFF works and browser traffic never targets port `8081`.
+- [ ] Verify the private listener on `127.0.0.1:8082` is unreachable from external hosts and is not proxied by Nginx.\n- [ ] Verify the same-origin `/api/admin/*` BFF works and browser traffic never targets port `8081`.
 - [ ] Verify `/metrics`, `/ready`, exporter ports and database ports are not publicly reachable.
 - [ ] Confirm `X-Request-ID` is returned and appears in application/security logs.
 
