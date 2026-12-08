@@ -254,7 +254,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let public_port = env::var("APP_PORT").unwrap_or_else(|_| "8080".into()).parse::<u16>()?;
     let public_addr: SocketAddr = format!("{public_host}:{public_port}").parse()?;
     let admin_host = env::var("ADMIN_APP_HOST").unwrap_or_else(|_| "127.0.0.1".into());
-    let admin_port = env::var("ADMIN_APP_PORT").unwrap_or_else(|_| "8081".into()).parse::<u16>()?;
+    let admin_port = env::var("ADMIN_APP_PORT").unwrap_or_else(|_| "8082".into()).parse::<u16>()?;
     let admin_addr: SocketAddr = format!("{admin_host}:{admin_port}").parse()?;
     if !admin_addr.ip().is_loopback() {
         return Err("ADMIN_APP_HOST must resolve to a loopback address; the internal Admin API must never bind publicly".into());
