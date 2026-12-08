@@ -41,7 +41,8 @@ Rust private Admin :8082 (loopback only; BFF upstream)
 Prometheus :9090 (loopback)
   |-- Rust /metrics :8080
   |-- Node Exporter :9100
-  +-- Nginx Exporter :9113 -> API Nginx stub_status :18084
+  +-- API Nginx Exporter :9113 -> API stub_status :18084
+  +-- Gateway Nginx Exporter :9114 -> Gateway stub_status :18085
 ```
 
 The repository owns the gateway and API Nginx templates. The existing 9Router instance remains host-managed; its public virtual host must be migrated to the loopback listener at `127.0.0.1:18083` before the gateway is enabled. The gateway configuration references the existing TLS certificate paths for both domains. Do not enable the gateway until both certificates exist, the 9Router listener has been migrated, and the Nginx configuration passes validation.
