@@ -23,7 +23,7 @@ Prometheus can derive latency quantiles from the histogram buckets. For example,
 
 ## Scraping
 
-The sample configuration in `infrastructure/monitoring/prometheus.yml` assumes Prometheus runs on the same host as the API. If Prometheus runs in a container or on another host, change the target to a private address reachable from that collector. Never publish the metrics listener to the internet.
+The sample configuration in `infrastructure/monitoring/prometheus/prometheus.yml` assumes Prometheus runs on the same host as the API. If Prometheus runs in a container or on another host, change the target to a private address reachable from that collector. Never publish the metrics listener to the internet.
 
 ## Admin monitoring summary
 
@@ -31,7 +31,11 @@ The protected endpoint `GET /internal/admin/v1/admin/monitoring` returns the cur
 
 ## Host metrics
 
-Install Prometheus Node Exporter using `infrastructure/monitoring/node-exporter.service`. The provided unit binds to loopback port 9100. The Prometheus configuration scrapes the API, Node Exporter and Nginx Exporter and loads the baseline rules in `alerts.yml`.
+Install Prometheus Node Exporter using `infrastructure/systemd/node-exporter.service`. The unit binds to `127.0.0.1:9100`.
+
+Install the API and gateway Nginx Exporters using `infrastructure/systemd/nginx-exporter.service` and `infrastructure/systemd/nginx-gateway-exporter.service`. Their environment templates are in `infrastructure/monitoring/exporters/`; they scrape the API status endpoint at `127.0.0.1:18084` and gateway status endpoint at `127.0.0.1:18085`, publishing metrics on loopback ports `9113` and `9114` respectively. Keep all status and exporter listeners private.
+
+The Prometheus configuration scrapes the API, Node Exporter, API Nginx Exporter and gateway Nginx Exporter and loads the baseline rules in `infrastructure/monitoring/prometheus/alerts.yml`.
 
 Set `PROMETHEUS_URL=http://127.0.0.1:9090` in the Rust API service environment to enable the authenticated `GET /internal/admin/v1/admin/host-metrics` endpoint. The Admin BFF exposes this endpoint only after validating the administrator session. It queries Prometheus for five-minute CPU/network rates, current memory/filesystem percentages, Nginx request rate and active/waiting connections. If the setting is absent or the collector has no data, the dashboard shows that telemetry is unavailable rather than inventing values.
 
@@ -52,4 +56,4 @@ Tune thresholds to the deployment workload; do not treat generic values as an es
 
 ## Alert rules
 
-The baseline rules in `infrastructure/monitoring/alerts.yml` cover target availability, sustained 5xx ratio, p95 latency, host memory and filesystem usage, plus elevated Nginx waiting connections. Load them through the provided Prometheus configuration and configure an Alertmanager receiver outside the repository. Tune thresholds to the workload before treating them as an SLO.
+The baseline rules in `infrastructure/monitoring/prometheus/alerts.yml` cover target availability, sustained 5xx ratio, p95 latency, host memory and filesystem usage, plus elevated Nginx waiting connections. Load them through the provided Prometheus configuration and configure an Alertmanager receiver outside the repository. Tune thresholds to the workload before treating them as an SLO.

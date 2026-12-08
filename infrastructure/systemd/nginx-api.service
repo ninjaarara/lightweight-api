@@ -1,0 +1,27 @@
+[Unit]
+Description=Nginx Reverse Proxy for Lightweight API
+Documentation=https://nginx.org/en/docs/
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=forking
+PIDFile=/run/nginx-api/nginx.pid
+RuntimeDirectory=nginx-api
+RuntimeDirectoryMode=0755
+ExecStartPre=/usr/sbin/nginx -t -q -c /etc/nginx-api/nginx.conf
+ExecStart=/usr/sbin/nginx -c /etc/nginx-api/nginx.conf
+ExecReload=/usr/sbin/nginx -s reload -c /etc/nginx-api/nginx.conf
+ExecStop=/usr/sbin/nginx -s quit -c /etc/nginx-api/nginx.conf
+Restart=on-failure
+RestartSec=5s
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/run/nginx-api /var/log/nginx-api /var/cache/nginx-api
+NoNewPrivileges=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

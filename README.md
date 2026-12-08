@@ -18,7 +18,7 @@ The production API base URL is `https://api.suraweb.tech`. See the [developer do
 
 ## Architecture
 
-Client → optional Cloudflare/provider edge → Nginx (TLS, request limits, frontend and API routing) → Rust/Axum API → PostgreSQL.
+Client → optional Cloudflare/provider edge → public Nginx Gateway (TLS, domain routing and request limits) → dedicated API Nginx → Rust/Axum / Next.js → PostgreSQL. The existing 9Router Nginx instance remains isolated behind the same gateway on a loopback listener.
 
 Prometheus and Node Exporter provide application and host telemetry. CrowdSec is an optional host-level detection integration; provider/edge protection remains necessary for volumetric DDoS.
 
@@ -36,7 +36,7 @@ Prometheus and Node Exporter provide application and host telemetry. CrowdSec is
 - Encrypted database backups using age, optional off-host rclone copies and restore support.
 - Private Prometheus scrape template and monitoring/alerting guidance.
 - Public Next.js Home and documentation routes, plus a protected responsive Admin workspace with monitoring, resource management, sessions and audit history.
-- Nginx/systemd templates, PostgreSQL baseline tuning, backup/restore scripts, OpenAPI description and backend/frontend CI jobs.
+- Dedicated Nginx gateway/API instances, centrally organized systemd units, Prometheus/exporter configuration, PostgreSQL baseline tuning, backup/restore scripts, OpenAPI description and backend/frontend CI jobs.
 - Authenticated Melolo catalog, metadata and byte-range streaming integration.
 
 ## API endpoints
@@ -104,7 +104,7 @@ cd backend
 cargo run
 ```
 
-The public service defaults to `127.0.0.1:8080`; the private Admin listener defaults to `127.0.0.1:8082` (Nginx status uses `127.0.0.1:8081`). Migrations run automatically on startup.
+The public service defaults to `127.0.0.1:8080`; the private Admin listener defaults to `127.0.0.1:8082` (dedicated API Nginx status uses `127.0.0.1:18084`). Migrations run automatically on startup.
 
 Example public health request:
 
@@ -128,7 +128,7 @@ For a Node runtime deployment, install the frontend dependencies, build the appl
 
 ## Production readiness gaps
 
-This is a platform starter, not a turnkey production deployment. Before public exposure, replace the HTTP Nginx site with the supplied HTTPS template (do not enable both site files simultaneously), provision the domain-specific TLS certificate, configure trusted-proxy handling, install and tune CrowdSec (and any firewall bouncer) in detection-only mode before enforcement, configure the encrypted off-host backup recipient/remote and complete a staging restore drill, and validate resource limits against the target host. The initial session flow supports one administrator; it is not yet a multi-user identity system. Prometheus, Node Exporter and Nginx Exporter are deployment services that must be installed/configured on the target host; CrowdSec is an optional host-level detection integration.
+This is a platform starter, not a turnkey production deployment. Before public exposure, provision TLS certificates for both domains, configure trusted-proxy handling, and follow the [gateway migration runbook](docs/operations/host-monitoring.md#public-gateway-and-existing-9router-migration): the existing 9Router Nginx must be moved to its loopback listener before the new gateway can claim public ports 80/443. Validate both Nginx configurations and rehearse rollback before cutover. Install and tune CrowdSec (and any firewall bouncer) in detection-only mode before enforcement, configure the encrypted off-host backup recipient/remote and complete a staging restore drill, and validate resource limits against the target host. The initial session flow supports one administrator; it is not yet a multi-user identity system. The Nginx gateway/API instances, Prometheus, Node Exporter and both Nginx Exporters are deployment services that must be installed/configured on the target host; CrowdSec is an optional host-level detection integration.
 
 Do not expose PostgreSQL, `/metrics`, or admin endpoints directly to the public internet. Volumetric DDoS mitigation must be provided upstream by the hosting provider or edge network.
 

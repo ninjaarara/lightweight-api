@@ -61,13 +61,22 @@ groups:
           description: Host CPU, memory, filesystem and network telemetry is unavailable.
 
       - alert: LightweightApiNginxExporterDown
-        expr: up{job="nginx"} == 0
+        expr: up{job="nginx-api"} == 0
         for: 2m
         labels:
           severity: warning
         annotations:
-          summary: Nginx Exporter scrape target is unavailable
-          description: Nginx request and connection telemetry is unavailable.
+          summary: API Nginx Exporter scrape target is unavailable
+          description: API Nginx request and connection telemetry is unavailable.
+
+      - alert: LightweightApiGatewayExporterDown
+        expr: up{job="nginx-gateway"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Public gateway Nginx Exporter is unavailable
+          description: Public gateway request and connection telemetry is unavailable.
 
       - alert: LightweightApiHostMemoryLow
         expr: |
@@ -90,10 +99,10 @@ groups:
           description: Check backup retention and available disk capacity.
 
       - alert: LightweightApiNginxWaitingConnectionsHigh
-        expr: nginx_connections_waiting > 100
+        expr: sum(nginx_connections_waiting{job=~"nginx-(api|gateway)"}) > 100
         for: 5m
         labels:
           severity: warning
         annotations:
-          summary: Nginx waiting connections are elevated
-          description: Review traffic patterns, upstream saturation and possible connection abuse; tune the threshold for the host.
+          summary: API Nginx waiting connections are elevated
+          description: Review gateway/API traffic patterns, upstream saturation and possible connection abuse; tune the threshold for the host.

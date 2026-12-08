@@ -1,16 +1,19 @@
 [Unit]
-Description=Prometheus Nginx Exporter
+Description=Prometheus Nginx Exporter for Lightweight API
 Documentation=https://github.com/nginx/nginx-prometheus-exporter
-After=network-online.target nginx.service
+After=network-online.target nginx-api.service
 Wants=network-online.target
 
 [Service]
 User=nginx-exporter
 Group=nginx-exporter
 Type=simple
+EnvironmentFile=-/etc/default/nginx-prometheus-exporter
+Environment=NGINX_SCRAPE_URI=http://127.0.0.1:18084/nginx_status
+Environment=EXPORTER_LISTEN_ADDRESS=127.0.0.1:9113
 ExecStart=/usr/local/bin/nginx-prometheus-exporter \
-  --nginx.scrape-uri=http://127.0.0.1:8081/nginx_status \
-  --web.listen-address=127.0.0.1:9113
+  --nginx.scrape-uri=$NGINX_SCRAPE_URI \
+  --web.listen-address=$EXPORTER_LISTEN_ADDRESS
 Restart=on-failure
 RestartSec=5s
 NoNewPrivileges=true
