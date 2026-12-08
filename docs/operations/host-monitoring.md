@@ -66,7 +66,7 @@ If you change either listener, update both the environment file and Prometheus t
 2. Install a pinned Prometheus release at `/usr/local/bin/prometheus`.
 3. Create `/etc/prometheus` and `/var/lib/prometheus`, owned by the Prometheus service user.
 4. Copy `infrastructure/monitoring/prometheus/prometheus.yml` and `infrastructure/monitoring/prometheus/alerts.yml` into `/etc/prometheus/`.
-5. Install `infrastructure/monitoring/prometheus.service` as `/etc/systemd/system/prometheus.service`.
+5. Install `infrastructure/systemd/prometheus.service` as `/etc/systemd/system/prometheus.service`.
 
 Prometheus listens on `127.0.0.1:9090` and retains 15 days of time-series data.
 
@@ -99,7 +99,7 @@ The gateway unit expects the existing host unit name `nginx-9router.service`. If
 
 ## Scrape targets
 
-The sample `infrastructure/monitoring/prometheus.yml` expects:
+The sample `infrastructure/monitoring/prometheus/prometheus.yml` expects:
 
 - `lightweight-api` → `127.0.0.1:8080/metrics`
 - `node` → `127.0.0.1:9100/metrics`
