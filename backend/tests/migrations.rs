@@ -65,7 +65,7 @@ async fn migrations_apply_to_a_fresh_postgres_database() {
     assert!(api_key_required_default, "API key enforcement must default to enabled");
     assert!(stable_resource_index, "stable resource pagination index must exist");
     assert!(
-        admin_session_index_definition.contains("id"),
+        admin_session_index_definition.contains("admin_id, created_at DESC, id DESC"),
         "admin session pagination index must include the id tie-breaker",
     );
 
