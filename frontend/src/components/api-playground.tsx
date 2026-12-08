@@ -41,11 +41,11 @@ export function ApiPlayground() {
     if (endpointId === "search") {
       return query.trim().length > 0 && query.trim().length <= 120
         && Number.isInteger(Number(limit)) && Number(limit) >= 1 && Number(limit) <= 30
-        && Number.isInteger(Number(offset)) && Number(offset) >= 0 && Number(offset) <= 10000;
+        && offset.trim().length > 0 && Number.isInteger(Number(offset)) && Number(offset) >= 0 && Number(offset) <= 10000;
     }
     if (endpointId === "catalog") return Number.isInteger(Number(limit)) && Number(limit) >= 1 && Number(limit) <= 100;
     return true;
-  }, [endpointId, slug, identifier, query]);
+  }, [endpointId, slug, identifier, query, limit, offset]);
 
   function buildRequest() {
     let path = endpoint.path;
