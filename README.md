@@ -14,7 +14,7 @@ The public website is a service-oriented API portal, not an installation guide. 
 
 The production API base URL is `https://api.suraweb.tech`. See the [developer documentation](https://api.suraweb.tech/docs/) and [Melolo API guide](https://api.suraweb.tech/docs/services/melolo/).
 
-**Public API access:** managed consumer API keys can be created, listed, disabled, rotated and revoked in Admin → API Security. When key enforcement is enabled, clients send the generated key as a Bearer credential. The legacy server-side ADMIN_API_TOKEN remains accepted during migration and must never be distributed to clients. Per-customer quotas, tenant isolation and usage plans are not implemented.
+**Melolo service access:** managed consumer API keys can be created, listed, disabled, rotated and revoked in Admin → API Security. The enforcement toggle applies to `/api/v1/melolo/*` routes only. When enabled, clients send the generated key as a Bearer credential. The legacy server-side ADMIN_API_TOKEN remains accepted during migration and must never be distributed to clients. Per-customer quotas, tenant isolation and usage plans are not implemented.
 
 ## Architecture
 
