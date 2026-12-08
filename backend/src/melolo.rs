@@ -88,7 +88,7 @@ async fn upstream_json(
     query: &[(&str, String)],
     referer: bool,
 ) -> Result<Value, (StatusCode, Json<Value>)> {
-    let mut request = state.http.get(url).query(query);
+    let mut request = state.http.get(url).query(query).timeout(std::time::Duration::from_secs(20));
     if referer { request = request.header("Referer", format!("{CATALOG_BASE}/")); }
     let response = request.send().await.map_err(|_| error(StatusCode::BAD_GATEWAY, "Melolo upstream unavailable"))?;
     let status = response.status();
@@ -120,9 +120,15 @@ async fn search(State(s): State<MeloloState>, headers: HeaderMap, Query(p): Quer
 
 async fn catalog(State(s): State<MeloloState>, headers: HeaderMap, Query(p): Query<CatalogQuery>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     check_auth(&headers, &s)?;
-    let response = s.http.get(format!("{CATALOG_BASE}/sitemap/movie.xml")).header("User-Agent", UA).send().await
+    let response = s.http.get(format!("{CATALOG_BASE}/sitemap/movie.xml"))
+        .header("User-Agent", UA)
+        .timeout(std::time::Duration::from_secs(20))
+        .send().await
         .map_err(|_| error(StatusCode::BAD_GATEWAY, "Melolo catalog unavailable"))?;
     if !response.status().is_success() { return Err(error(StatusCode::BAD_GATEWAY, "Melolo catalog returned an error")); }
+    if response.content_length().is_some_and(|length| length > 8 * 1024 * 1024) {
+        return Err(error(StatusCode::BAD_GATEWAY, "Melolo catalog response is too large"));
+    }
     let xml = response.text().await.map_err(|_| error(StatusCode::BAD_GATEWAY, "invalid catalog response"))?;
     let mut slugs = Vec::<String>::new();
     for loc in xml.split("<loc>").skip(1).filter_map(|x| x.split("</loc>").next()) {
@@ -159,7 +165,11 @@ fn series_url(slug: &str, language: &str, episode_id: Option<&str>) -> String {
 
 async fn series_data(s: &MeloloState, slug: &str, language: &str, episode_id: Option<&str>) -> Result<Value, (StatusCode, Json<Value>)> {
     let url = series_url(slug, language, episode_id);
-    let response = s.http.get(url).header("User-Agent", UA).header("Referer", format!("{CATALOG_BASE}/")).send().await
+    let response = s.http.get(url)
+        .header("User-Agent", UA)
+        .header("Referer", format!("{CATALOG_BASE}/"))
+        .timeout(std::time::Duration::from_secs(20))
+        .send().await
         .map_err(|_| error(StatusCode::BAD_GATEWAY, "Melolo series API unavailable"))?;
     if !response.status().is_success() { return Err(error(StatusCode::BAD_GATEWAY, "Melolo series API returned an error")); }
     response.json::<Value>().await.map_err(|_| error(StatusCode::BAD_GATEWAY, "invalid series response"))
@@ -295,7 +305,10 @@ async fn video_detail(State(s): State<MeloloState>, headers: HeaderMap, Path(ser
     if !valid_id(&series_id) { return Err(error(StatusCode::BAD_REQUEST, "invalid series id")); }
     let body = json!({"series_id": series_id, "content_type": 0});
     let response = s.http.post(format!("{API_BASE}/novel/player/video_detail/v1/"))
-        .query(&app_params("en", "ID")).json(&body).send().await
+        .query(&app_params("en", "ID"))
+        .json(&body)
+        .timeout(std::time::Duration::from_secs(20))
+        .send().await
         .map_err(|_| error(StatusCode::BAD_GATEWAY, "Melolo app API unavailable"))?;
     if !response.status().is_success() { return Err(error(StatusCode::BAD_GATEWAY, "Melolo app API returned an error")); }
     Ok(Json(response.json::<Value>().await.map_err(|_| error(StatusCode::BAD_GATEWAY, "invalid video detail response"))?))
