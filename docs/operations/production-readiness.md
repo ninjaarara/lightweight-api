@@ -26,7 +26,7 @@ This repository contains application code and deployment templates. A successful
 
 ## 3. Runtime and resource limits
 
-- [ ] Install the pinned Rust and Node.js runtime/build dependencies used by the release process.
+- [ ] Pin the toolchain and dependency graph for the release; generate and commit Cargo.lock and the frontend package lockfile, then use locked/frozen install modes in CI and deployment.
 - [ ] Build the Rust binary and Next.js frontend from the same source revision.
 - [ ] Install the hardened systemd units and confirm both services run as the unprivileged account.
 - [ ] Set a connection-pool size appropriate for PostgreSQL's connection budget and the number of API replicas.
@@ -40,7 +40,7 @@ This repository contains application code and deployment templates. A successful
 - [ ] Configure an Alertmanager receiver outside the repository; keep webhook credentials outside Git.
 - [ ] Route API availability, 5xx, p95 latency, database pool saturation, exporter health, memory and disk alerts to an operator.
 - [ ] Confirm the Admin monitoring page shows current API and host telemetry.
-- [ ] Review Nginx security events and CrowdSec decisions; begin CrowdSec in detection-only mode before enabling a bouncer.
+- [ ] Review Nginx security events. If CrowdSec is enabled, begin in detection-only mode before enabling a bouncer.
 
 ## 5. Backup and disaster recovery
 
