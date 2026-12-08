@@ -17,6 +17,8 @@ Current application metrics:
 
 Routes use Axum's matched route template, not raw URL paths. Do not add user IDs, IP addresses, tokens, query strings or other unbounded values as metric labels.
 
+Nginx generates an `X-Request-ID` for each proxied request, returns it to the caller, and forwards it through the Admin BFF to Rust. Rust includes the ID, HTTP method and normalized route in its request trace span. Use the response header to correlate a client report with application logs; a request ID is a diagnostic identifier, never an authentication credential.
+
 Prometheus can derive latency quantiles from the histogram buckets. For example, use `histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m])) )` for a service-wide p95 estimate.
 
 ## Scraping
