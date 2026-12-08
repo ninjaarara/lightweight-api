@@ -105,7 +105,7 @@ fn authorized(headers: &HeaderMap, expected: &str) -> bool {
     let Some(token) = value.strip_prefix("Bearer ") else { return false };
     token.as_bytes().ct_eq(expected.as_bytes()).into()
 }
-async fn require_internal_admin(State(state): State<AppState>, request: Request, next: Next) -> Response {
+async fn require_internal_admin(State(state): State<AppState>, mut request: Request, next: Next) -> Response {
     let headers = request.headers();
     if !authorized(headers, state.admin_token.as_str()) {
         return err(StatusCode::UNAUTHORIZED, "unauthorized").into_response();
@@ -118,9 +118,9 @@ async fn require_internal_admin(State(state): State<AppState>, request: Request,
     });
     let Some(session) = session else { return err(StatusCode::UNAUTHORIZED, "unauthorized").into_response(); };
     let session_hash = auth::digest(&session);
-    let valid = if request.method() == Method::GET || request.method() == Method::HEAD || request.method() == Method::OPTIONS {
-        sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM app.admin_sessions WHERE token_hash=$1 AND expires_at > now())")
-            .bind(&session_hash).fetch_one(&state.db).await
+    let admin_id = if request.method() == Method::GET || request.method() == Method::HEAD || request.method() == Method::OPTIONS {
+        sqlx::query_scalar::<_, Uuid>("SELECT admin_id FROM app.admin_sessions WHERE token_hash=$1 AND expires_at > now()")
+            .bind(&session_hash).fetch_optional(&state.db).await
     } else {
         let csrf_cookie = headers.get(COOKIE).and_then(|value| value.to_str().ok()).and_then(|cookies| {
             cookies.split(';').find_map(|part| {
@@ -136,12 +136,20 @@ async fn require_internal_admin(State(state): State<AppState>, request: Request,
             return err(StatusCode::FORBIDDEN, "csrf validation failed").into_response();
         }
         let csrf_hash = auth::digest(&csrf_cookie);
-        sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM app.admin_sessions WHERE token_hash=$1 AND csrf_hash=$2 AND expires_at > now())")
-            .bind(&session_hash).bind(&csrf_hash).fetch_one(&state.db).await
+        sqlx::query_scalar::<_, Uuid>("SELECT admin_id FROM app.admin_sessions WHERE token_hash=$1 AND csrf_hash=$2 AND expires_at > now()")
+            .bind(&session_hash).bind(&csrf_hash).fetch_optional(&state.db).await
     };
-    match valid {
-        Ok(true) => next.run(request).await,
-        Ok(false) => err(StatusCode::UNAUTHORIZED, "unauthorized").into_response(),
+    match admin_id {
+        Ok(Some(admin_id)) => {
+            // Overwrite any client-supplied actor header with the identity
+            // derived from the validated server-side session.
+            request.headers_mut().insert(
+                "x-admin-actor",
+                admin_id.to_string().parse().expect("UUID is a valid header value"),
+            );
+            next.run(request).await
+        }
+        Ok(None) => err(StatusCode::UNAUTHORIZED, "unauthorized").into_response(),
         Err(_) => err(StatusCode::INTERNAL_SERVER_ERROR, "session validation unavailable").into_response(),
     }
 }
