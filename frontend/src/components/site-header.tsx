@@ -19,9 +19,7 @@ export function SiteHeader() {
     document.documentElement.dataset.theme = preferred;
   }, []);
 
-  useEffect(() => {
-    setMenuOpen(false);
-  }, [pathname]);
+  useEffect(() => setMenuOpen(false), [pathname]);
 
   function toggleTheme() {
     const next = theme === "dark" ? "light" : "dark";
@@ -31,18 +29,15 @@ export function SiteHeader() {
   }
 
   const publicLinks = [
-    { href: "/#features", label: "Platform" },
+    { href: "/#services", label: "Services" },
     { href: "/docs/", label: "Documentation" },
     { href: "/docs/api-reference/", label: "API Reference" },
-    { href: "/admin/", label: "Admin" },
   ];
-
   const adminLinks = [
     { href: "/admin/", label: "Dashboard" },
     { href: "/docs/", label: "Documentation" },
     { href: "/", label: "Public website" },
   ];
-
   const links = isAdmin ? adminLinks : publicLinks;
 
   return (
@@ -51,7 +46,7 @@ export function SiteHeader() {
         {isLogin ? <span className="header-spacer" /> : (
           <a className="brand" href={isAdmin ? "/admin/" : "/"} aria-label="Lightweight API home">
             <span className="brand-mark">L</span>
-            <span>Lightweight API<small>{isAdmin ? "CONTROL PLANE" : "PLATFORM"}</small></span>
+            <span>Lightweight API<small>{isAdmin ? "CONTROL PLANE" : "API PLATFORM"}</small></span>
           </a>
         )}
         {!isLogin && (
@@ -71,13 +66,7 @@ export function SiteHeader() {
             </a>
           )}
           {!isLogin && (
-            <button
-              className="mobile-menu-toggle"
-              type="button"
-              aria-label={menuOpen ? "Close navigation" : "Open navigation"}
-              aria-expanded={menuOpen}
-              onClick={() => setMenuOpen((open) => !open)}
-            >
+            <button className="mobile-menu-toggle" type="button" aria-label={menuOpen ? "Close navigation" : "Open navigation"} aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>
               <span>{menuOpen ? "×" : "☰"}</span>
             </button>
           )}
