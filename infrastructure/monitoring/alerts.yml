@@ -37,6 +37,38 @@ groups:
           summary: API p95 latency exceeds one second
           description: Tune this threshold to the service's actual latency objective.
 
+      - alert: LightweightApiDatabasePoolSaturated
+        expr: |
+          (
+            clamp_min(db_pool_connections_size - db_pool_connections_idle, 0)
+            /
+            clamp_min(db_pool_connections_size, 1)
+          ) > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: PostgreSQL connection pool is more than 90 percent busy
+          description: Review slow queries, connection leaks and DATABASE_MAX_CONNECTIONS before increasing the pool limit.
+
+      - alert: LightweightApiNodeExporterDown
+        expr: up{job="node"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Node Exporter scrape target is unavailable
+          description: Host CPU, memory, filesystem and network telemetry is unavailable.
+
+      - alert: LightweightApiNginxExporterDown
+        expr: up{job="nginx"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Nginx Exporter scrape target is unavailable
+          description: Nginx request and connection telemetry is unavailable.
+
       - alert: LightweightApiHostMemoryLow
         expr: |
           100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 90
