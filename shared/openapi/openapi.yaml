@@ -59,7 +59,7 @@ paths:
       responses:
         "200": { description: Current administrator }
         "401": { description: Missing, expired or invalid session }
-  /api/v1/auth/verify-csrf:
+  /api/v1/auth/verify:
     post:
       security:
         - sessionCookie: []
