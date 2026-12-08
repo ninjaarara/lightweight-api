@@ -147,7 +147,7 @@ async fn categories(State(s): State<MeloloState>, headers: HeaderMap) -> Result<
 }
 
 async fn search(State(s): State<MeloloState>, headers: HeaderMap, Query(p): Query<SearchQuery>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_auth(&headers, &s)?;
+    check_auth(&headers, &s).await?;
     let query = p.q.trim();
     if query.is_empty() || query.len() > 120 { return Err(error(StatusCode::BAD_REQUEST, "q must be 1-120 characters")); }
     let mut q = app_params(p.language.as_deref().unwrap_or("en"), p.region.as_deref().unwrap_or("ID"));
@@ -161,7 +161,7 @@ async fn search(State(s): State<MeloloState>, headers: HeaderMap, Query(p): Quer
 }
 
 async fn catalog(State(s): State<MeloloState>, headers: HeaderMap, Query(p): Query<CatalogQuery>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_auth(&headers, &s)?;
+    check_auth(&headers, &s).await?;
     let response = s.http.get(format!("{CATALOG_BASE}/sitemap/movie.xml"))
         .header("User-Agent", UA)
         .timeout(std::time::Duration::from_secs(20))
@@ -230,13 +230,13 @@ async fn series_data(s: &MeloloState, slug: &str, language: &str, episode_id: Op
 }
 
 async fn series(State(s): State<MeloloState>, headers: HeaderMap, Path(slug): Path<String>, Query(p): Query<LanguageQuery>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_auth(&headers, &s)?;
+    check_auth(&headers, &s).await?;
     if !valid_slug(&slug) { return Err(error(StatusCode::BAD_REQUEST, "invalid series slug")); }
     Ok(Json(series_data(&s, &slug, p.language.as_deref().unwrap_or("id"), None).await?))
 }
 
 async fn episodes(State(s): State<MeloloState>, headers: HeaderMap, Path(slug): Path<String>, Query(p): Query<LanguageQuery>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_auth(&headers, &s)?;
+    check_auth(&headers, &s).await?;
     if !valid_slug(&slug) { return Err(error(StatusCode::BAD_REQUEST, "invalid series slug")); }
     let data = series_data(&s, &slug, p.language.as_deref().unwrap_or("id"), None).await?;
     let info = data.get("data").and_then(Value::as_array).and_then(|a| a.first()).cloned().unwrap_or(Value::Null);
@@ -287,7 +287,7 @@ async fn stream(
     Path((slug, episode_id)): Path<(String, String)>,
     Query(p): Query<LanguageQuery>,
 ) -> Result<Response<Body>, (StatusCode, Json<Value>)> {
-    check_auth(&headers, &s)?;
+    check_auth(&headers, &s).await?;
     if !valid_slug(&slug) || !valid_id(&episode_id) {
         return Err(error(StatusCode::BAD_REQUEST, "invalid slug or episode id"));
     }
@@ -341,21 +341,21 @@ async fn stream(
 }
 
 async fn book_detail(State(s): State<MeloloState>, headers: HeaderMap, Path(book_id): Path<String>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_auth(&headers, &s)?;
+    check_auth(&headers, &s).await?;
     if !valid_id(&book_id) { return Err(error(StatusCode::BAD_REQUEST, "invalid book id")); }
     let q = app_params("en", "ID").into_iter().chain([("book_id", book_id)]).collect::<Vec<_>>();
     Ok(Json(upstream_json(&s, &format!("{API_BASE}/i18n_novel/book/books/detail/"), &q, false).await?))
 }
 
 async fn directory(State(s): State<MeloloState>, headers: HeaderMap, Path(book_id): Path<String>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_auth(&headers, &s)?;
+    check_auth(&headers, &s).await?;
     if !valid_id(&book_id) { return Err(error(StatusCode::BAD_REQUEST, "invalid book id")); }
     let q = app_params("en", "ID").into_iter().chain([("book_id", book_id)]).collect::<Vec<_>>();
     Ok(Json(upstream_json(&s, &format!("{API_BASE}/i18n_novel/book/directory/info/v1/"), &q, false).await?))
 }
 
 async fn video_detail(State(s): State<MeloloState>, headers: HeaderMap, Path(series_id): Path<String>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_auth(&headers, &s)?;
+    check_auth(&headers, &s).await?;
     if !valid_id(&series_id) { return Err(error(StatusCode::BAD_REQUEST, "invalid series id")); }
     let body = json!({"series_id": series_id, "content_type": 0});
     let response = s.http.post(format!("{API_BASE}/novel/player/video_detail/v1/"))
