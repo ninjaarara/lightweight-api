@@ -2,313 +2,683 @@ openapi: 3.1.0
 info:
   title: Lightweight API — Private Admin
   version: 0.1.0
-  description: Private, loopback-only Admin API. Never publish this document as the public API contract or expose the listener through Nginx.
+  summary: Loopback-only administrative API
+  description: |
+    Private Rust Admin API. The listener binds to loopback and is not intended
+    for direct browser or public Internet access. The Next.js same-origin BFF
+    is the supported browser entry point.
+
+    Most administrative routes require BOTH the server-side bootstrap Bearer
+    token and a valid lapi_session cookie. State-changing routes additionally
+    require X-CSRF-Token matching the lapi_csrf cookie and active database
+    session. Login is unauthenticated; /auth/me, /auth/verify and /auth/logout
+    use the session/CSRF checks described on each operation.
 servers:
   - url: http://127.0.0.1:8082/internal/admin/v1
+    description: Private loopback listener
+tags:
+  - name: Authentication
+  - name: Resources
+  - name: Administration
+  - name: API Security
 security:
   - bearerAuth: []
     sessionCookie: []
 paths:
   /auth/login:
     post:
+      tags: [Authentication]
+      operationId: adminLogin
+      summary: Authenticate an administrator
+      description: Creates an eight-hour administrator session and CSRF token; sets session and CSRF cookies.
       security: []
-      summary: BFF-only administrator login; creates HttpOnly session and CSRF cookies
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [username, password]
-              properties:
-                username: { type: string, minLength: 1, maxLength: 80 }
-                password: { type: string, format: password, minLength: 1, maxLength: 1024 }
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+            example: { username: operator, password: "correct horse battery staple" }
       responses:
-        "200": { description: Authenticated; sets session and CSRF cookies }
-        "401": { description: Invalid credentials }
+        "200":
+          description: Authenticated; sets lapi_session and lapi_csrf cookies
+          headers:
+            Set-Cookie:
+              description: Two Set-Cookie headers are emitted.
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoginResponse" }
+              example:
+                user:
+                  id: 8f9e1b7a-8b2e-4c2e-9f1a-4d5e6f708192
+                  username: operator
+                  role: admin
+                csrf_token: 6f4e2d1c0b9a887766554433221100aa
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
   /auth/me:
     get:
+      tags: [Authentication]
+      operationId: getCurrentAdmin
+      summary: Return current administrator identity
       security:
         - sessionCookie: []
-      summary: Return the current administrator identity
       responses:
-        "200": { description: Current administrator }
-        "401": { description: Missing, expired or invalid session }
+        "200":
+          description: Current administrator identity
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminIdentity" }
+              example:
+                id: 8f9e1b7a-8b2e-4c2e-9f1a-4d5e6f708192
+                username: operator
+                role: admin
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
   /auth/verify:
     post:
+      tags: [Authentication]
+      operationId: verifyAdminCsrf
+      summary: Verify CSRF token for the active session
+      description: The CSRF cookie and X-CSRF-Token header must match and their digest must match the active session.
       security:
         - sessionCookie: []
-      summary: Verify the CSRF token for the active session
       parameters:
-        - in: header
-          name: X-CSRF-Token
-          required: true
-          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfHeader"
       responses:
         "204": { description: CSRF token is valid }
-        "403": { description: CSRF validation failed }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
   /auth/logout:
     post:
+      tags: [Authentication]
+      operationId: adminLogout
+      summary: Revoke current administrator session
       security:
         - sessionCookie: []
-      summary: Revoke the current administrator session
       parameters:
-        - in: header
-          name: X-CSRF-Token
-          required: true
-          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfHeader"
       responses:
-        "204": { description: Session revoked and cookies expired }
-        "403": { description: CSRF validation failed }
+        "204":
+          description: Session revoked and both cookies expired
+          headers:
+            Set-Cookie:
+              description: Expired lapi_session and lapi_csrf cookies.
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
   /auth/password:
     post:
-      summary: Change the administrator password and revoke other sessions
+      tags: [Authentication]
+      operationId: changeAdminPassword
+      summary: Change administrator password
+      description: Verifies the current password, stores a new Argon2id hash and revokes all other active sessions.
       parameters:
-        - in: header
-          name: X-CSRF-Token
-          required: true
-          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfHeader"
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [current_password, new_password]
-              properties:
-                current_password: { type: string, format: password }
-                new_password: { type: string, format: password, minLength: 12, maxLength: 1024 }
+            schema: { $ref: "#/components/schemas/ChangePasswordRequest" }
       responses:
         "204": { description: Password updated }
-        "403": { description: Current password or CSRF validation failed }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
   /resources:
     get:
-      summary: List resources with bounded offset pagination and allowlisted sorting
+      tags: [Resources]
+      operationId: listResources
+      summary: List resources
+      description: |
+        Returns a JSON array (not a pagination envelope). limit defaults to
+        50 and is clamped to 1–100; offset defaults to 0 and negative values
+        become 0. q is a case-insensitive prefix match; wildcard characters
+        %, _ and backslash are rejected. sort_by is allowlisted to name or
+        created_at; sort_order to asc or desc.
       parameters:
-        - in: query
-          name: limit
+        - name: limit
+          in: query
           schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
-        - in: query
-          name: offset
+        - name: offset
+          in: query
           schema: { type: integer, minimum: 0, default: 0 }
-        - in: query
-          name: q
+        - name: q
+          in: query
+          description: Optional case-insensitive name prefix, max 160 characters; %, _ and backslash are not allowed.
           schema: { type: string, maxLength: 160 }
-        - in: query
-          name: sort_by
+        - name: sort_by
+          in: query
           schema: { type: string, enum: [created_at, name], default: created_at }
-        - in: query
-          name: sort_order
+        - name: sort_order
+          in: query
           schema: { type: string, enum: [asc, desc], default: desc }
       responses:
-        "200": { description: Resource list }
-        "401": { description: Unauthorized }
+        "200":
+          description: Resource array
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Resource" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
     post:
+      tags: [Resources]
+      operationId: createResource
       summary: Create a resource
       parameters:
-        - in: header
-          name: X-CSRF-Token
-          required: true
-          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfHeader"
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              $ref: "#/components/schemas/ResourceInput"
+            schema: { $ref: "#/components/schemas/CreateResourceRequest" }
+            example: { name: Example integration, data: { environment: staging, enabled: true } }
       responses:
-        "201": { description: Created resource }
-        "400": { description: Invalid input }
+        "201":
+          description: Created resource
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Resource" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
   /resources/{id}:
     parameters:
-      - in: path
-        name: id
-        required: true
-        schema: { type: string, format: uuid }
+      - $ref: "#/components/parameters/UuidPath"
     patch:
+      tags: [Resources]
+      operationId: updateResource
       summary: Partially update a resource
+      description: At least one of name or data must be supplied. Omitted fields remain unchanged.
       parameters:
-        - in: header
-          name: X-CSRF-Token
-          required: true
-          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfHeader"
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              $ref: "#/components/schemas/ResourceInput"
+            schema: { $ref: "#/components/schemas/UpdateResourceRequest" }
       responses:
-        "200": { description: Updated resource }
-        "404": { description: Not found }
+        "200":
+          description: Updated resource
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Resource" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
     delete:
+      tags: [Resources]
+      operationId: deleteResource
       summary: Delete a resource
       parameters:
-        - in: header
-          name: X-CSRF-Token
-          required: true
-          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfHeader"
       responses:
-        "204": { description: Deleted }
-        "404": { description: Not found }
+        "204": { description: Resource deleted; no response body }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
   /admin/overview:
     get:
+      tags: [Administration]
+      operationId: getAdminOverview
       summary: Administrator overview
       responses:
-        "200": { description: Resource totals and database status }
+        "200":
+          description: Resource count and database status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminOverview" }
+              example: { resources: 42, database: connected }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
   /admin/audit:
     get:
+      tags: [Administration]
+      operationId: listAdminAuditEvents
       summary: List recent administrator audit events
+      description: Returns an array ordered newest first; limit defaults to 50 and is clamped to 1–100.
       parameters:
-        - in: query
-          name: limit
+        - name: limit
+          in: query
           schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
       responses:
-        "200": { description: Recent audit events }
+        "200":
+          description: Audit event array
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AuditEvent" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
   /admin/monitoring:
     get:
-      summary: Application request, latency and database pool telemetry
+      tags: [Administration]
+      operationId: getAdminMonitoring
+      summary: Application request and database-pool telemetry
       responses:
-        "200": { description: Request totals, in-flight count, latency and status distribution }
+        "200":
+          description: In-process request and latency telemetry
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MonitoringResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
   /admin/host-metrics:
     get:
+      tags: [Administration]
+      operationId: getAdminHostMetrics
       summary: Host telemetry from private Prometheus
+      description: Metric values may be null when the corresponding Prometheus series is unavailable.
       responses:
-        "200": { description: Host CPU, memory, filesystem, network and Nginx metrics }
+        "200":
+          description: Host and Nginx telemetry
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HostMetricsResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
   /admin/sessions:
     get:
+      tags: [Administration]
+      operationId: listAdminSessions
       summary: List active administrator sessions
       responses:
-        "200": { description: Active sessions with current-session marker }
+        "200":
+          description: Active sessions for the current administrator
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AdminSession" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
   /admin/sessions/{id}:
     parameters:
-      - in: path
-        name: id
-        required: true
-        schema: { type: string, format: uuid }
+      - $ref: "#/components/parameters/UuidPath"
     delete:
+      tags: [Administration]
+      operationId: revokeAdminSession
       summary: Revoke another administrator session
+      description: The current session cannot be revoked through this operation.
       parameters:
-        - in: header
-          name: X-CSRF-Token
-          required: true
-          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfHeader"
       responses:
         "204": { description: Session revoked }
-        "404": { description: Session not found or current session }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
   /settings/security:
     get:
-      summary: Read Public API key-authentication policy
+      tags: [API Security]
+      operationId: getPublicApiSecuritySettings
+      summary: Read Public API key policy
       responses:
-        "200": { description: Current policy, including api_key_required }
+        "200":
+          description: Current API-key enforcement policy
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SecuritySettings" }
+              example: { api_key_required: true }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
     patch:
-      summary: Enable or disable API key authentication for public service routes
+      tags: [API Security]
+      operationId: updatePublicApiSecuritySettings
+      summary: Enable or disable Public API key enforcement
+      description: Affects public Melolo service routes only; does not change private Admin authentication.
       parameters:
-        - in: header
-          name: X-CSRF-Token
-          required: true
-          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfHeader"
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [api_key_required]
-              properties:
-                api_key_required: { type: boolean }
+            schema: { $ref: "#/components/schemas/SecuritySettings" }
+            example: { api_key_required: false }
       responses:
-        "204": { description: Policy updated and audited }
+        "204": { description: Policy updated and audit event recorded }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
   /settings/api-keys:
     get:
-      summary: List managed API keys without returning secret material
+      tags: [API Security]
+      operationId: listManagedApiKeys
+      summary: List managed API keys
+      description: Returns metadata only; plaintext key material and hashes are never returned.
       responses:
-        "200": { description: API key metadata }
+        "200":
+          description: API key metadata array
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ApiKeyMetadata" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
     post:
-      summary: Create a managed API key; the plaintext secret is returned once
+      tags: [API Security]
+      operationId: createManagedApiKey
+      summary: Create a managed API key
+      description: Plaintext secret is returned once. The database stores only its SHA-256 digest.
       parameters:
-        - in: header
-          name: X-CSRF-Token
-          required: true
-          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfHeader"
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [name]
-              properties:
-                name: { type: string, minLength: 1, maxLength: 100 }
+            schema: { $ref: "#/components/schemas/CreateApiKeyRequest" }
+            example: { name: Production integration }
       responses:
-        "201": { description: Created key and one-time secret }
+        "201":
+          description: Created key and one-time plaintext secret
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreatedApiKey" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
   /settings/api-keys/{id}:
     parameters:
-      - in: path
-        name: id
-        required: true
-        schema: { type: string, format: uuid }
+      - $ref: "#/components/parameters/UuidPath"
     patch:
+      tags: [API Security]
+      operationId: updateManagedApiKey
       summary: Enable or disable a managed API key
+      description: Revoked keys cannot be re-enabled.
       parameters:
-        - in: header
-          name: X-CSRF-Token
-          required: true
-          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfHeader"
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [enabled]
-              properties:
-                enabled: { type: boolean }
+            schema: { $ref: "#/components/schemas/UpdateApiKeyRequest" }
+            example: { enabled: false }
       responses:
         "204": { description: Key status updated }
-        "404": { description: Key not found or revoked }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
     delete:
+      tags: [API Security]
+      operationId: revokeManagedApiKey
       summary: Permanently revoke a managed API key
       parameters:
-        - in: header
-          name: X-CSRF-Token
-          required: true
-          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfHeader"
       responses:
         "204": { description: Key revoked }
-        "404": { description: Key not found or already revoked }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
   /settings/api-keys/{id}/rotate:
     parameters:
-      - in: path
-        name: id
-        required: true
-        schema: { type: string, format: uuid }
+      - $ref: "#/components/parameters/UuidPath"
     post:
-      summary: Rotate a managed key and return its new secret once
+      tags: [API Security]
+      operationId: rotateManagedApiKey
+      summary: Rotate a managed API key
+      description: Invalidates the previous secret and returns the new plaintext secret once.
       parameters:
-        - in: header
-          name: X-CSRF-Token
-          required: true
-          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfHeader"
       responses:
-        "200": { description: New key secret; prior secret is invalidated }
+        "200":
+          description: New secret and enabled key status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RotatedApiKey" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
 components:
-  schemas:
-    ResourceInput:
-      type: object
-      properties:
-        name: { type: string, minLength: 1, maxLength: 160 }
-        data: {}
-    ApiError:
-      type: object
-      required: [error]
-      properties:
-        error: { type: string }
   securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Server-side ADMIN_API_TOKEN required by the private Admin API middleware.
     sessionCookie:
       type: apiKey
       in: cookie
       name: lapi_session
-    bearerAuth:
-      type: http
-      scheme: bearer
+      description: Eight-hour administrator session cookie.
+  parameters:
+    CsrfHeader:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      description: Must match the lapi_csrf cookie and active session CSRF digest.
+      schema: { type: string, minLength: 1 }
+    UuidPath:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  schemas:
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error: { type: string }
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [username, password]
+      properties:
+        username: { type: string, minLength: 1, maxLength: 80 }
+        password: { type: string, format: password, minLength: 1, maxLength: 1024 }
+    AdminIdentity:
+      type: object
+      additionalProperties: false
+      required: [id, username, role]
+      properties:
+        id: { type: string, format: uuid }
+        username: { type: string }
+        role: { type: string }
+    LoginResponse:
+      type: object
+      additionalProperties: false
+      required: [user, csrf_token]
+      properties:
+        user: { $ref: "#/components/schemas/AdminIdentity" }
+        csrf_token: { type: string }
+    ChangePasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [current_password, new_password]
+      properties:
+        current_password: { type: string, format: password }
+        new_password: { type: string, format: password, minLength: 12, maxLength: 1024 }
+    Resource:
+      type: object
+      additionalProperties: false
+      required: [id, name, data, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        data: {}
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CreateResourceRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 160 }
+        data:
+          description: Arbitrary JSON value; defaults to an empty object when omitted.
+    UpdateResourceRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 1, maxLength: 160 }
+        data: { description: Arbitrary JSON value. }
+    AdminOverview:
+      type: object
+      additionalProperties: false
+      required: [resources, database]
+      properties:
+        resources: { type: integer, minimum: 0 }
+        database: { type: string, const: connected }
+    AuditEvent:
+      type: object
+      additionalProperties: true
+      required: [id, event_type, created_at, metadata]
+      properties:
+        id: { type: string, format: uuid }
+        event_type: { type: string }
+        created_at: { type: string, format: date-time }
+        username: { type: [string, "null"] }
+        metadata: {}
+    MonitoringLatency:
+      type: object
+      additionalProperties: false
+      required: [average_ms, p50_ms, p95_ms, p99_ms, observations]
+      properties:
+        average_ms: { type: [number, "null"], minimum: 0 }
+        p50_ms: { type: [number, "null"], minimum: 0 }
+        p95_ms: { type: [number, "null"], minimum: 0 }
+        p99_ms: { type: [number, "null"], minimum: 0 }
+        observations: { type: integer, minimum: 0 }
+    DatabasePool:
+      type: object
+      additionalProperties: false
+      required: [size, idle]
+      properties:
+        size: { type: integer, minimum: 0 }
+        idle: { type: integer, minimum: 0 }
+    MonitoringResponse:
+      type: object
+      additionalProperties: false
+      required: [generated_at, request_total, requests_in_flight, latency, status_counts, database_pool]
+      properties:
+        generated_at: { type: integer, minimum: 0, description: Unix timestamp in seconds. }
+        request_total: { type: integer, minimum: 0 }
+        requests_in_flight: { type: integer }
+        latency: { $ref: "#/components/schemas/MonitoringLatency" }
+        status_counts:
+          type: object
+          additionalProperties: { type: integer, minimum: 0 }
+          description: Counts grouped by HTTP status class, such as 2xx or 5xx.
+        database_pool: { $ref: "#/components/schemas/DatabasePool" }
+    HostMetricsResponse:
+      type: object
+      additionalProperties: false
+      required: [configured, generated_at]
+      properties:
+        configured: { type: boolean }
+        available: { type: boolean }
+        generated_at: { type: integer, minimum: 0, description: Unix timestamp in seconds. }
+        message: { type: string }
+        cpu_usage_percent: { type: [number, "null"] }
+        memory_used_percent: { type: [number, "null"] }
+        filesystem_used_percent: { type: [number, "null"] }
+        network_receive_bytes_per_second: { type: [number, "null"] }
+        network_transmit_bytes_per_second: { type: [number, "null"] }
+        nginx_requests_per_second: { type: [number, "null"] }
+        nginx_connections_active: { type: [number, "null"] }
+        nginx_connections_waiting: { type: [number, "null"] }
+    AdminSession:
+      type: object
+      additionalProperties: false
+      required: [id, created_at, expires_at, last_seen_at, user_agent, current]
+      properties:
+        id: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        last_seen_at: { type: [string, "null"], format: date-time }
+        user_agent: { type: [string, "null"] }
+        current: { type: boolean }
+    SecuritySettings:
+      type: object
+      additionalProperties: false
+      required: [api_key_required]
+      properties:
+        api_key_required: { type: boolean }
+    ApiKeyMetadata:
+      type: object
+      additionalProperties: false
+      required: [id, name, key_prefix, status, created_at, last_used_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        key_prefix: { type: string }
+        status: { type: string, enum: [enabled, disabled, revoked] }
+        created_at: { type: [string, "null"], format: date-time }
+        last_used_at: { type: [string, "null"], format: date-time }
+    CreateApiKeyRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+    CreatedApiKey:
+      type: object
+      additionalProperties: false
+      required: [id, name, key_prefix, status, api_key]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        key_prefix: { type: string }
+        status: { type: string, const: enabled }
+        api_key: { type: string, writeOnly: true, description: Plaintext secret shown only once. }
+    UpdateApiKeyRequest:
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
+    RotatedApiKey:
+      type: object
+      additionalProperties: false
+      required: [id, key_prefix, api_key, status]
+      properties:
+        id: { type: string, format: uuid }
+        key_prefix: { type: string }
+        api_key: { type: string, writeOnly: true, description: New plaintext secret shown only once. }
+        status: { type: string, const: enabled }
+  responses:
+    BadRequest:
+      description: Invalid request input
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: "name must be 1-160 characters" }
+    Unauthorized:
+      description: Missing or invalid bootstrap Bearer token or administrator session
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: unauthorized }
+    Forbidden:
+      description: CSRF validation failed or current password is incorrect
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: "csrf validation failed" }
+    NotFound:
+      description: Requested resource, session or API key was not found
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: "resource not found" }
+    InternalServerError:
+      description: Database, session, audit or internal operation failed
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: "database unavailable" }
