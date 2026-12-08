@@ -6,7 +6,9 @@ Application, proxy and host metrics are collected separately. Keep all exporter 
 |---|---:|---|
 | Rust API | `127.0.0.1:8080/metrics` | API request volume, latency, in-flight requests, SQL pool |
 | API Nginx stub_status | `127.0.0.1:18084` | API reverse-proxy connections and requests |
-| Nginx Exporter | `127.0.0.1:9113` | Converts Nginx status to Prometheus metrics |
+| Gateway Nginx stub_status | `127.0.0.1:18085` | Public gateway connections and requests |
+| API Nginx Exporter | `127.0.0.1:9113` | Converts API Nginx status to Prometheus metrics |
+| Gateway Nginx Exporter | `127.0.0.1:9114` | Converts gateway status to Prometheus metrics |
 | Node Exporter | `127.0.0.1:9100` | Host CPU, memory, filesystem and network |
 | Prometheus | `127.0.0.1:9090` | Scraping, time-series storage and alert evaluation |
 
@@ -51,14 +53,14 @@ The API instance binds only to `127.0.0.1:18082`; its private status endpoint is
 3. Install `infrastructure/systemd/nginx-exporter.service` as `/etc/systemd/system/nginx-exporter.service`.
 4. Copy `infrastructure/monitoring/exporters/nginx-exporter.env.example` to `/etc/default/nginx-prometheus-exporter`.
 
-The supplied environment example scrapes the dedicated API Nginx status endpoint:
+The API exporter scrapes the dedicated API Nginx status endpoint:
 
 ```ini
 NGINX_SCRAPE_URI=http://127.0.0.1:18084/nginx_status
 EXPORTER_LISTEN_ADDRESS=127.0.0.1:9113
 ```
 
-If you change either listener, update both the environment file and Prometheus target. Do not expose the status endpoint or exporter publicly.
+If you change either listener, update both the environment file and Prometheus target. Do not expose either status endpoint or exporter publicly.
 
 ## Install Prometheus
 
@@ -76,7 +78,7 @@ After installing the binaries, environment file and systemd units:
 
 ```sh
 sudo systemctl daemon-reload
-sudo systemctl enable --now node-exporter.service nginx-exporter.service prometheus.service
+sudo systemctl enable --now node-exporter.service nginx-exporter.service nginx-gateway-exporter.service prometheus.service
 ```
 
 Set `PROMETHEUS_URL=http://127.0.0.1:9090` in the Rust API environment file (for this deployment: `/etc/lightweight-api/api.env`). Restart the Rust API only if this environment value was added or changed.
@@ -95,6 +97,8 @@ Required migration sequence:
 6. Copy the gateway config to `/etc/nginx-gateway/nginx.conf`; create `/var/log/nginx-gateway` and writable cache directories; install `infrastructure/systemd/nginx-gateway.service`.
 7. Validate the 9Router config and gateway config independently. Only after both pass should you schedule a controlled cutover of public port ownership.
 
+Copy `infrastructure/monitoring/exporters/nginx-gateway-exporter.env.example` to `/etc/default/nginx-gateway-prometheus-exporter` and install `infrastructure/systemd/nginx-gateway-exporter.service` as `/etc/systemd/system/nginx-gateway-exporter.service`. The gateway exporter scrapes `127.0.0.1:18085/nginx_status` and publishes metrics on `127.0.0.1:9114`.
+
 The gateway unit expects the existing host unit name `nginx-9router.service`. If the host uses a different unit name, adjust the `After=` and `Wants=` dependencies before enabling it. The gateway configuration is a deployment template, not permission to overwrite the live 9Router configuration. Keep a rollback copy and maintenance window available.
 
 ## Scrape targets
@@ -104,6 +108,7 @@ The sample `infrastructure/monitoring/prometheus/prometheus.yml` expects:
 - `lightweight-api` → `127.0.0.1:8080/metrics`
 - `node` → `127.0.0.1:9100/metrics`
 - `nginx-api` → `127.0.0.1:9113/metrics`
+- `nginx-gateway` → `127.0.0.1:9114/metrics`
 
 These are API/exporter scrape addresses, not the Nginx `stub_status` address. Configure the latter through `/etc/default/nginx-prometheus-exporter`.
 
@@ -118,8 +123,8 @@ Configure an Alertmanager receiver separately. Keep credentials and webhook URLs
 - Filesystem used: `100 * (1 - node_filesystem_avail_bytes / node_filesystem_size_bytes)`
 - Network receive rate: `rate(node_network_receive_bytes_total[5m])`
 - Network transmit rate: `rate(node_network_transmit_bytes_total[5m])`
-- API Nginx HTTP request rate: `sum(rate(nginx_http_requests_total[1m]))`
-- API Nginx active connections: `nginx_connections_active`
-- API Nginx waiting connections: `nginx_connections_waiting`
+- API Nginx HTTP request rate (gateway + API): `sum(rate(nginx_http_requests_total[1m]))`
+- Nginx active connections (gateway + API): `sum(nginx_connections_active)`
+- Nginx waiting connections (gateway + API): `sum(nginx_connections_waiting)`
 
 Use `rate()` for counters; raw counter values are cumulative totals, not current throughput.
