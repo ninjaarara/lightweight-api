@@ -117,7 +117,7 @@ async fn require_internal_admin(State(state): State<AppState>, request: Request,
     });
     let Some(session) = session else { return err(StatusCode::UNAUTHORIZED, "unauthorized").into_response(); };
     let session_hash = auth::digest(&session);
-    let valid = if matches!(*request.method(), Method::GET | Method::HEAD | Method::OPTIONS) {
+    let valid = if request.method() == Method::GET || request.method() == Method::HEAD || request.method() == Method::OPTIONS {
         sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM app.admin_sessions WHERE token_hash=$1 AND expires_at > now())")
             .bind(&session_hash).fetch_one(&state.db).await
     } else {
