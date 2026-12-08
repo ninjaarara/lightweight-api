@@ -37,11 +37,12 @@ The Rust listener and Next.js listener bind to loopback by default. PostgreSQL, 
 | **backend/src/main.rs** | Process bootstrap, configuration, shared application state, router composition, request metrics/tracing and graceful shutdown |
 | **backend/src/auth.rs** | Bootstrap administrator provisioning, login, session lifecycle, CSRF validation, password rotation, session revocation and audit transaction helper |
 | **backend/src/resources.rs** | Health/readiness/metrics endpoints, resource and admin HTTP handlers |
+| **backend/src/services/resources.rs** | Resource workflows, transaction boundaries and atomic audit orchestration |
 | **backend/src/repositories/resources.rs** | PostgreSQL persistence operations for generic resources |
 | **backend/src/melolo.rs** | Isolated unofficial upstream integration, bounded metadata reads, stream URL allowlisting and byte-range relay |
 | **backend/src/lib.rs** | Shared crate-level API version constant |
 
-The backend is organized by capability modules. Generic resource persistence is separated behind a repository; authentication, audit and admin telemetry still contain focused SQL queries in their owning modules. Expand the repository/service boundary as domain models, multiple persistence backends, or broader business workflows justify that additional abstraction.
+The backend is organized by capability modules. Resource HTTP handlers delegate to a service, which coordinates repository operations and audit writes in a single transaction. Authentication and admin telemetry still contain focused SQL queries in their owning modules; expand those boundaries as domain models, multiple persistence backends, or broader business workflows justify it.
 
 ## Frontend and authentication boundary
 
