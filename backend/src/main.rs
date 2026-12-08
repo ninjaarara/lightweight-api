@@ -690,12 +690,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     sqlx::migrate!("../database/migrations").run(&db).await?;
     provision_bootstrap_admin(&db).await?;
     let admin_token = Arc::new(admin_token);
-    let metrics = AppMetrics::new()?;
+    let app_metrics = AppMetrics::new()?;
     let state = AppState {
         db,
         admin_token: admin_token.clone(),
         cookie_secure: env::var("COOKIE_SECURE").map(|v| v != "false").unwrap_or(true),
-        metrics,
+        metrics: app_metrics,
         http: reqwest::Client::new(),
         prometheus_url: env::var("PROMETHEUS_URL").ok().filter(|value| !value.trim().is_empty()),
     };
