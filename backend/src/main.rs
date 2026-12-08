@@ -137,6 +137,21 @@ async fn record_audit(
         .await?;
     Ok(())
 }
+
+async fn record_audit_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    headers: &HeaderMap,
+    event_type: &str,
+    metadata: Value,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO app.admin_audit_events (admin_id, event_type, metadata) VALUES ($1, $2, $3)")
+        .bind(audit_actor(headers))
+        .bind(event_type)
+        .bind(metadata)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
 fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
     headers.get(COOKIE)?.to_str().ok()?.split(';').find_map(|part| {
         let (key, value) = part.trim().split_once('=')?;
@@ -387,37 +402,50 @@ async fn create_resource(State(s): State<AppState>, headers: HeaderMap, Json(inp
     require_admin(&headers, &s)?;
     let name = input.name.trim();
     if name.is_empty() || name.len() > 160 { return Err(err(StatusCode::BAD_REQUEST, "name must be 1-160 characters")); }
+    let mut tx = s.db.begin().await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database transaction failed"))?;
     let row = sqlx::query("INSERT INTO app.resources (name, data) VALUES ($1, $2) RETURNING jsonb_build_object('id', id, 'name', name, 'data', data, 'created_at', created_at) AS item")
-        .bind(name).bind(input.data).fetch_one(&s.db).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
+        .bind(name).bind(input.data).fetch_one(&mut *tx).await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
     let item: Value = row.get("item");
-    record_audit(&s.db, &headers, "resource.create", serde_json::json!({
+    record_audit_tx(&mut tx, &headers, "resource.create", serde_json::json!({
         "resource_id": item.get("id"),
         "resource_name": item.get("name")
     })).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "audit write failed"))?;
+    tx.commit().await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database transaction commit failed"))?;
     Ok((StatusCode::CREATED, Json(item)))
 }
 async fn update_resource(State(s): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>, Json(input): Json<UpdateResource>) -> ApiResult<Json<Value>> {
     require_admin(&headers, &s)?;
     if input.name.as_ref().is_some_and(|n| n.trim().is_empty() || n.len() > 160) { return Err(err(StatusCode::BAD_REQUEST, "name must be 1-160 characters")); }
+    let mut tx = s.db.begin().await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database transaction failed"))?;
     let row = sqlx::query("UPDATE app.resources SET name=COALESCE($2,name), data=COALESCE($3,data), updated_at=now() WHERE id=$1 RETURNING jsonb_build_object('id',id,'name',name,'data',data,'created_at',created_at,'updated_at',updated_at) AS item")
-        .bind(id).bind(input.name.map(|n| n.trim().to_owned())).bind(input.data).fetch_optional(&s.db).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?
+        .bind(id).bind(input.name.map(|n| n.trim().to_owned())).bind(input.data).fetch_optional(&mut *tx).await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "resource not found"))?;
     let item: Value = row.get("item");
-    record_audit(&s.db, &headers, "resource.update", serde_json::json!({
+    record_audit_tx(&mut tx, &headers, "resource.update", serde_json::json!({
         "resource_id": id,
         "resource_name": item.get("name")
     })).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "audit write failed"))?;
+    tx.commit().await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database transaction commit failed"))?;
     Ok(Json(item))
 }
 async fn delete_resource(State(s): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
     require_admin(&headers, &s)?;
-    let deleted = sqlx::query("DELETE FROM app.resources WHERE id=$1 RETURNING name").bind(id).fetch_optional(&s.db).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
+    let mut tx = s.db.begin().await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database transaction failed"))?;
+    let deleted = sqlx::query("DELETE FROM app.resources WHERE id=$1 RETURNING name")
+        .bind(id).fetch_optional(&mut *tx).await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
     let Some(row) = deleted else { return Err(err(StatusCode::NOT_FOUND, "resource not found")); };
     let name: String = row.try_get("name").map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
-    record_audit(&s.db, &headers, "resource.delete", serde_json::json!({
+    record_audit_tx(&mut tx, &headers, "resource.delete", serde_json::json!({
         "resource_id": id,
         "resource_name": name
     })).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "audit write failed"))?;
+    tx.commit().await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database transaction commit failed"))?;
     Ok(StatusCode::NO_CONTENT)
 }
 async fn admin_overview(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
