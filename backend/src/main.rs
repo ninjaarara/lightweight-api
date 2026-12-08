@@ -670,7 +670,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_state(state)
         .merge(melolo::router(admin_token))
         .layer(RequestBodyLimitLayer::new(1024 * 1024))
-        .layer(TraceLayer::new_for_http())
+        .layer(TraceLayer::new_for_http().make_span_with(|request: &Request| {
+            let route = request.extensions().get::<MatchedPath>()
+                .map(|matched| matched.as_str())
+                .unwrap_or("unmatched");
+            let request_id = request.headers().get("x-request-id")
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or("not-provided");
+            tracing::info_span!(
+                "http_request",
+                method = %request.method(),
+                route = %route,
+                request_id = %request_id
+            )
+        }))
         .layer(middleware::from_fn_with_state(request_metrics, track_http_metrics));
     let host = env::var("APP_HOST").unwrap_or_else(|_| "127.0.0.1".into());
     let port = env::var("APP_PORT").unwrap_or_else(|_| "8080".into()).parse::<u16>()?;
