@@ -10,21 +10,27 @@ Provider edge / CDN (optional)
         |
         v
 Nginx
-  |-- public pages and /admin/* ------> Next.js
-  |-- /api/admin/* -------------------> Next.js same-origin BFF
+  |-- public pages and /admin/* ------> Next.js :3000
+  |-- /api/admin/* -------------------> Next.js BFF :3000
   |-- /api/v1/* ----------------------> Rust public listener :8080
-  |-- /health ------------------------> Rust /health
-  |-- /metrics -----------------------> denied publicly
-  |-- /internal/admin/v1/* ----------> no public route (404)
+  |-- /health, /ready, /metrics ------> Rust public listener :8080
+  |-- /internal/admin/* --------------> denied (404)
   |
-  v
-Rust / Axum
-  |-- authentication and session handlers
-  |-- resource and admin handlers
-  |-- Melolo integration
-  |
-  v
-PostgreSQL
+  +--------------------------------------+
+                                         |
+                                         v
+                              Rust private Admin :8082
+                              (127.0.0.1 only; BFF upstream)
+                                |-- auth and sessions
+                                |-- resources and audit
+                                |-- admin monitoring
+                                         |
+                                         v
+                                    PostgreSQL
+
+Rust public listener :8080
+  |-- API identity and public integrations (Melolo)
+  |-- health, readiness and Prometheus metrics
 
 Prometheus <--- private scrape --- Rust /metrics, Node Exporter, Nginx Exporter
 ```
