@@ -35,6 +35,8 @@ headers, including `Content-Range`, `Accept-Ranges`, `Content-Length`,
 `ETag`, and `Last-Modified`. This allows compatible players to seek and
 resume playback. A valid but unsatisfiable range is relayed as HTTP `416`.
 
+The Nginx site templates have a dedicated stream location with proxy buffering disabled and a long read/send timeout, so large video responses are relayed progressively instead of being treated like short JSON API calls.
+
 Example metadata request:
 
 ```sh
