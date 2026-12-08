@@ -57,10 +57,11 @@ curl -i -H "Authorization: Bearer $ADMIN_API_TOKEN" \
   "http://127.0.0.1:8080/api/v1/melolo/series/your-series-slug/episodes/123/stream"
 ```
 
-Only HTTPS URLs on the configured Melolo/ByteDance host allowlist are accepted.
+Metadata requests use a bounded upstream timeout, and the sitemap catalog rejects an advertised response size above 8 MiB. Only HTTPS URLs on the configured Melolo/ByteDance host allowlist are accepted for playback.
 Redirect targets are validated independently. Signed upstream URLs are resolved
 again for each playback request; the upstream does not provide a verified
-expiry timestamp.
+expiry timestamp. The streaming relay intentionally does not impose a short
+whole-response timeout because long video playback can exceed metadata request limits.
 
 The sitemap catalog discovers slugs only. Its `dubbed_only` filter is a
 best-effort slug-name filter, not a guaranteed language classification.
