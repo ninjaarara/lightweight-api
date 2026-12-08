@@ -17,8 +17,11 @@ All resource routes require `Authorization: Bearer <ADMIN_API_TOKEN>` at the Rus
 
 - `limit`: defaults to 50 and is clamped to 1–100.
 - `offset`: defaults to 0; negative values are treated as 0.
+- `q`: optional, case-insensitive name-prefix filter, up to 160 characters. The characters `%`, `_`, and backslash are rejected so callers cannot accidentally turn the prefix filter into a wildcard scan.
+- `sort_by`: `created_at` (default) or `name`.
+- `sort_order`: `desc` (default) or `asc`.
 
-The response is a JSON array ordered by `created_at DESC, id DESC` for stable pagination. Each item contains `id`, `name`, `data`, `created_at`, and `updated_at`. This starter currently returns an array rather than a `data/meta/total` envelope.
+The response is a JSON array. Sorting always adds `id DESC` as a deterministic tie-breaker. Each item contains `id`, `name`, `data`, `created_at`, and `updated_at`. This starter currently returns an array rather than a `data/meta/total` envelope.
 
 Example:
 
