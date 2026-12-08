@@ -17,4 +17,4 @@ CREATE INDEX IF NOT EXISTS resources_name_prefix_idx
     ON app.resources (lower(name) text_pattern_ops);
 
 CREATE INDEX IF NOT EXISTS resources_name_id_idx
-    ON app.resources (name ASC, id DESC);
+    ON app.resources (name ASC, id ASC);
