@@ -463,6 +463,31 @@ async fn series_data(
     read_json_limited(response, 4 * 1024 * 1024).await
 }
 
+/// Replace raw hotlink-protected upstream CDN URLs (which fail with 500/403
+/// without `Referer: https://melolo.com/`) with our authenticated `/stream`
+/// proxy path so clients and players can stream any episode reliably.
+fn rewrite_episode_list(list: &mut Value, slug: &str, language: &str) {
+    let encoded_lang: String = url::form_urlencoded::byte_serialize(language.as_bytes()).collect();
+    if let Some(items) = list.as_array_mut() {
+        for item in items {
+            let episode_id = item.get("episode_id").map(|v| {
+                v.as_str()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| v.to_string())
+            });
+            if let (Some(obj), Some(id)) = (item.as_object_mut(), episode_id)
+                && valid_id(&id)
+            {
+                let proxy_path = format!(
+                    "/api/v1/melolo/series/{slug}/episodes/{id}/stream?language={encoded_lang}"
+                );
+                obj.insert("stream_url".into(), json!(proxy_path));
+                obj.insert("url".into(), json!(proxy_path));
+            }
+        }
+    }
+}
+
 async fn series(
     State(s): State<MeloloState>,
     headers: HeaderMap,
@@ -473,9 +498,17 @@ async fn series(
     if !valid_slug(&slug) {
         return Err(error(StatusCode::BAD_REQUEST, "invalid series slug"));
     }
-    Ok(Json(
-        series_data(&s, &slug, p.language.as_deref().unwrap_or("id"), None).await?,
-    ))
+    let language = p.language.as_deref().unwrap_or("id");
+    let mut data = series_data(&s, &slug, language, None).await?;
+    if let Some(first) = data
+        .get_mut("data")
+        .and_then(Value::as_array_mut)
+        .and_then(|a| a.first_mut())
+        && let Some(list) = first.get_mut("episode_list")
+    {
+        rewrite_episode_list(list, &slug, language);
+    }
+    Ok(Json(data))
 }
 
 async fn episodes(
@@ -488,13 +521,17 @@ async fn episodes(
     if !valid_slug(&slug) {
         return Err(error(StatusCode::BAD_REQUEST, "invalid series slug"));
     }
-    let data = series_data(&s, &slug, p.language.as_deref().unwrap_or("id"), None).await?;
-    let info = data
+    let language = p.language.as_deref().unwrap_or("id");
+    let data = series_data(&s, &slug, language, None).await?;
+    let mut info = data
         .get("data")
         .and_then(Value::as_array)
         .and_then(|a| a.first())
         .cloned()
         .unwrap_or(Value::Null);
+    if let Some(list) = info.get_mut("episode_list") {
+        rewrite_episode_list(list, &slug, language);
+    }
     let list = info
         .get("episode_list")
         .cloned()

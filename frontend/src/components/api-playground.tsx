@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-type EndpointId = "identity" | "categories" | "search" | "catalog" | "series" | "episodes" | "book" | "directory" | "appSeries";
+type EndpointId = "identity" | "categories" | "search" | "catalog" | "series" | "episodes" | "stream" | "book" | "directory" | "appSeries";
 
 const endpoints: { id: EndpointId; label: string; method: "GET"; path: string; auth: boolean; hint: string }[] = [
   { id: "identity", label: "API identity", method: "GET", path: "/api/v1", auth: false, hint: "Public endpoint. No credential required." },
@@ -10,7 +10,8 @@ const endpoints: { id: EndpointId; label: string; method: "GET"; path: string; a
   { id: "search", label: "Melolo · Search", method: "GET", path: "/api/v1/melolo/search", auth: true, hint: "Search the catalog. The q parameter is required." },
   { id: "catalog", label: "Melolo · Catalog", method: "GET", path: "/api/v1/melolo/catalog", auth: true, hint: "Discover drama slugs from the public sitemap." },
   { id: "series", label: "Melolo · Series detail", method: "GET", path: "/api/v1/melolo/series/{slug}", auth: true, hint: "Replace the slug with a valid series slug." },
-  { id: "episodes", label: "Melolo · Episodes", method: "GET", path: "/api/v1/melolo/series/{slug}/episodes", auth: true, hint: "Retrieve series information and its episode list." },
+  { id: "episodes", label: "Melolo · Episodes", method: "GET", path: "/api/v1/melolo/series/{slug}/episodes", auth: true, hint: "Retrieve series information and its episode list with /stream proxy URLs." },
+  { id: "stream", label: "Melolo · Episode video stream", method: "GET", path: "/api/v1/melolo/series/{slug}/episodes/{episode_id}/stream", auth: true, hint: "Stream MP4 video via the API proxy (attaches upstream Referer automatically)." },
   { id: "book", label: "Melolo · Book detail", method: "GET", path: "/api/v1/melolo/books/{book_id}", auth: true, hint: "Retrieve book metadata using its identifier." },
   { id: "directory", label: "Melolo · Book directory", method: "GET", path: "/api/v1/melolo/books/{book_id}/directory", auth: true, hint: "Retrieve the episode directory for a book." },
   { id: "appSeries", label: "Melolo · App series metadata", method: "GET", path: "/api/v1/melolo/app/series/{series_id}", auth: true, hint: "Retrieve app player metadata using a series ID." },
@@ -21,22 +22,27 @@ export function ApiPlayground() {
   const [token, setToken] = useState("");
   const [query, setQuery] = useState("wolf");
   const [slug, setSlug] = useState("becoming-the-wolf");
+  const [episodeId, setEpisodeId] = useState("1");
   const [identifier, setIdentifier] = useState("1775358225453558601");
   const [limit, setLimit] = useState("10");
   const [offset, setOffset] = useState("0");
-  const [language, setLanguage] = useState("id");
+  const [language, setLanguage] = useState("en");
   const [region, setRegion] = useState("ID");
   const [dubbedOnly, setDubbedOnly] = useState(false);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState("");
+  const [videoUrl, setVideoUrl] = useState("");
   const [status, setStatus] = useState<number | null>(null);
   const [duration, setDuration] = useState<number | null>(null);
   const [requestUrl, setRequestUrl] = useState("");
   const [error, setError] = useState("");
 
+  useEffect(() => () => { if (videoUrl) URL.revokeObjectURL(videoUrl); }, [videoUrl]);
+
   const endpoint = endpoints.find((item) => item.id === endpointId) ?? endpoints[0];
   const ready = useMemo(() => {
     if (["series", "episodes"].includes(endpointId)) return /^[a-z0-9-]{1,180}$/.test(slug);
+    if (endpointId === "stream") return /^[a-z0-9-]{1,180}$/.test(slug) && /^[A-Za-z0-9_-]{1,128}$/.test(episodeId);
     if (["book", "directory", "appSeries"].includes(endpointId)) return /^[A-Za-z0-9_-]{1,128}$/.test(identifier);
     if (endpointId === "search") {
       return query.trim().length > 0 && query.trim().length <= 120
@@ -45,11 +51,12 @@ export function ApiPlayground() {
     }
     if (endpointId === "catalog") return Number.isInteger(Number(limit)) && Number(limit) >= 1 && Number(limit) <= 100;
     return true;
-  }, [endpointId, slug, identifier, query, limit, offset]);
+  }, [endpointId, slug, episodeId, identifier, query, limit, offset]);
 
   function buildRequest() {
     let path = endpoint.path;
-    if (endpointId === "series" || endpointId === "episodes") path = path.replace("{slug}", encodeURIComponent(slug.trim()));
+    if (endpointId === "series" || endpointId === "episodes" || endpointId === "stream") path = path.replace("{slug}", encodeURIComponent(slug.trim()));
+    if (endpointId === "stream") path = path.replace("{episode_id}", encodeURIComponent(episodeId.trim()));
     if (endpointId === "book" || endpointId === "directory") path = path.replace("{book_id}", encodeURIComponent(identifier.trim()));
     if (endpointId === "appSeries") path = path.replace("{series_id}", encodeURIComponent(identifier.trim()));
 
@@ -66,7 +73,7 @@ export function ApiPlayground() {
       params.set("dubbed_only", String(dubbedOnly));
       if (query.trim()) params.set("q", query.trim());
     }
-    if (endpointId === "series" || endpointId === "episodes") params.set("language", language);
+    if (endpointId === "series" || endpointId === "episodes" || endpointId === "stream") params.set("language", language);
     const search = params.toString();
     return search ? `${path}?${search}` : path;
   }
@@ -77,25 +84,33 @@ export function ApiPlayground() {
     setLoading(true);
     setError("");
     setResult("");
+    if (videoUrl) { URL.revokeObjectURL(videoUrl); setVideoUrl(""); }
     setStatus(null);
     setDuration(null);
     setRequestUrl(path);
     const started = performance.now();
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 20000);
+    const timeout = window.setTimeout(() => controller.abort(), endpointId === "stream" ? 60000 : 25000);
     try {
-      const headers = new Headers({ Accept: "application/json" });
+      const headers = new Headers({ Accept: endpointId === "stream" ? "video/mp4, */*" : "application/json" });
       if (endpoint.auth && token.trim()) headers.set("Authorization", `Bearer ${token.trim()}`);
       const response = await fetch(path, { method: "GET", headers, signal: controller.signal, cache: "no-store" });
       const elapsed = Math.round(performance.now() - started);
       setStatus(response.status);
       setDuration(elapsed);
-      const body = await response.text();
-      const clipped = body.length > 65536 ? `${body.slice(0, 65536)}\n\n… Response preview truncated at 64 KB.` : body;
-      try {
-        setResult(JSON.stringify(JSON.parse(clipped), null, 2));
-      } catch {
-        setResult(clipped || "(empty response)");
+      const contentType = response.headers.get("content-type") ?? "";
+      if (response.ok && contentType.startsWith("video/")) {
+        const blob = await response.blob();
+        setVideoUrl(URL.createObjectURL(blob));
+        setResult(`Loaded ${contentType} (${(blob.size / 1024 / 1024).toFixed(2)} MB) via /stream proxy.`);
+      } else {
+        const body = await response.text();
+        const clipped = body.length > 65536 ? `${body.slice(0, 65536)}\n\n… Response preview truncated at 64 KB.` : body;
+        try {
+          setResult(JSON.stringify(JSON.parse(clipped), null, 2));
+        } catch {
+          setResult(clipped || "(empty response)");
+        }
       }
     } catch (cause) {
       setDuration(Math.round(performance.now() - started));
@@ -128,10 +143,13 @@ export function ApiPlayground() {
             <input value={query} onChange={(event) => setQuery(event.target.value)} maxLength={120} placeholder="Enter search term" />
           </label>
         )}
-        {(endpointId === "series" || endpointId === "episodes") && (
+        {(endpointId === "series" || endpointId === "episodes" || endpointId === "stream") && (
           <div className="playground-field-grid">
             <label className="playground-field"><span>Series slug</span><input value={slug} onChange={(event) => setSlug(event.target.value)} placeholder="becoming-the-wolf" /></label>
-            <label className="playground-field"><span>Language</span><input value={language} onChange={(event) => setLanguage(event.target.value)} maxLength={16} placeholder="id or en" /></label>
+            {endpointId === "stream" && (
+              <label className="playground-field"><span>Episode ID</span><input value={episodeId} onChange={(event) => setEpisodeId(event.target.value)} maxLength={128} placeholder="1" /></label>
+            )}
+            <label className="playground-field"><span>Language</span><input value={language} onChange={(event) => setLanguage(event.target.value)} maxLength={16} placeholder="en or id" /></label>
           </div>
         )}
         {(["book", "directory", "appSeries"].includes(endpointId)) && (
@@ -155,7 +173,7 @@ export function ApiPlayground() {
           <button type="button" className="button button-primary" onClick={sendRequest} disabled={!ready || loading}>
             {loading ? "Sending request…" : "Send request"} <span aria-hidden="true">↗</span>
           </button>
-          <button type="button" className="button button-quiet" onClick={() => { setToken(""); setResult(""); setError(""); setStatus(null); setDuration(null); setRequestUrl(""); }}>Clear</button>
+          <button type="button" className="button button-quiet" onClick={() => { if (videoUrl) URL.revokeObjectURL(videoUrl); setVideoUrl(""); setToken(""); setResult(""); setError(""); setStatus(null); setDuration(null); setRequestUrl(""); }}>Clear</button>
           {!ready && <span className="playground-validation">Enter a valid parameter to continue.</span>}
         </div>
       </div>
@@ -163,6 +181,11 @@ export function ApiPlayground() {
         <div className="playground-response" aria-live="polite">
           <div className="playground-response-head"><strong>Response</strong><div>{status !== null && <span className={status >= 200 && status < 300 ? "response-success" : "response-error"}>{status}</span>}{duration !== null && <span>{duration} ms</span>}</div></div>
           {requestUrl && <code className="playground-response-url">{requestUrl}</code>}
+          {videoUrl && (
+            <div style={{ padding: "16px", borderBottom: "1px solid var(--line)", background: "#000", display: "flex", justifyContent: "center" }}>
+              <video src={videoUrl} controls playsInline style={{ maxHeight: "480px", maxWidth: "100%", borderRadius: "8px" }} />
+            </div>
+          )}
           {error ? <p className="playground-error">{error}</p> : <pre className="playground-output">{loading ? "Waiting for response…" : result}</pre>}
         </div>
       )}
