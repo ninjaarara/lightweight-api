@@ -299,7 +299,6 @@ async fn search(
                     "title": humanize_slug(slug),
                     "url": format!("{CATALOG_BASE}/dramas/{slug}"),
                     "series_endpoint": format!("/api/v1/melolo/series/{slug}"),
-                    "episodes_endpoint": format!("/api/v1/melolo/series/{slug}/episodes"),
                 })
             })
             .collect();
@@ -509,36 +508,6 @@ async fn series(
         rewrite_episode_list(list, &slug, language);
     }
     Ok(Json(data))
-}
-
-async fn episodes(
-    State(s): State<MeloloState>,
-    headers: HeaderMap,
-    Path(slug): Path<String>,
-    Query(p): Query<LanguageQuery>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_auth(&headers, &s).await?;
-    if !valid_slug(&slug) {
-        return Err(error(StatusCode::BAD_REQUEST, "invalid series slug"));
-    }
-    let language = p.language.as_deref().unwrap_or("id");
-    let data = series_data(&s, &slug, language, None).await?;
-    let mut info = data
-        .get("data")
-        .and_then(Value::as_array)
-        .and_then(|a| a.first())
-        .cloned()
-        .unwrap_or(Value::Null);
-    if let Some(list) = info.get_mut("episode_list") {
-        rewrite_episode_list(list, &slug, language);
-    }
-    let list = info
-        .get("episode_list")
-        .cloned()
-        .unwrap_or_else(|| json!([]));
-    Ok(Json(
-        json!({"slug": slug, "series": info, "episodes": list}),
-    ))
 }
 
 fn allowed_stream_url(raw: &str) -> bool {
@@ -804,7 +773,6 @@ pub fn router(token: Arc<String>, db: PgPool, policy: ApiKeyPolicy) -> Router {
         .route("/api/v1/melolo/search", get(search))
         .route("/api/v1/melolo/catalog", get(catalog))
         .route("/api/v1/melolo/series/{slug}", get(series))
-        .route("/api/v1/melolo/series/{slug}/episodes", get(episodes))
         .route(
             "/api/v1/melolo/series/{slug}/episodes/{episode_id}/stream",
             get(stream),

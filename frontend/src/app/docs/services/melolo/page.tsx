@@ -76,16 +76,10 @@ Accept: application/json`}</Code>
           <h2 id="series">Series and episodes</h2>
           <div className="docs-endpoint-card">
             <div className="docs-endpoint-heading"><span className="method-chip method-get">GET</span><code>/api/v1/melolo/series/{'{slug}'}</code></div>
-            <p>Retrieve upstream series metadata. The slug must contain lowercase letters, digits or hyphens and be no longer than 180 characters. Optional <code>language</code> defaults to <code>id</code>.</p>
+            <p>Retrieve series metadata and <code>episode_list</code> (with <code>/stream</code> proxy URLs). The slug must contain lowercase letters, digits or hyphens and be no longer than 180 characters. Optional <code>language</code> defaults to <code>id</code>.</p>
             <Code>{`curl -G "https://api.suraweb.tech/api/v1/melolo/series/your-series-slug" \
   -H "Authorization: Bearer YOUR_API_TOKEN" \
   --data-urlencode "language=id"`}</Code>
-          </div>
-          <div className="docs-endpoint-card">
-            <div className="docs-endpoint-heading"><span className="method-chip method-get">GET</span><code>/api/v1/melolo/series/{'{slug}'}/episodes</code></div>
-            <p>Retrieve series information together with the episode list. Optional <code>language</code> defaults to <code>id</code>.</p>
-            <Code>{`curl "https://api.suraweb.tech/api/v1/melolo/series/your-series-slug/episodes" \
-  -H "Authorization: Bearer YOUR_API_TOKEN"`}</Code>
           </div>
           <h2 id="streaming">Video streaming</h2>
           <div className="docs-endpoint-card">

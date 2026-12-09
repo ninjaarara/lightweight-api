@@ -196,8 +196,8 @@ paths:
     get:
       tags: [Melolo]
       operationId: getMeloloSeries
-      summary: Get series metadata
-      description: Returns the upstream series JSON without reshaping.
+      summary: Get series metadata and episode list
+      description: Returns upstream series metadata with episode_list URLs rewritten to the authenticated /stream proxy path.
       security:
         - bearerAuth: []
         - {}
@@ -206,39 +206,10 @@ paths:
         - $ref: "#/components/parameters/Language"
       responses:
         "200":
-          description: Raw upstream series JSON
+          description: Series metadata and episode list JSON
           content:
             application/json:
               schema: { $ref: "#/components/schemas/UpstreamJson" }
-        "400": { $ref: "#/components/responses/BadRequest" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "500": { $ref: "#/components/responses/InternalServerError" }
-        "502": { $ref: "#/components/responses/BadGateway" }
-  /api/v1/melolo/series/{slug}/episodes:
-    get:
-      tags: [Melolo]
-      operationId: listMeloloEpisodes
-      summary: List series episodes
-      description: |
-        Returns a stable wrapper around upstream data[0]. If data is absent
-        or empty, series is null. If episode_list is absent, episodes is [].
-        Nested upstream objects remain upstream-defined JSON.
-      security:
-        - bearerAuth: []
-        - {}
-      parameters:
-        - $ref: "#/components/parameters/SeriesSlug"
-        - $ref: "#/components/parameters/Language"
-      responses:
-        "200":
-          description: Series summary and episode list
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/EpisodesResponse" }
-              example:
-                slug: sample-drama
-                series: null
-                episodes: []
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "500": { $ref: "#/components/responses/InternalServerError" }
@@ -437,20 +408,6 @@ components:
           items: { $ref: "#/components/schemas/CatalogItem" }
         total: { type: integer, minimum: 0 }
         sitemap_entries: { type: integer, minimum: 0 }
-    EpisodesResponse:
-      type: object
-      additionalProperties: false
-      required: [slug, series, episodes]
-      properties:
-        slug: { type: string }
-        series:
-          description: First upstream data item, or null when absent.
-          oneOf:
-            - $ref: "#/components/schemas/UpstreamJson"
-            - type: "null"
-        episodes:
-          description: Upstream episode_list value, or an empty array when absent.
-          $ref: "#/components/schemas/UpstreamJson"
     UpstreamJson:
       description: Arbitrary JSON value passed through from upstream; its fields are not controlled by this API.
       oneOf:

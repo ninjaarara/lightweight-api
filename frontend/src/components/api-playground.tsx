@@ -2,15 +2,14 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-type EndpointId = "identity" | "categories" | "search" | "catalog" | "series" | "episodes" | "stream" | "book" | "directory" | "appSeries";
+type EndpointId = "identity" | "categories" | "search" | "catalog" | "series" | "stream" | "book" | "directory" | "appSeries";
 
 const endpoints: { id: EndpointId; label: string; method: "GET"; path: string; auth: boolean; hint: string }[] = [
   { id: "identity", label: "API identity", method: "GET", path: "/api/v1", auth: false, hint: "Public endpoint. No credential required." },
   { id: "categories", label: "Melolo · Categories", method: "GET", path: "/api/v1/melolo/categories", auth: true, hint: "Retrieve category data from the upstream service." },
   { id: "search", label: "Melolo · Search", method: "GET", path: "/api/v1/melolo/search", auth: true, hint: "Search the catalog. The q parameter is required." },
   { id: "catalog", label: "Melolo · Catalog", method: "GET", path: "/api/v1/melolo/catalog", auth: true, hint: "Discover drama slugs from the public sitemap." },
-  { id: "series", label: "Melolo · Series detail", method: "GET", path: "/api/v1/melolo/series/{slug}", auth: true, hint: "Replace the slug with a valid series slug." },
-  { id: "episodes", label: "Melolo · Episodes", method: "GET", path: "/api/v1/melolo/series/{slug}/episodes", auth: true, hint: "Retrieve series information and its episode list with /stream proxy URLs." },
+  { id: "series", label: "Melolo · Series detail", method: "GET", path: "/api/v1/melolo/series/{slug}", auth: true, hint: "Retrieve series metadata and episode_list (with /stream proxy URLs) for a slug." },
   { id: "stream", label: "Melolo · Episode video stream", method: "GET", path: "/api/v1/melolo/series/{slug}/episodes/{episode_id}/stream", auth: true, hint: "Stream MP4 video via the API proxy (attaches upstream Referer automatically)." },
   { id: "book", label: "Melolo · Book detail", method: "GET", path: "/api/v1/melolo/books/{book_id}", auth: true, hint: "Retrieve book metadata using its identifier." },
   { id: "directory", label: "Melolo · Book directory", method: "GET", path: "/api/v1/melolo/books/{book_id}/directory", auth: true, hint: "Retrieve the episode directory for a book." },
@@ -41,7 +40,7 @@ export function ApiPlayground() {
 
   const endpoint = endpoints.find((item) => item.id === endpointId) ?? endpoints[0];
   const ready = useMemo(() => {
-    if (["series", "episodes"].includes(endpointId)) return /^[a-z0-9-]{1,180}$/.test(slug);
+    if (endpointId === "series") return /^[a-z0-9-]{1,180}$/.test(slug);
     if (endpointId === "stream") return /^[a-z0-9-]{1,180}$/.test(slug) && /^[A-Za-z0-9_-]{1,128}$/.test(episodeId);
     if (["book", "directory", "appSeries"].includes(endpointId)) return /^[A-Za-z0-9_-]{1,128}$/.test(identifier);
     if (endpointId === "search") {
@@ -55,7 +54,7 @@ export function ApiPlayground() {
 
   function buildRequest() {
     let path = endpoint.path;
-    if (endpointId === "series" || endpointId === "episodes" || endpointId === "stream") path = path.replace("{slug}", encodeURIComponent(slug.trim()));
+    if (endpointId === "series" || endpointId === "stream") path = path.replace("{slug}", encodeURIComponent(slug.trim()));
     if (endpointId === "stream") path = path.replace("{episode_id}", encodeURIComponent(episodeId.trim()));
     if (endpointId === "book" || endpointId === "directory") path = path.replace("{book_id}", encodeURIComponent(identifier.trim()));
     if (endpointId === "appSeries") path = path.replace("{series_id}", encodeURIComponent(identifier.trim()));
@@ -73,7 +72,7 @@ export function ApiPlayground() {
       params.set("dubbed_only", String(dubbedOnly));
       if (query.trim()) params.set("q", query.trim());
     }
-    if (endpointId === "series" || endpointId === "episodes" || endpointId === "stream") params.set("language", language);
+    if (endpointId === "series" || endpointId === "stream") params.set("language", language);
     const search = params.toString();
     return search ? `${path}?${search}` : path;
   }
@@ -143,7 +142,7 @@ export function ApiPlayground() {
             <input value={query} onChange={(event) => setQuery(event.target.value)} maxLength={120} placeholder="Enter search term" />
           </label>
         )}
-        {(endpointId === "series" || endpointId === "episodes" || endpointId === "stream") && (
+        {(endpointId === "series" || endpointId === "stream") && (
           <div className="playground-field-grid">
             <label className="playground-field"><span>Series slug</span><input value={slug} onChange={(event) => setSlug(event.target.value)} placeholder="becoming-the-wolf" /></label>
             {endpointId === "stream" && (

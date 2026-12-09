@@ -11,8 +11,7 @@ const endpoints = [
   ["GET", "/api/v1/melolo/categories", "Categories", "Configurable", "Returns Melolo app category data."],
   ["GET", "/api/v1/melolo/search", "Search", "Configurable", "Search content using q, offset, limit, language and region."],
   ["GET", "/api/v1/melolo/catalog", "Catalog", "Configurable", "Discover drama slugs from the Melolo sitemap."],
-  ["GET", "/api/v1/melolo/series/{slug}", "Series detail", "Configurable", "Returns series metadata for a slug."],
-  ["GET", "/api/v1/melolo/series/{slug}/episodes", "Episodes", "Configurable", "Returns series information and episode list."],
+  ["GET", "/api/v1/melolo/series/{slug}", "Series detail", "Configurable", "Returns series metadata and episode_list (with /stream proxy URLs) for a slug."],
   ["GET", "/api/v1/melolo/series/{slug}/episodes/{episode_id}/stream", "Video stream", "Configurable", "Streams video bytes and supports the Range request header."],
   ["GET", "/api/v1/melolo/books/{book_id}", "Book detail", "Configurable", "Returns app book metadata."],
   ["GET", "/api/v1/melolo/books/{book_id}/directory", "Book directory", "Configurable", "Returns the app book episode directory."],
@@ -42,7 +41,7 @@ export default function ApiReferencePage() {
             </table>
           </div>
           <div className="docs-callout docs-callout-info"><strong>Authentication note</strong><span>Melolo credential enforcement is configurable in Admin → API Security. When enabled, use a managed API key or the legacy server-side credential during migration. The API identity route is unauthenticated. The private administrator API is intentionally excluded.</span></div>
-          <div className="docs-callout docs-callout-info"><strong>Playground coverage</strong><span>The interactive explorer supports JSON metadata and catalog endpoints. Video streaming is intentionally excluded because it returns binary media rather than a JSON response.</span></div>
+          <div className="docs-callout docs-callout-info"><strong>Playground coverage</strong><span>The interactive explorer supports all JSON metadata/catalog endpoints as well as live MP4 playback via the authenticated video stream proxy.</span></div>
           <h2>Service-specific reference</h2>
           <a className="docs-next-link" href="/docs/services/melolo/"><span><small>CONTENT SERVICE</small><strong>Melolo API</strong><span>Read endpoint-specific parameters, examples and streaming behavior.</span></span><b>→</b></a>
           <h2>Machine-readable contract</h2>

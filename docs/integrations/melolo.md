@@ -44,8 +44,7 @@ credentials until customer-specific keys are available.
 | GET | `/api/v1/melolo/categories` | App categories |
 | GET | `/api/v1/melolo/search?q=...` | Search app catalog |
 | GET | `/api/v1/melolo/catalog?q=...&limit=40&dubbed_only=false` | Discover drama slugs from the public sitemap |
-| GET | `/api/v1/melolo/series/{slug}` | Series metadata |
-| GET | `/api/v1/melolo/series/{slug}/episodes` | Episode list |
+| GET | `/api/v1/melolo/series/{slug}` | Series metadata & episode list |
 | GET | `/api/v1/melolo/series/{slug}/episodes/{episode_id}/stream` | Video response; supports HTTP Range |
 | GET | `/api/v1/melolo/books/{book_id}` | App book metadata |
 | GET | `/api/v1/melolo/books/{book_id}/directory` | App book directory |
@@ -81,7 +80,7 @@ limited to 180 characters.
 Example:
 
 ```sh
-curl -G "https://api.suraweb.tech/api/v1/melolo/series/your-series-slug/episodes" \
+curl -G "https://api.suraweb.tech/api/v1/melolo/series/your-series-slug" \
   -H "Authorization: Bearer YOUR_API_TOKEN" \
   --data-urlencode "language=id"
 ```
