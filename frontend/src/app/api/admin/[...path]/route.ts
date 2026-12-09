@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { backendAdminRequest, csrfValid, unauthorized, validateSession } from "../../../../lib/admin-bff";
+import { API_BASE, backendAdminRequest, cookieValue, jsonError, sameOrigin, unauthorized, validateSession } from "../../../../lib/admin-bff";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -56,16 +56,8 @@ export async function POST(request: NextRequest, context: RouteContext) {
   const target = path.join("/");
 
   if (target === "login") {
-    const origin = request.headers.get("origin");
-    try {
-      if (!origin || new URL(origin).origin !== new URL(request.url).origin) {
-        return NextResponse.json({ error: "origin validation failed" }, { status: 403 });
-      }
-    } catch {
-      return NextResponse.json({ error: "origin validation failed" }, { status: 403 });
-    }
-    const apiBase = (process.env.API_INTERNAL_URL ?? "http://127.0.0.1:8082").replace(/\/$/, "");
-    const upstream = await fetch(`${apiBase}/internal/admin/v1/auth/login`, {
+    if (!sameOrigin(request)) return jsonError("origin validation failed", 403);
+    const upstream = await fetch(`${API_BASE}/internal/admin/v1/auth/login`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -86,25 +78,13 @@ export async function POST(request: NextRequest, context: RouteContext) {
   }
 
   if (target === "logout") {
-    const session = await validateSession(request);
-    if (!session.ok) {
-      if (session.status >= 500) {
-        return NextResponse.json({ error: "authentication service unavailable" }, {
-          status: 502,
-          headers: { "Cache-Control": "no-store" },
-        });
-      }
-      return unauthorized();
+    // The Rust logout handler validates the session and CSRF pair atomically
+    // while deleting the session, so only cheap local checks are needed here.
+    if (!cookieValue(request, "lapi_session")) return unauthorized();
+    if (!request.headers.get("x-csrf-token") || !sameOrigin(request)) {
+      return jsonError("csrf validation failed", 403);
     }
-    if (!(await csrfValid(request))) {
-      return NextResponse.json({ error: "csrf validation failed" }, {
-        status: 403,
-        headers: { "Cache-Control": "no-store" },
-      });
-    }
-
-    const apiBase = (process.env.API_INTERNAL_URL ?? "http://127.0.0.1:8082").replace(/\/$/, "");
-    const upstream = await fetch(`${apiBase}/internal/admin/v1/auth/logout`, {
+    const upstream = await fetch(`${API_BASE}/internal/admin/v1/auth/logout`, {
       method: "POST",
       headers: {
         Cookie: request.headers.get("cookie") ?? "",

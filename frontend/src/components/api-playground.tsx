@@ -163,7 +163,7 @@ export function ApiPlayground() {
           {error ? <p className="playground-error">{error}</p> : <pre className="playground-output">{loading ? "Waiting for response…" : result}</pre>}
         </div>
       )}
-      <p className="playground-security-note">Security: requests are sent only to this documentation host. Credentials stay in this page's memory, are not saved to browser storage, and are never sent to a third-party service. Use only a credential explicitly issued for API consumption; never enter or distribute the administrator bootstrap secret.</p>
+      <p className="playground-security-note">Security: requests are sent only to this documentation host. Credentials stay in this page&apos;s memory, are not saved to browser storage, and are never sent to a third-party service. Use only a credential explicitly issued for API consumption; never enter or distribute the administrator bootstrap secret.</p>
     </section>
   );
 }

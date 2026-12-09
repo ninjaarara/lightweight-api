@@ -1,28 +1,45 @@
+use crate::api_keys::ApiKeyPolicy;
 use axum::{
-    extract::{Path, Query, State},
-    body::Body,
-    http::{header::{AUTHORIZATION, RANGE, CONTENT_TYPE, CONTENT_LENGTH, CONTENT_RANGE, ACCEPT_RANGES, ETAG, LAST_MODIFIED, CACHE_CONTROL}, HeaderMap, HeaderValue, Response, StatusCode},
-    routing::get,
     Json, Router,
+    body::Body,
+    extract::{Path, Query, State},
+    http::{
+        HeaderMap, HeaderValue, Response, StatusCode,
+        header::{
+            ACCEPT_RANGES, AUTHORIZATION, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE,
+            CONTENT_TYPE, ETAG, LAST_MODIFIED, RANGE,
+        },
+    },
+    routing::get,
 };
+use reqwest::{Client, redirect::Policy};
 use serde::Deserialize;
-use serde_json::{json, Value};
-use std::sync::Arc;
-use subtle::ConstantTimeEq;
-use reqwest::{redirect::Policy, Client};
+use serde_json::{Value, json};
 use sqlx::PgPool;
+use std::{
+    collections::HashSet,
+    sync::{Arc, RwLock},
+    time::{Duration, Instant},
+};
+use subtle::ConstantTimeEq;
 
 const API_BASE: &str = "https://api.tmtreader.com";
 const CATALOG_BASE: &str = "https://melolo.com";
 const APP_AID: &str = "645713";
 const APP_VERSION: &str = "55418";
 const UA: &str = "Mozilla/5.0 (compatible; LightweightAPI/0.1; MeloloIntegration)";
+/// The sitemap is several megabytes and changes rarely; reuse parsed slugs.
+const CATALOG_CACHE_TTL: Duration = Duration::from_secs(10 * 60);
+
+type CatalogCache = Arc<RwLock<Option<(Instant, Arc<Vec<String>>)>>>;
 
 #[derive(Clone)]
 struct MeloloState {
     http: Client,
     token: Arc<String>,
     db: PgPool,
+    policy: ApiKeyPolicy,
+    catalog_cache: CatalogCache,
 }
 
 #[derive(Deserialize)]
@@ -51,16 +68,28 @@ fn error(status: StatusCode, message: &'static str) -> (StatusCode, Json<Value>)
 }
 
 fn authorized(headers: &HeaderMap, expected: &str) -> bool {
-    let Some(value) = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok()) else { return false };
-    let Some(token) = value.strip_prefix("Bearer ") else { return false };
+    let Some(value) = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok()) else {
+        return false;
+    };
+    let Some(token) = value.strip_prefix("Bearer ") else {
+        return false;
+    };
     token.as_bytes().ct_eq(expected.as_bytes()).into()
 }
 
-async fn check_auth(headers: &HeaderMap, state: &MeloloState) -> Result<(), (StatusCode, Json<Value>)> {
-    let required = sqlx::query_scalar::<_, bool>(
-        "SELECT COALESCE((SELECT (setting_value #>> '{}')::boolean FROM app.system_settings WHERE setting_key='api_key_required'), true)"
-    ).fetch_one(&state.db).await.map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "authentication settings unavailable"))?;
-    if !required { return Ok(()); }
+async fn check_auth(
+    headers: &HeaderMap,
+    state: &MeloloState,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    let required = state.policy.required(&state.db).await.map_err(|_| {
+        error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "authentication settings unavailable",
+        )
+    })?;
+    if !required {
+        return Ok(());
+    }
 
     let Some(value) = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok()) else {
         return Err(error(StatusCode::UNAUTHORIZED, "unauthorized"));
@@ -69,26 +98,42 @@ async fn check_auth(headers: &HeaderMap, state: &MeloloState) -> Result<(), (Sta
         return Err(error(StatusCode::UNAUTHORIZED, "unauthorized"));
     };
     // Keep the existing ADMIN_API_TOKEN valid during the migration to managed keys.
-    if authorized(headers, &state.token) { return Ok(()); }
+    if authorized(headers, &state.token) {
+        return Ok(());
+    }
     let hash = crate::auth::digest(token);
-    // Validate and record usage atomically so a concurrent revocation cannot
-    // race between a read check and a separate last-used update.
+    // Validate the key on every request, but write last_used_at at most once
+    // per minute per key. Updating the same row on every request (each video
+    // byte-range request included) causes row-lock contention and WAL churn.
     let valid = sqlx::query_scalar::<_, bool>(
-        "UPDATE app.api_keys SET last_used_at=now() WHERE key_hash=$1 AND status='enabled' RETURNING TRUE"
-    ).bind(&hash).fetch_optional(&state.db).await
-        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "API key validation unavailable"))?
-        .is_some();
-    if !valid { return Err(error(StatusCode::UNAUTHORIZED, "unauthorized")); }
+        "WITH k AS (SELECT id, last_used_at FROM app.api_keys WHERE key_hash=$1 AND status='enabled'), \
+         touched AS (UPDATE app.api_keys a SET last_used_at=now() FROM k \
+                     WHERE a.id=k.id AND a.status='enabled' \
+                       AND (k.last_used_at IS NULL OR k.last_used_at < now() - interval '60 seconds') \
+                     RETURNING a.id) \
+         SELECT EXISTS(SELECT 1 FROM k)"
+    ).bind(&hash).fetch_one(&state.db).await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "API key validation unavailable"))?;
+    if !valid {
+        return Err(error(StatusCode::UNAUTHORIZED, "unauthorized"));
+    }
     Ok(())
 }
 
 fn valid_slug(slug: &str) -> bool {
-    !slug.is_empty() && slug.len() <= 180 &&
-        slug.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    !slug.is_empty()
+        && slug.len() <= 180
+        && slug
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 128 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 fn app_params(language: &str, region: &str) -> Vec<(&'static str, String)> {
@@ -110,15 +155,26 @@ async fn read_json_limited(
     mut response: reqwest::Response,
     max_bytes: usize,
 ) -> Result<Value, (StatusCode, Json<Value>)> {
-    if response.content_length().is_some_and(|length| length > max_bytes as u64) {
-        return Err(error(StatusCode::BAD_GATEWAY, "upstream response is too large"));
+    if response
+        .content_length()
+        .is_some_and(|length| length > max_bytes as u64)
+    {
+        return Err(error(
+            StatusCode::BAD_GATEWAY,
+            "upstream response is too large",
+        ));
     }
     let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await
+    while let Some(chunk) = response
+        .chunk()
+        .await
         .map_err(|_| error(StatusCode::BAD_GATEWAY, "invalid upstream response"))?
     {
         if bytes.len().saturating_add(chunk.len()) > max_bytes {
-            return Err(error(StatusCode::BAD_GATEWAY, "upstream response is too large"));
+            return Err(error(
+                StatusCode::BAD_GATEWAY,
+                "upstream response is too large",
+            ));
         }
         bytes.extend_from_slice(&chunk);
     }
@@ -132,86 +188,195 @@ async fn upstream_json(
     query: &[(&str, String)],
     referer: bool,
 ) -> Result<Value, (StatusCode, Json<Value>)> {
-    let mut request = state.http.get(url).query(query).timeout(std::time::Duration::from_secs(20));
-    if referer { request = request.header("Referer", format!("{CATALOG_BASE}/")); }
-    let response = request.send().await.map_err(|_| error(StatusCode::BAD_GATEWAY, "Melolo upstream unavailable"))?;
+    let mut request = state
+        .http
+        .get(url)
+        .query(query)
+        .timeout(std::time::Duration::from_secs(20));
+    if referer {
+        request = request.header("Referer", format!("{CATALOG_BASE}/"));
+    }
+    let response = request
+        .send()
+        .await
+        .map_err(|_| error(StatusCode::BAD_GATEWAY, "Melolo upstream unavailable"))?;
     let status = response.status();
     if !status.is_success() {
-        return Err(error(StatusCode::BAD_GATEWAY, "Melolo upstream returned an error"));
+        return Err(error(
+            StatusCode::BAD_GATEWAY,
+            "Melolo upstream returned an error",
+        ));
     }
     read_json_limited(response, 4 * 1024 * 1024).await
 }
 
-async fn categories(State(s): State<MeloloState>, headers: HeaderMap) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+async fn categories(
+    State(s): State<MeloloState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     check_auth(&headers, &s).await?;
     let q = app_params("en", "ID");
-    Ok(Json(upstream_json(&s, &format!("{API_BASE}/i18n_novel/book/category/list/v1/"), &q, false).await?))
+    Ok(Json(
+        upstream_json(
+            &s,
+            &format!("{API_BASE}/i18n_novel/book/category/list/v1/"),
+            &q,
+            false,
+        )
+        .await?,
+    ))
 }
 
-async fn search(State(s): State<MeloloState>, headers: HeaderMap, Query(p): Query<SearchQuery>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+async fn search(
+    State(s): State<MeloloState>,
+    headers: HeaderMap,
+    Query(p): Query<SearchQuery>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     check_auth(&headers, &s).await?;
     let query = p.q.trim();
-    if query.is_empty() || query.len() > 120 { return Err(error(StatusCode::BAD_REQUEST, "q must be 1-120 characters")); }
-    let mut q = app_params(p.language.as_deref().unwrap_or("en"), p.region.as_deref().unwrap_or("ID"));
+    if query.is_empty() || query.len() > 120 {
+        return Err(error(StatusCode::BAD_REQUEST, "q must be 1-120 characters"));
+    }
+    let mut q = app_params(
+        p.language.as_deref().unwrap_or("en"),
+        p.region.as_deref().unwrap_or("ID"),
+    );
     q.extend([
         ("query", query.to_owned()),
         ("offset", p.offset.unwrap_or(0).min(10000).to_string()),
         ("limit", p.limit.unwrap_or(10).clamp(1, 30).to_string()),
         ("search_scene", "0".into()),
     ]);
-    Ok(Json(upstream_json(&s, &format!("{API_BASE}/i18n_novel/search/page/v1/"), &q, false).await?))
+    Ok(Json(
+        upstream_json(
+            &s,
+            &format!("{API_BASE}/i18n_novel/search/page/v1/"),
+            &q,
+            false,
+        )
+        .await?,
+    ))
 }
 
-async fn catalog(State(s): State<MeloloState>, headers: HeaderMap, Query(p): Query<CatalogQuery>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_auth(&headers, &s).await?;
-    let response = s.http.get(format!("{CATALOG_BASE}/sitemap/movie.xml"))
+/// Extract unique, valid drama slugs from the sitemap XML in O(n).
+fn parse_sitemap_slugs(xml: &str) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut slugs = Vec::new();
+    for loc in xml
+        .split("<loc>")
+        .skip(1)
+        .filter_map(|x| x.split("</loc>").next())
+    {
+        if let Some(part) = loc.split("/dramas/").nth(1) {
+            let slug = part.trim_end_matches('/').split('?').next().unwrap_or("");
+            if valid_slug(slug) && seen.insert(slug) {
+                slugs.push(slug.to_owned());
+            }
+        }
+    }
+    slugs
+}
+
+async fn fetch_sitemap_slugs(
+    s: &MeloloState,
+) -> Result<Arc<Vec<String>>, (StatusCode, Json<Value>)> {
+    if let Some((loaded_at, slugs)) = s.catalog_cache.read().ok().and_then(|guard| guard.clone())
+        && loaded_at.elapsed() < CATALOG_CACHE_TTL
+    {
+        return Ok(slugs);
+    }
+    let response = s
+        .http
+        .get(format!("{CATALOG_BASE}/sitemap/movie.xml"))
         .header("User-Agent", UA)
-        .timeout(std::time::Duration::from_secs(20))
-        .send().await
+        .timeout(Duration::from_secs(20))
+        .send()
+        .await
         .map_err(|_| error(StatusCode::BAD_GATEWAY, "Melolo catalog unavailable"))?;
-    if !response.status().is_success() { return Err(error(StatusCode::BAD_GATEWAY, "Melolo catalog returned an error")); }
+    if !response.status().is_success() {
+        return Err(error(
+            StatusCode::BAD_GATEWAY,
+            "Melolo catalog returned an error",
+        ));
+    }
     const MAX_CATALOG_BYTES: usize = 8 * 1024 * 1024;
-    if response.content_length().is_some_and(|length| length > MAX_CATALOG_BYTES as u64) {
-        return Err(error(StatusCode::BAD_GATEWAY, "Melolo catalog response is too large"));
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_CATALOG_BYTES as u64)
+    {
+        return Err(error(
+            StatusCode::BAD_GATEWAY,
+            "Melolo catalog response is too large",
+        ));
     }
     let mut response = response;
     let mut xml_bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await
+    while let Some(chunk) = response
+        .chunk()
+        .await
         .map_err(|_| error(StatusCode::BAD_GATEWAY, "invalid catalog response"))?
     {
         if xml_bytes.len().saturating_add(chunk.len()) > MAX_CATALOG_BYTES {
-            return Err(error(StatusCode::BAD_GATEWAY, "Melolo catalog response is too large"));
+            return Err(error(
+                StatusCode::BAD_GATEWAY,
+                "Melolo catalog response is too large",
+            ));
         }
         xml_bytes.extend_from_slice(&chunk);
     }
     let xml = String::from_utf8(xml_bytes)
         .map_err(|_| error(StatusCode::BAD_GATEWAY, "invalid catalog response"))?;
-    let mut slugs = Vec::<String>::new();
-    for loc in xml.split("<loc>").skip(1).filter_map(|x| x.split("</loc>").next()) {
-        if let Some(part) = loc.split("/dramas/").nth(1) {
-            let slug = part.trim_end_matches('/').split('?').next().unwrap_or("");
-            if valid_slug(slug) && !slugs.iter().any(|x| x == slug) { slugs.push(slug.to_owned()); }
-        }
+    let slugs = Arc::new(parse_sitemap_slugs(&xml));
+    if let Ok(mut guard) = s.catalog_cache.write() {
+        *guard = Some((Instant::now(), slugs.clone()));
     }
-    let total_before_filter = slugs.len();
-    if p.dubbed_only.unwrap_or(false) { slugs.retain(|x| x.contains("dub")); }
-    if let Some(term) = p.q.as_deref().map(str::trim).filter(|x| !x.is_empty()) {
-        let term = term.to_ascii_lowercase();
-        slugs.retain(|x| x.to_ascii_lowercase().contains(&term));
-    }
-    let total = slugs.len();
-    slugs.truncate(p.limit.unwrap_or(40).clamp(1, 100));
-    let items: Vec<Value> = slugs.into_iter().map(|slug| json!({
-        "slug": slug,
-        "url": format!("{CATALOG_BASE}/dramas/{slug}")
-    })).collect();
-    Ok(Json(json!({"items": items, "total": total, "sitemap_entries": total_before_filter})))
+    Ok(slugs)
+}
+
+async fn catalog(
+    State(s): State<MeloloState>,
+    headers: HeaderMap,
+    Query(p): Query<CatalogQuery>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    check_auth(&headers, &s).await?;
+    let all_slugs = fetch_sitemap_slugs(&s).await?;
+    let total_before_filter = all_slugs.len();
+    let dubbed_only = p.dubbed_only.unwrap_or(false);
+    let term =
+        p.q.as_deref()
+            .map(str::trim)
+            .filter(|x| !x.is_empty())
+            .map(str::to_ascii_lowercase);
+    let matches = |slug: &&String| {
+        (!dubbed_only || slug.contains("dub"))
+            && term
+                .as_deref()
+                .is_none_or(|t| slug.to_ascii_lowercase().contains(t))
+    };
+    let total = all_slugs.iter().filter(matches).count();
+    let limit = p.limit.unwrap_or(40).clamp(1, 100);
+    let items: Vec<Value> = all_slugs
+        .iter()
+        .filter(matches)
+        .take(limit)
+        .map(|slug| {
+            json!({
+                "slug": slug,
+                "url": format!("{CATALOG_BASE}/dramas/{slug}")
+            })
+        })
+        .collect();
+    Ok(Json(
+        json!({"items": items, "total": total, "sitemap_entries": total_before_filter}),
+    ))
 }
 
 fn series_url(slug: &str, language: &str, episode_id: Option<&str>) -> String {
-    let mut url = format!("{CATALOG_BASE}/api/series/getSeriesBySlug?language={}&series_slug={}&pageType=play",
+    let mut url = format!(
+        "{CATALOG_BASE}/api/series/getSeriesBySlug?language={}&series_slug={}&pageType=play",
         url::form_urlencoded::byte_serialize(language.as_bytes()).collect::<String>(),
-        url::form_urlencoded::byte_serialize(slug.as_bytes()).collect::<String>());
+        url::form_urlencoded::byte_serialize(slug.as_bytes()).collect::<String>()
+    );
     if let Some(id) = episode_id {
         url.push_str("&episode_id=");
         url.push_str(&url::form_urlencoded::byte_serialize(id.as_bytes()).collect::<String>());
@@ -219,45 +384,100 @@ fn series_url(slug: &str, language: &str, episode_id: Option<&str>) -> String {
     url
 }
 
-async fn series_data(s: &MeloloState, slug: &str, language: &str, episode_id: Option<&str>) -> Result<Value, (StatusCode, Json<Value>)> {
+async fn series_data(
+    s: &MeloloState,
+    slug: &str,
+    language: &str,
+    episode_id: Option<&str>,
+) -> Result<Value, (StatusCode, Json<Value>)> {
     let url = series_url(slug, language, episode_id);
-    let response = s.http.get(url)
+    let response = s
+        .http
+        .get(url)
         .header("User-Agent", UA)
         .header("Referer", format!("{CATALOG_BASE}/"))
         .timeout(std::time::Duration::from_secs(20))
-        .send().await
+        .send()
+        .await
         .map_err(|_| error(StatusCode::BAD_GATEWAY, "Melolo series API unavailable"))?;
-    if !response.status().is_success() { return Err(error(StatusCode::BAD_GATEWAY, "Melolo series API returned an error")); }
+    if !response.status().is_success() {
+        return Err(error(
+            StatusCode::BAD_GATEWAY,
+            "Melolo series API returned an error",
+        ));
+    }
     read_json_limited(response, 4 * 1024 * 1024).await
 }
 
-async fn series(State(s): State<MeloloState>, headers: HeaderMap, Path(slug): Path<String>, Query(p): Query<LanguageQuery>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+async fn series(
+    State(s): State<MeloloState>,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+    Query(p): Query<LanguageQuery>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     check_auth(&headers, &s).await?;
-    if !valid_slug(&slug) { return Err(error(StatusCode::BAD_REQUEST, "invalid series slug")); }
-    Ok(Json(series_data(&s, &slug, p.language.as_deref().unwrap_or("id"), None).await?))
+    if !valid_slug(&slug) {
+        return Err(error(StatusCode::BAD_REQUEST, "invalid series slug"));
+    }
+    Ok(Json(
+        series_data(&s, &slug, p.language.as_deref().unwrap_or("id"), None).await?,
+    ))
 }
 
-async fn episodes(State(s): State<MeloloState>, headers: HeaderMap, Path(slug): Path<String>, Query(p): Query<LanguageQuery>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+async fn episodes(
+    State(s): State<MeloloState>,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+    Query(p): Query<LanguageQuery>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     check_auth(&headers, &s).await?;
-    if !valid_slug(&slug) { return Err(error(StatusCode::BAD_REQUEST, "invalid series slug")); }
+    if !valid_slug(&slug) {
+        return Err(error(StatusCode::BAD_REQUEST, "invalid series slug"));
+    }
     let data = series_data(&s, &slug, p.language.as_deref().unwrap_or("id"), None).await?;
-    let info = data.get("data").and_then(Value::as_array).and_then(|a| a.first()).cloned().unwrap_or(Value::Null);
-    let list = info.get("episode_list").cloned().unwrap_or_else(|| json!([]));
-    Ok(Json(json!({"slug": slug, "series": info, "episodes": list})))
+    let info = data
+        .get("data")
+        .and_then(Value::as_array)
+        .and_then(|a| a.first())
+        .cloned()
+        .unwrap_or(Value::Null);
+    let list = info
+        .get("episode_list")
+        .cloned()
+        .unwrap_or_else(|| json!([]));
+    Ok(Json(
+        json!({"slug": slug, "series": info, "episodes": list}),
+    ))
 }
 
 fn allowed_stream_url(raw: &str) -> bool {
-    let Ok(url) = reqwest::Url::parse(raw) else { return false };
-    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() || url.port().is_some() {
+    let Ok(url) = reqwest::Url::parse(raw) else {
+        return false;
+    };
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+    {
         return false;
     }
-    let Some(host) = url.host_str() else { return false };
+    let Some(host) = url.host_str() else {
+        return false;
+    };
     const ALLOWED: &[&str] = &[
-        "melolo.com", "tmtreader.com", "byteoversea.com", "ibytedtos.com",
-        "tiktokcdn.com", "tiktokv.com", "bytecdn.cn", "bytedance.com",
+        "melolo.com",
+        "tmtreader.com",
+        "byteoversea.com",
+        "ibytedtos.com",
+        "tiktokcdn.com",
+        "tiktokv.com",
+        "bytecdn.cn",
+        "bytedance.com",
         "snssdk.com",
     ];
-    ALLOWED.iter().any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))
+    ALLOWED
+        .iter()
+        .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))
 }
 
 async fn resolve_stream_url(
@@ -267,18 +487,36 @@ async fn resolve_stream_url(
     language: &str,
 ) -> Result<String, (StatusCode, Json<Value>)> {
     let data = series_data(s, slug, language, Some(episode_id)).await?;
-    let list = data.get("data").and_then(Value::as_array).and_then(|a| a.first())
-        .and_then(|x| x.get("episode_list")).and_then(Value::as_array);
-    let item = list.and_then(|xs| xs.iter().find(|x| {
-        x.get("episode_id")
-            .map(|v| v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string()))
-            .as_deref() == Some(episode_id)
-    }));
-    let Some(item) = item else { return Err(error(StatusCode::NOT_FOUND, "episode not found")); };
+    let list = data
+        .get("data")
+        .and_then(Value::as_array)
+        .and_then(|a| a.first())
+        .and_then(|x| x.get("episode_list"))
+        .and_then(Value::as_array);
+    let item = list.and_then(|xs| {
+        xs.iter().find(|x| {
+            x.get("episode_id")
+                .map(|v| {
+                    v.as_str()
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| v.to_string())
+                })
+                .as_deref()
+                == Some(episode_id)
+        })
+    });
+    let Some(item) = item else {
+        return Err(error(StatusCode::NOT_FOUND, "episode not found"));
+    };
     let stream_url = item.get("url").and_then(Value::as_str).unwrap_or("");
-    if stream_url.is_empty() { return Err(error(StatusCode::NOT_FOUND, "stream URL unavailable")); }
+    if stream_url.is_empty() {
+        return Err(error(StatusCode::NOT_FOUND, "stream URL unavailable"));
+    }
     if !allowed_stream_url(stream_url) {
-        return Err(error(StatusCode::BAD_GATEWAY, "upstream stream host is not allowlisted"));
+        return Err(error(
+            StatusCode::BAD_GATEWAY,
+            "upstream stream host is not allowlisted",
+        ));
     }
     Ok(stream_url.to_owned())
 }
@@ -294,108 +532,223 @@ async fn stream(
         return Err(error(StatusCode::BAD_REQUEST, "invalid slug or episode id"));
     }
 
-    let stream_url = resolve_stream_url(&s, &slug, &episode_id, p.language.as_deref().unwrap_or("id")).await?;
+    let stream_url = resolve_stream_url(
+        &s,
+        &slug,
+        &episode_id,
+        p.language.as_deref().unwrap_or("id"),
+    )
+    .await?;
     let mut current_url = reqwest::Url::parse(&stream_url)
         .map_err(|_| error(StatusCode::BAD_GATEWAY, "invalid upstream stream URL"))?;
     let upstream = {
         let mut final_response = None;
         for _ in 0..=5 {
             if !allowed_stream_url(current_url.as_str()) {
-                return Err(error(StatusCode::BAD_GATEWAY, "redirected stream host is not allowlisted"));
+                return Err(error(
+                    StatusCode::BAD_GATEWAY,
+                    "redirected stream host is not allowlisted",
+                ));
             }
-            let mut request = s.http.get(current_url.clone())
+            let mut request = s
+                .http
+                .get(current_url.clone())
                 .header("Referer", format!("{CATALOG_BASE}/"))
                 .header("User-Agent", UA);
             if let Some(range) = headers.get(RANGE) {
                 request = request.header(RANGE, range);
             }
-            let response = request.send().await
+            let response = request
+                .send()
+                .await
                 .map_err(|_| error(StatusCode::BAD_GATEWAY, "stream upstream unavailable"))?;
             if response.status().is_redirection() {
-                let location = response.headers().get(reqwest::header::LOCATION)
+                let location = response
+                    .headers()
+                    .get(reqwest::header::LOCATION)
                     .and_then(|v| v.to_str().ok())
-                    .ok_or_else(|| error(StatusCode::BAD_GATEWAY, "upstream redirect missing location"))?;
-                current_url = current_url.join(location)
+                    .ok_or_else(|| {
+                        error(
+                            StatusCode::BAD_GATEWAY,
+                            "upstream redirect missing location",
+                        )
+                    })?;
+                current_url = current_url
+                    .join(location)
                     .map_err(|_| error(StatusCode::BAD_GATEWAY, "invalid upstream redirect"))?;
                 continue;
             }
             final_response = Some(response);
             break;
         }
-        final_response.ok_or_else(|| error(StatusCode::BAD_GATEWAY, "too many upstream redirects"))?
+        final_response
+            .ok_or_else(|| error(StatusCode::BAD_GATEWAY, "too many upstream redirects"))?
     };
     let status = upstream.status();
     if !(status.is_success() || status == StatusCode::RANGE_NOT_SATISFIABLE) {
-        return Err(error(StatusCode::BAD_GATEWAY, "stream upstream rejected the request"));
+        return Err(error(
+            StatusCode::BAD_GATEWAY,
+            "stream upstream rejected the request",
+        ));
     }
 
     let mut builder = Response::builder().status(status);
-    for name in [CONTENT_TYPE, CONTENT_LENGTH, CONTENT_RANGE, ACCEPT_RANGES, ETAG, LAST_MODIFIED, CACHE_CONTROL] {
-        if let Some(value) = upstream.headers().get(&name) {
-            if let Ok(value) = HeaderValue::from_bytes(value.as_bytes()) {
-                builder = builder.header(name, value);
-            }
+    for name in [
+        CONTENT_TYPE,
+        CONTENT_LENGTH,
+        CONTENT_RANGE,
+        ACCEPT_RANGES,
+        ETAG,
+        LAST_MODIFIED,
+        CACHE_CONTROL,
+    ] {
+        if let Some(value) = upstream.headers().get(&name)
+            && let Ok(value) = HeaderValue::from_bytes(value.as_bytes())
+        {
+            builder = builder.header(name, value);
         }
     }
     builder = builder.header("X-Content-Type-Options", "nosniff");
     let body = Body::from_stream(upstream.bytes_stream());
-    builder.body(body).map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "could not build stream response"))
+    builder.body(body).map_err(|_| {
+        error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "could not build stream response",
+        )
+    })
 }
 
-async fn book_detail(State(s): State<MeloloState>, headers: HeaderMap, Path(book_id): Path<String>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+async fn book_detail(
+    State(s): State<MeloloState>,
+    headers: HeaderMap,
+    Path(book_id): Path<String>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     check_auth(&headers, &s).await?;
-    if !valid_id(&book_id) { return Err(error(StatusCode::BAD_REQUEST, "invalid book id")); }
-    let q = app_params("en", "ID").into_iter().chain([("book_id", book_id)]).collect::<Vec<_>>();
-    Ok(Json(upstream_json(&s, &format!("{API_BASE}/i18n_novel/book/books/detail/"), &q, false).await?))
+    if !valid_id(&book_id) {
+        return Err(error(StatusCode::BAD_REQUEST, "invalid book id"));
+    }
+    let q = app_params("en", "ID")
+        .into_iter()
+        .chain([("book_id", book_id)])
+        .collect::<Vec<_>>();
+    Ok(Json(
+        upstream_json(
+            &s,
+            &format!("{API_BASE}/i18n_novel/book/books/detail/"),
+            &q,
+            false,
+        )
+        .await?,
+    ))
 }
 
-async fn directory(State(s): State<MeloloState>, headers: HeaderMap, Path(book_id): Path<String>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+async fn directory(
+    State(s): State<MeloloState>,
+    headers: HeaderMap,
+    Path(book_id): Path<String>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     check_auth(&headers, &s).await?;
-    if !valid_id(&book_id) { return Err(error(StatusCode::BAD_REQUEST, "invalid book id")); }
-    let q = app_params("en", "ID").into_iter().chain([("book_id", book_id)]).collect::<Vec<_>>();
-    Ok(Json(upstream_json(&s, &format!("{API_BASE}/i18n_novel/book/directory/info/v1/"), &q, false).await?))
+    if !valid_id(&book_id) {
+        return Err(error(StatusCode::BAD_REQUEST, "invalid book id"));
+    }
+    let q = app_params("en", "ID")
+        .into_iter()
+        .chain([("book_id", book_id)])
+        .collect::<Vec<_>>();
+    Ok(Json(
+        upstream_json(
+            &s,
+            &format!("{API_BASE}/i18n_novel/book/directory/info/v1/"),
+            &q,
+            false,
+        )
+        .await?,
+    ))
 }
 
-async fn video_detail(State(s): State<MeloloState>, headers: HeaderMap, Path(series_id): Path<String>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+async fn video_detail(
+    State(s): State<MeloloState>,
+    headers: HeaderMap,
+    Path(series_id): Path<String>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     check_auth(&headers, &s).await?;
-    if !valid_id(&series_id) { return Err(error(StatusCode::BAD_REQUEST, "invalid series id")); }
+    if !valid_id(&series_id) {
+        return Err(error(StatusCode::BAD_REQUEST, "invalid series id"));
+    }
     let body = json!({"series_id": series_id, "content_type": 0});
-    let response = s.http.post(format!("{API_BASE}/novel/player/video_detail/v1/"))
+    let response = s
+        .http
+        .post(format!("{API_BASE}/novel/player/video_detail/v1/"))
         .query(&app_params("en", "ID"))
         .json(&body)
         .timeout(std::time::Duration::from_secs(20))
-        .send().await
+        .send()
+        .await
         .map_err(|_| error(StatusCode::BAD_GATEWAY, "Melolo app API unavailable"))?;
-    if !response.status().is_success() { return Err(error(StatusCode::BAD_GATEWAY, "Melolo app API returned an error")); }
+    if !response.status().is_success() {
+        return Err(error(
+            StatusCode::BAD_GATEWAY,
+            "Melolo app API returned an error",
+        ));
+    }
     Ok(Json(read_json_limited(response, 4 * 1024 * 1024).await?))
 }
 
-pub fn router(token: Arc<String>, db: PgPool) -> Router {
-    let http = Client::builder().connect_timeout(std::time::Duration::from_secs(10)).redirect(Policy::none()).user_agent(UA).build()
+pub fn router(token: Arc<String>, db: PgPool, policy: ApiKeyPolicy) -> Router {
+    let http = Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .redirect(Policy::none())
+        .user_agent(UA)
+        .build()
         .expect("valid reqwest client configuration");
-    let state = MeloloState { http, token, db };
+    let state = MeloloState {
+        http,
+        token,
+        db,
+        policy,
+        catalog_cache: Arc::new(RwLock::new(None)),
+    };
     Router::new()
         .route("/api/v1/melolo/categories", get(categories))
         .route("/api/v1/melolo/search", get(search))
         .route("/api/v1/melolo/catalog", get(catalog))
         .route("/api/v1/melolo/series/{slug}", get(series))
         .route("/api/v1/melolo/series/{slug}/episodes", get(episodes))
-        .route("/api/v1/melolo/series/{slug}/episodes/{episode_id}/stream", get(stream))
+        .route(
+            "/api/v1/melolo/series/{slug}/episodes/{episode_id}/stream",
+            get(stream),
+        )
         .route("/api/v1/melolo/books/{book_id}", get(book_detail))
         .route("/api/v1/melolo/books/{book_id}/directory", get(directory))
         .route("/api/v1/melolo/app/series/{series_id}", get(video_detail))
         .with_state(state)
 }
 
-
 #[cfg(test)]
 mod tests {
-    use super::allowed_stream_url;
+    use super::{allowed_stream_url, parse_sitemap_slugs};
+
+    #[test]
+    fn sitemap_slugs_are_unique_valid_and_ordered() {
+        let xml = "<urlset>\
+            <url><loc>https://melolo.com/dramas/first-show/</loc></url>\
+            <url><loc>https://melolo.com/dramas/second-show-dub?x=1</loc></url>\
+            <url><loc>https://melolo.com/dramas/first-show</loc></url>\
+            <url><loc>https://melolo.com/dramas/Bad_Slug</loc></url>\
+            <url><loc>https://melolo.com/about</loc></url>\
+            </urlset>";
+        assert_eq!(
+            parse_sitemap_slugs(xml),
+            vec!["first-show", "second-show-dub"]
+        );
+    }
 
     #[test]
     fn allows_https_melolo_and_known_cdn_hosts() {
         assert!(allowed_stream_url("https://v1.tiktokcdn.com/video.mp4"));
-        assert!(allowed_stream_url("https://tos-maliva.byteoversea.com/video.m3u8"));
+        assert!(allowed_stream_url(
+            "https://tos-maliva.byteoversea.com/video.m3u8"
+        ));
         assert!(allowed_stream_url("https://melolo.com/media/video.mp4"));
     }
 
@@ -403,7 +756,9 @@ mod tests {
     fn rejects_untrusted_schemes_hosts_and_ports() {
         assert!(!allowed_stream_url("http://melolo.com/video.mp4"));
         assert!(!allowed_stream_url("https://example.com/video.mp4"));
-        assert!(!allowed_stream_url("https://melolo.com.evil.example/video.mp4"));
+        assert!(!allowed_stream_url(
+            "https://melolo.com.evil.example/video.mp4"
+        ));
         assert!(!allowed_stream_url("https://127.0.0.1/video.mp4"));
         assert!(!allowed_stream_url("https://melolo.com:8443/video.mp4"));
     }

@@ -46,12 +46,11 @@ async fn migrations_apply_to_a_fresh_postgres_database() {
     .await
     .expect("check default API key enforcement setting");
 
-    let stable_resource_index: bool = sqlx::query_scalar(
-        "SELECT to_regclass('app.resources_created_at_id_idx') IS NOT NULL",
-    )
-    .fetch_one(&pool)
-    .await
-    .expect("check stable resource pagination index");
+    let stable_resource_index: bool =
+        sqlx::query_scalar("SELECT to_regclass('app.resources_created_at_id_idx') IS NOT NULL")
+            .fetch_one(&pool)
+            .await
+            .expect("check stable resource pagination index");
 
     let admin_session_index_definition: String = sqlx::query_scalar(
         "SELECT indexdef FROM pg_indexes WHERE schemaname = 'app' AND indexname = 'admin_sessions_admin_created_idx'",
@@ -62,8 +61,14 @@ async fn migrations_apply_to_a_fresh_postgres_database() {
 
     assert!(api_keys_exists, "managed API key table must exist");
     assert!(settings_exists, "system settings table must exist");
-    assert!(api_key_required_default, "API key enforcement must default to enabled");
-    assert!(stable_resource_index, "stable resource pagination index must exist");
+    assert!(
+        api_key_required_default,
+        "API key enforcement must default to enabled"
+    );
+    assert!(
+        stable_resource_index,
+        "stable resource pagination index must exist"
+    );
     assert!(
         admin_session_index_definition.contains("admin_id, created_at DESC, id DESC"),
         "admin session pagination index must include the id tie-breaker",

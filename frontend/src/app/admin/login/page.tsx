@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 export default function AdminLoginPage() {
@@ -38,7 +39,7 @@ export default function AdminLoginPage() {
   return (
     <main className="admin-login-page">
       <section className="admin-login-card">
-        <a className="brand" href="/"><span className="brand-mark">L</span><span>Lightweight API<small>ADMINISTRATION</small></span></a>
+        <Link className="brand" href="/"><span className="brand-mark">L</span><span>Lightweight API<small>ADMINISTRATION</small></span></Link>
         <div className="eyebrow">SECURE ACCESS</div>
         <h1>Welcome back.</h1>
         <p>Sign in to manage your API platform.</p>
@@ -50,7 +51,7 @@ export default function AdminLoginPage() {
           <input id="password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
           <button className="button button-primary" type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in securely"}</button>
         </form>
-        <a className="admin-back-link" href="/">← Back to platform</a>
+        <Link className="admin-back-link" href="/">← Back to platform</Link>
       </section>
     </main>
   );

@@ -34,7 +34,8 @@ impl ResourceService {
                 "resource_id": item.get("id"),
                 "resource_name": item.get("name")
             }),
-        ).await?;
+        )
+        .await?;
         tx.commit().await?;
         Ok(item)
     }
@@ -58,7 +59,8 @@ impl ResourceService {
                 "resource_id": id,
                 "resource_name": item.get("name")
             }),
-        ).await?;
+        )
+        .await?;
         tx.commit().await?;
         Ok(Some(item))
     }
@@ -80,7 +82,8 @@ impl ResourceService {
                 "resource_id": id,
                 "resource_name": name
             }),
-        ).await?;
+        )
+        .await?;
         tx.commit().await?;
         Ok(Some(name))
     }

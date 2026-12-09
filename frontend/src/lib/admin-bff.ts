@@ -2,10 +2,66 @@ import "server-only";
 
 import { NextRequest, NextResponse } from "next/server";
 
-const API_BASE = (process.env.API_INTERNAL_URL ?? "http://127.0.0.1:8082").replace(/\/$/, "");
+export const API_BASE = (process.env.API_INTERNAL_URL ?? "http://127.0.0.1:8082").replace(/\/$/, "");
+const SESSION_COOKIE = "lapi_session";
+
+const NO_STORE = { "Cache-Control": "no-store" } as const;
 
 export function cookieValue(request: NextRequest, name: string): string | undefined {
   return request.cookies.get(name)?.value;
+}
+
+function firstHeaderValue(value: string | null): string | undefined {
+  return value?.split(",")[0]?.trim() || undefined;
+}
+
+/**
+ * The browser-visible origin of this deployment.
+ *
+ * Behind Nginx, Next.js receives plain HTTP on 127.0.0.1:3000, so
+ * `request.url` may report `http://` even though the browser used HTTPS.
+ * Prefer an explicit PUBLIC_ORIGIN, then the trusted proxy headers set by the
+ * gateway, and only then fall back to the request URL.
+ */
+export function expectedOrigin(request: NextRequest): string | undefined {
+  const configured = process.env.PUBLIC_ORIGIN?.trim();
+  if (configured) {
+    try {
+      return new URL(configured).origin;
+    } catch {
+      return undefined;
+    }
+  }
+  try {
+    const url = new URL(request.url);
+    const proto = firstHeaderValue(request.headers.get("x-forwarded-proto")) ?? url.protocol.replace(/:$/, "");
+    const host = firstHeaderValue(request.headers.get("x-forwarded-host"))
+      ?? request.headers.get("host")
+      ?? url.host;
+    return new URL(`${proto}://${host}`).origin;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Reject cross-site state-changing requests before they reach the backend. */
+export function sameOrigin(request: NextRequest): boolean {
+  const origin = request.headers.get("origin");
+  const expected = expectedOrigin(request);
+  if (!origin || !expected) return false;
+  try {
+    return new URL(origin).origin === expected;
+  } catch {
+    return false;
+  }
+}
+
+export function jsonError(error: string, status: number) {
+  return NextResponse.json({ error }, { status, headers: NO_STORE });
+}
+
+export function unauthorized() {
+  return jsonError("unauthorized", 401);
 }
 
 export async function validateSession(request: NextRequest): Promise<Response> {
@@ -19,70 +75,35 @@ export async function validateSession(request: NextRequest): Promise<Response> {
   } catch {
     return new Response(JSON.stringify({ error: "authentication service unavailable" }), {
       status: 503,
-      headers: {
-        "Content-Type": "application/json",
-        "Cache-Control": "no-store",
-      },
+      headers: { "Content-Type": "application/json", ...NO_STORE },
     });
   }
 }
 
-export function unauthorized() {
-  return NextResponse.json({ error: "unauthorized" }, {
-    status: 401,
-    headers: { "Cache-Control": "no-store" },
-  });
-}
-
-export async function csrfValid(request: NextRequest): Promise<boolean> {
-  const headerToken = request.headers.get("x-csrf-token");
-  const origin = request.headers.get("origin");
-  if (!headerToken || !origin) return false;
-  try {
-    if (new URL(origin).origin !== new URL(request.url).origin) return false;
-  } catch {
-    return false;
-  }
-
-  const response = await fetch(`${API_BASE}/internal/admin/v1/auth/verify`, {
-    method: "POST",
-    headers: {
-      cookie: request.headers.get("cookie") ?? "",
-      "x-csrf-token": headerToken,
-      "x-request-id": request.headers.get("x-request-id") ?? "not-provided",
-    },
-    cache: "no-store",
-  }).catch(() => null);
-  return response?.ok ?? false;
-}
-
+/**
+ * Proxy an authenticated admin request to the private Rust listener.
+ *
+ * The Rust middleware independently validates the bootstrap Bearer token,
+ * the database-backed session and (for writes) the CSRF cookie/header pair,
+ * and derives the audit actor from the session. The BFF therefore performs
+ * only cheap local checks and forwards in a single round trip.
+ */
 export async function backendAdminRequest(
   request: NextRequest,
   path: string,
   method: string,
 ): Promise<NextResponse> {
-  const session = await validateSession(request);
-  if (!session.ok) {
-    if (session.status >= 500) {
-      return NextResponse.json({ error: "authentication service unavailable" }, {
-        status: 502,
-        headers: { "Cache-Control": "no-store" },
-      });
-    }
-    return unauthorized();
-  }
-  const identity = await session.clone().json().catch(() => null) as { id?: string } | null;
+  if (!cookieValue(request, SESSION_COOKIE)) return unauthorized();
 
-  if (!["GET", "HEAD"].includes(method) && !(await csrfValid(request))) {
-    return NextResponse.json({ error: "csrf validation failed" }, {
-      status: 403,
-      headers: { "Cache-Control": "no-store" },
-    });
+  const isRead = method === "GET" || method === "HEAD";
+  if (!isRead) {
+    const csrf = request.headers.get("x-csrf-token");
+    if (!csrf || !sameOrigin(request)) return jsonError("csrf validation failed", 403);
   }
 
   const token = process.env.ADMIN_API_TOKEN;
   if (!token || token.length < 32) {
-    return NextResponse.json({ error: "admin service is not configured" }, { status: 503 });
+    return jsonError("admin service is not configured", 503);
   }
 
   const headers: Record<string, string> = {
@@ -93,26 +114,22 @@ export async function backendAdminRequest(
   };
   const csrf = request.headers.get("x-csrf-token");
   if (csrf) headers["X-CSRF-Token"] = csrf;
-  if (identity?.id) headers["X-Admin-Actor"] = identity.id;
-  if (method !== "GET" && method !== "HEAD") headers["Content-Type"] = "application/json";
+  if (!isRead) headers["Content-Type"] = "application/json";
 
-  const target = `${API_BASE}${path}`;
-  const upstream = await fetch(target, {
+  const upstream = await fetch(`${API_BASE}${path}`, {
     method,
     headers,
-    body: ["GET", "HEAD"].includes(method) ? undefined : await request.text(),
+    body: isRead ? undefined : await request.text(),
     cache: "no-store",
   }).catch(() => null);
 
-  if (!upstream) {
-    return NextResponse.json({ error: "API service unavailable" }, { status: 502 });
-  }
+  if (!upstream) return jsonError("API service unavailable", 502);
   const body = upstream.status === 204 ? null : await upstream.text();
   return new NextResponse(body, {
     status: upstream.status,
     headers: {
       "Content-Type": upstream.headers.get("content-type") ?? "application/json",
-      "Cache-Control": "no-store",
+      ...NO_STORE,
     },
   });
 }

@@ -16,7 +16,9 @@ impl ResourceRepository {
         // sort_by and sort_order are selected from fixed allowlists in the HTTP handler.
         let base = "SELECT jsonb_build_object('id', id, 'name', name, 'data', data, 'created_at', created_at, 'updated_at', updated_at) AS item FROM app.resources";
         let rows = if let Some(pattern) = search_pattern {
-            let query = format!("{base} WHERE lower(name) LIKE $1 ORDER BY {sort_by} {sort_order}, id {sort_order} LIMIT $2 OFFSET $3");
+            let query = format!(
+                "{base} WHERE lower(name) LIKE $1 ORDER BY {sort_by} {sort_order}, id {sort_order} LIMIT $2 OFFSET $3"
+            );
             sqlx::query(&query)
                 .bind(pattern)
                 .bind(limit)
@@ -24,14 +26,19 @@ impl ResourceRepository {
                 .fetch_all(db)
                 .await?
         } else {
-            let query = format!("{base} ORDER BY {sort_by} {sort_order}, id {sort_order} LIMIT $1 OFFSET $2");
+            let query = format!(
+                "{base} ORDER BY {sort_by} {sort_order}, id {sort_order} LIMIT $1 OFFSET $2"
+            );
             sqlx::query(&query)
                 .bind(limit)
                 .bind(offset)
                 .fetch_all(db)
                 .await?
         };
-        Ok(rows.into_iter().map(|row| row.get::<Value, _>("item")).collect())
+        Ok(rows
+            .into_iter()
+            .map(|row| row.get::<Value, _>("item"))
+            .collect())
     }
 
     pub(crate) async fn create(

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 export function SiteHeader() {
@@ -68,7 +69,7 @@ export function SiteHeader() {
             <span aria-hidden="true">{theme === "dark" ? "☼" : "☾"}</span>
           </button>
           {isLogin ? (
-            <a className="button button-quiet" href="/">Back to site <span>↗</span></a>
+            <Link className="button button-quiet" href="/">Back to site <span>↗</span></Link>
           ) : (
             <a className="button button-quiet header-primary-link" href={isAdmin ? "/" : "/docs/getting-started/"}>
               {isAdmin ? "Website" : "Get started"} <span>↗</span>

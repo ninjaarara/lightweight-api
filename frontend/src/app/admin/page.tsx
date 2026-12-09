@@ -44,8 +44,10 @@ export default function AdminPage() {
   const [newlyCreatedKey, setNewlyCreatedKey] = useState("");
   const [keyBusy, setKeyBusy] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  // `silent` refreshes data after a mutation without replacing the whole
+  // workspace with the loading placeholder.
+  const load = useCallback(async ({ silent = false }: { silent?: boolean } = {}) => {
+    if (!silent) setLoading(true);
     setError("");
     try {
       const identity = await adminFetch("me");
@@ -81,7 +83,7 @@ export default function AdminPage() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "An unexpected error occurred.");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [router]);
 
@@ -119,7 +121,7 @@ export default function AdminPage() {
       });
       if (!response.ok) throw new Error("Resource could not be created.");
       setName("");
-      await load();
+      await load({ silent: true });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to create resource.");
     } finally {
@@ -133,7 +135,7 @@ export default function AdminPage() {
       const response = await adminFetch(`resources/${encodeURIComponent(id)}`, { method: "DELETE" });
       if (response.status === 401) { router.replace("/admin/login/"); return; }
       if (!response.ok) throw new Error("Resource could not be deleted.");
-      await load();
+      await load({ silent: true });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Resource could not be deleted.");
     }
@@ -149,7 +151,7 @@ export default function AdminPage() {
       });
       if (response.status === 401) { router.replace("/admin/login/"); return; }
       if (!response.ok) throw new Error("Resource could not be updated.");
-      await load();
+      await load({ silent: true });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Resource could not be updated.");
     }
@@ -172,7 +174,7 @@ export default function AdminPage() {
       if (!response.ok) throw new Error(body.error ?? "API key could not be created.");
       setNewlyCreatedKey(body.api_key);
       setApiKeyName("");
-      await load();
+      await load({ silent: true });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "API key could not be created.");
     } finally {
@@ -219,7 +221,7 @@ export default function AdminPage() {
       const body = action === "rotate" ? await response.json().catch(() => ({})) : null;
       if (!response.ok) throw new Error(body?.error ?? "API key action failed.");
       if (body?.api_key) setNewlyCreatedKey(body.api_key);
-      await load();
+      await load({ silent: true });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "API key action failed.");
     } finally {
@@ -259,7 +261,7 @@ export default function AdminPage() {
       }
       setCurrentPassword("");
       setNewPassword("");
-      await load();
+      await load({ silent: true });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Password could not be changed.");
     } finally {
@@ -273,7 +275,7 @@ export default function AdminPage() {
       const response = await adminFetch(`sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
       if (response.status === 401) { router.replace("/admin/login/"); return; }
       if (!response.ok) throw new Error("Session could not be revoked.");
-      await load();
+      await load({ silent: true });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Session could not be revoked.");
     }
