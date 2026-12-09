@@ -11,9 +11,9 @@ const endpoints: { id: EndpointId; label: string; method: "GET"; path: string; a
   { id: "catalog", label: "Melolo · Catalog", method: "GET", path: "/api/v1/melolo/catalog", auth: true, hint: "Discover drama slugs from the public sitemap." },
   { id: "series", label: "Melolo · Series detail", method: "GET", path: "/api/v1/melolo/series/{slug}", auth: true, hint: "Retrieve series metadata and episode_list (with /stream proxy URLs) for a slug." },
   { id: "stream", label: "Melolo · Episode video stream", method: "GET", path: "/api/v1/melolo/series/{slug}/episodes/{episode_id}/stream", auth: true, hint: "Stream MP4 video via the API proxy (attaches upstream Referer automatically)." },
-  { id: "book", label: "Melolo · Book detail", method: "GET", path: "/api/v1/melolo/books/{book_id}", auth: true, hint: "Retrieve book metadata using its identifier." },
-  { id: "directory", label: "Melolo · Book directory", method: "GET", path: "/api/v1/melolo/books/{book_id}/directory", auth: true, hint: "Retrieve the episode directory for a book." },
-  { id: "appSeries", label: "Melolo · App series metadata", method: "GET", path: "/api/v1/melolo/app/series/{series_id}", auth: true, hint: "Retrieve app player metadata using a series ID." },
+  { id: "book", label: "Melolo · Book detail", method: "GET", path: "/api/v1/melolo/books/{book_id}", auth: true, hint: "Retrieve book metadata using a novel slug (e.g. cinta-lima-belas-tahun) or numeric app ID." },
+  { id: "directory", label: "Melolo · Book directory", method: "GET", path: "/api/v1/melolo/books/{book_id}/directory", auth: true, hint: "Retrieve chapter directory and previews using a novel slug (e.g. cinta-lima-belas-tahun)." },
+  { id: "appSeries", label: "Melolo · App series metadata", method: "GET", path: "/api/v1/melolo/app/series/{series_id}", auth: true, hint: "Retrieve player episode metadata using a series slug (e.g. married-by-fate-feared-by-all) or numeric app ID." },
 ];
 
 export function ApiPlayground() {
@@ -22,7 +22,8 @@ export function ApiPlayground() {
   const [query, setQuery] = useState("Guru Surgawi Penakluk Dunia");
   const [slug, setSlug] = useState("becoming-the-wolf");
   const [episodeId, setEpisodeId] = useState("1");
-  const [identifier, setIdentifier] = useState("1775358225453558601");
+  const [bookId, setBookId] = useState("cinta-lima-belas-tahun");
+  const [appSeriesId, setAppSeriesId] = useState("married-by-fate-feared-by-all");
   const [limit, setLimit] = useState("10");
   const [offset, setOffset] = useState("0");
   const [language, setLanguage] = useState("id");
@@ -41,7 +42,8 @@ export function ApiPlayground() {
   const ready = useMemo(() => {
     if (endpointId === "series") return /^[a-z0-9-]{1,180}$/.test(slug);
     if (endpointId === "stream") return /^[a-z0-9-]{1,180}$/.test(slug) && /^[A-Za-z0-9_-]{1,128}$/.test(episodeId);
-    if (["book", "directory", "appSeries"].includes(endpointId)) return /^[0-9]{1,32}$/.test(identifier);
+    if (endpointId === "book" || endpointId === "directory") return /^[a-z0-9-]{1,180}$/.test(bookId);
+    if (endpointId === "appSeries") return /^[a-z0-9-]{1,180}$/.test(appSeriesId);
     if (endpointId === "search") {
       return query.trim().length > 0 && query.trim().length <= 120
         && Number.isInteger(Number(limit)) && Number(limit) >= 1 && Number(limit) <= 30
@@ -49,14 +51,14 @@ export function ApiPlayground() {
     }
     if (endpointId === "catalog") return Number.isInteger(Number(limit)) && Number(limit) >= 1 && Number(limit) <= 100;
     return true;
-  }, [endpointId, slug, episodeId, identifier, query, limit, offset]);
+  }, [endpointId, slug, episodeId, bookId, appSeriesId, query, limit, offset]);
 
   function buildRequest() {
     let path = endpoint.path;
     if (endpointId === "series" || endpointId === "stream") path = path.replace("{slug}", encodeURIComponent(slug.trim()));
     if (endpointId === "stream") path = path.replace("{episode_id}", encodeURIComponent(episodeId.trim()));
-    if (endpointId === "book" || endpointId === "directory") path = path.replace("{book_id}", encodeURIComponent(identifier.trim()));
-    if (endpointId === "appSeries") path = path.replace("{series_id}", encodeURIComponent(identifier.trim()));
+    if (endpointId === "book" || endpointId === "directory") path = path.replace("{book_id}", encodeURIComponent(bookId.trim()));
+    if (endpointId === "appSeries") path = path.replace("{series_id}", encodeURIComponent(appSeriesId.trim()));
 
     const params = new URLSearchParams();
     if (endpointId === "search") {
@@ -150,8 +152,11 @@ export function ApiPlayground() {
             )}
           </div>
         )}
-        {(["book", "directory", "appSeries"].includes(endpointId)) && (
-          <label className="playground-field"><span>{endpointId === "appSeries" ? "Series ID (numeric app ID)" : "Book ID (numeric app ID)"}</span><input value={identifier} onChange={(event) => setIdentifier(event.target.value)} placeholder="Numeric Melolo app ID" /></label>
+        {(endpointId === "book" || endpointId === "directory") && (
+          <label className="playground-field"><span>Book slug or numeric ID</span><input value={bookId} onChange={(event) => setBookId(event.target.value)} placeholder="cinta-lima-belas-tahun" /></label>
+        )}
+        {endpointId === "appSeries" && (
+          <label className="playground-field"><span>Series slug or numeric ID</span><input value={appSeriesId} onChange={(event) => setAppSeriesId(event.target.value)} placeholder="married-by-fate-feared-by-all" /></label>
         )}
         {(endpointId === "search" || endpointId === "catalog") && (
           <div className="playground-field-grid">

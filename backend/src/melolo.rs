@@ -731,31 +731,127 @@ async fn stream(
     })
 }
 
+async fn novel_data(s: &MeloloState, slug: &str) -> Result<Value, (StatusCode, Json<Value>)> {
+    for lang in ["id", "en"] {
+        let url = format!("{CATALOG_BASE}/api/novels/getNovelsBySlug");
+        let params = [
+            ("language", lang.to_owned()),
+            ("novels_slug", slug.to_owned()),
+        ];
+        let payload = upstream_json(s, &url, &params, true).await?;
+        if let Some(first) = payload
+            .get("data")
+            .and_then(Value::as_array)
+            .and_then(|a| a.first())
+        {
+            return Ok(first.clone());
+        }
+    }
+    Err(error(StatusCode::NOT_FOUND, "book not found"))
+}
+
+fn format_book_detail(item: &Value, slug: &str) -> Value {
+    let genres: Vec<Value> = item
+        .get("genre_list")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .map(|g| {
+                    json!({
+                        "slug": g.get("genre_slug").cloned().unwrap_or(Value::Null),
+                        "name": g.get("name").cloned().unwrap_or(Value::Null),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let available_languages: Vec<&str> = item
+        .get("langs")
+        .and_then(Value::as_str)
+        .map(|s| {
+            s.split(',')
+                .map(str::trim)
+                .filter(|x| !x.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    json!({
+        "book_code": item.get("novels_code").cloned().unwrap_or(Value::Null),
+        "slug": item.get("novels_slug").and_then(Value::as_str).unwrap_or(slug),
+        "title": item.get("name").cloned().unwrap_or(Value::Null),
+        "description": item.get("desc").cloned().unwrap_or(Value::Null),
+        "short_description": item.get("short_desc").cloned().unwrap_or(Value::Null),
+        "cover_url": item.get("cover_url").cloned().unwrap_or(Value::Null),
+        "rating": item.get("rating").cloned().unwrap_or(Value::Null),
+        "chapter_count": item.get("episode_num").cloned().unwrap_or(Value::Null),
+        "available_languages": available_languages,
+        "genres": genres,
+        "directory_endpoint": format!("/api/v1/melolo/books/{slug}/directory"),
+    })
+}
+
+fn format_book_directory(item: &Value, slug: &str) -> Value {
+    let mut chapters: Vec<(u32, Value)> = Vec::new();
+    let mut preview_total = 0_u64;
+    if let Some(ep_obj) = item.get("episode").and_then(Value::as_object) {
+        preview_total = ep_obj.get("total").and_then(Value::as_u64).unwrap_or(0);
+        for (key, value) in ep_obj {
+            if let Some(num_str) = key.strip_prefix("episode_")
+                && let Ok(num) = num_str.parse::<u32>()
+            {
+                chapters.push((
+                    num,
+                    json!({
+                        "chapter": num,
+                        "title": format!("Chapter {num}"),
+                        "content": value,
+                    }),
+                ));
+            }
+        }
+    }
+    chapters.sort_by_key(|(num, _)| *num);
+    let chapter_list: Vec<Value> = chapters.into_iter().map(|(_, v)| v).collect();
+    json!({
+        "book_code": item.get("novels_code").cloned().unwrap_or(Value::Null),
+        "slug": item.get("novels_slug").and_then(Value::as_str).unwrap_or(slug),
+        "title": item.get("name").cloned().unwrap_or(Value::Null),
+        "chapter_count": item.get("episode_num").cloned().unwrap_or(Value::Null),
+        "preview_chapters_available": if preview_total > 0 { preview_total } else { chapter_list.len() as u64 },
+        "chapters": chapter_list,
+    })
+}
+
 async fn book_detail(
     State(s): State<MeloloState>,
     headers: HeaderMap,
     Path(book_id): Path<String>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     check_auth(&headers, &s).await?;
-    if !valid_numeric_id(&book_id) {
-        return Err(error(
-            StatusCode::BAD_REQUEST,
-            "book_id must be a numeric Melolo app ID",
+    if valid_numeric_id(&book_id) {
+        let q = app_params("en", "ID")
+            .into_iter()
+            .chain([("book_ids", book_id.clone()), ("book_id", book_id)])
+            .collect::<Vec<_>>();
+        return Ok(Json(
+            upstream_json(
+                &s,
+                &format!("{API_BASE}/i18n_novel/book/books/detail/"),
+                &q,
+                false,
+            )
+            .await?,
         ));
     }
-    let q = app_params("en", "ID")
-        .into_iter()
-        .chain([("book_ids", book_id.clone()), ("book_id", book_id)])
-        .collect::<Vec<_>>();
-    Ok(Json(
-        upstream_json(
-            &s,
-            &format!("{API_BASE}/i18n_novel/book/books/detail/"),
-            &q,
-            false,
-        )
-        .await?,
-    ))
+    if !valid_slug(&book_id) {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "book_id must be a novel slug (e.g. cinta-lima-belas-tahun) or numeric Melolo app ID",
+        ));
+    }
+    let item = novel_data(&s, &book_id).await?;
+    Ok(Json(format_book_detail(&item, &book_id)))
 }
 
 async fn directory(
@@ -764,25 +860,29 @@ async fn directory(
     Path(book_id): Path<String>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     check_auth(&headers, &s).await?;
-    if !valid_numeric_id(&book_id) {
-        return Err(error(
-            StatusCode::BAD_REQUEST,
-            "book_id must be a numeric Melolo app ID",
+    if valid_numeric_id(&book_id) {
+        let q = app_params("en", "ID")
+            .into_iter()
+            .chain([("book_ids", book_id.clone()), ("book_id", book_id)])
+            .collect::<Vec<_>>();
+        return Ok(Json(
+            upstream_json(
+                &s,
+                &format!("{API_BASE}/i18n_novel/book/directory/info/v1/"),
+                &q,
+                false,
+            )
+            .await?,
         ));
     }
-    let q = app_params("en", "ID")
-        .into_iter()
-        .chain([("book_ids", book_id.clone()), ("book_id", book_id)])
-        .collect::<Vec<_>>();
-    Ok(Json(
-        upstream_json(
-            &s,
-            &format!("{API_BASE}/i18n_novel/book/directory/info/v1/"),
-            &q,
-            false,
-        )
-        .await?,
-    ))
+    if !valid_slug(&book_id) {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "book_id must be a novel slug (e.g. cinta-lima-belas-tahun) or numeric Melolo app ID",
+        ));
+    }
+    let item = novel_data(&s, &book_id).await?;
+    Ok(Json(format_book_directory(&item, &book_id)))
 }
 
 async fn video_detail(
@@ -791,29 +891,49 @@ async fn video_detail(
     Path(series_id): Path<String>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     check_auth(&headers, &s).await?;
-    if !valid_numeric_id(&series_id) {
+    if valid_numeric_id(&series_id) {
+        let body = json!({"series_id": series_id, "content_type": 0});
+        let response = s
+            .http
+            .post(format!("{API_BASE}/novel/player/video_detail/v1/"))
+            .query(&app_params("en", "ID"))
+            .json(&body)
+            .timeout(std::time::Duration::from_secs(20))
+            .send()
+            .await
+            .map_err(|_| error(StatusCode::BAD_GATEWAY, "Melolo app API unavailable"))?;
+        if !response.status().is_success() {
+            return Err(error(
+                StatusCode::BAD_GATEWAY,
+                "Melolo app API returned an error",
+            ));
+        }
+        return Ok(Json(read_json_limited(response, 4 * 1024 * 1024).await?));
+    }
+    if !valid_slug(&series_id) {
         return Err(error(
             StatusCode::BAD_REQUEST,
-            "series_id must be a numeric Melolo app ID",
+            "series_id must be a series slug (e.g. married-by-fate-feared-by-all) or numeric Melolo app ID",
         ));
     }
-    let body = json!({"series_id": series_id, "content_type": 0});
-    let response = s
-        .http
-        .post(format!("{API_BASE}/novel/player/video_detail/v1/"))
-        .query(&app_params("en", "ID"))
-        .json(&body)
-        .timeout(std::time::Duration::from_secs(20))
-        .send()
-        .await
-        .map_err(|_| error(StatusCode::BAD_GATEWAY, "Melolo app API unavailable"))?;
-    if !response.status().is_success() {
-        return Err(error(
-            StatusCode::BAD_GATEWAY,
-            "Melolo app API returned an error",
-        ));
-    }
-    Ok(Json(read_json_limited(response, 4 * 1024 * 1024).await?))
+    let data = series_data(&s, &series_id, "id", None).await?;
+    let Some(first) = data
+        .get("data")
+        .and_then(Value::as_array)
+        .and_then(|a| a.first())
+    else {
+        return Err(error(StatusCode::NOT_FOUND, "series not found"));
+    };
+    let formatted = format_series_response(first, &series_id, "id");
+    Ok(Json(json!({
+        "series_id": formatted.get("series_id").cloned().unwrap_or(Value::Null),
+        "slug": formatted.get("slug").cloned().unwrap_or(Value::Null),
+        "title": formatted.get("title").cloned().unwrap_or(Value::Null),
+        "cover_url": formatted.get("cover_url").cloned().unwrap_or(Value::Null),
+        "rating": formatted.get("rating").cloned().unwrap_or(Value::Null),
+        "episode_count": formatted.get("episode_count").cloned().unwrap_or(Value::Null),
+        "episodes": formatted.get("episodes").cloned().unwrap_or_else(|| json!([])),
+    })))
 }
 
 pub fn router(token: Arc<String>, db: PgPool, policy: ApiKeyPolicy) -> Router {
