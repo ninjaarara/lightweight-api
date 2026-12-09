@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ApiPlayground } from "../../../components/api-playground";
 
 export const metadata: Metadata = {
   title: "API reference",
@@ -7,15 +8,15 @@ export const metadata: Metadata = {
 
 const endpoints = [
   ["GET", "/api/v1", "API identity", "No", "Returns service name, package version and API version."],
-  ["GET", "/api/v1/melolo/categories", "Categories", "Yes", "Returns Melolo app category data."],
-  ["GET", "/api/v1/melolo/search", "Search", "Yes", "Search content using q, offset, limit, language and region."],
-  ["GET", "/api/v1/melolo/catalog", "Catalog", "Yes", "Discover drama slugs from the Melolo sitemap."],
-  ["GET", "/api/v1/melolo/series/{slug}", "Series detail", "Yes", "Returns series metadata for a slug."],
-  ["GET", "/api/v1/melolo/series/{slug}/episodes", "Episodes", "Yes", "Returns series information and episode list."],
-  ["GET", "/api/v1/melolo/series/{slug}/episodes/{episode_id}/stream", "Video stream", "Yes", "Streams video bytes and supports the Range request header."],
-  ["GET", "/api/v1/melolo/books/{book_id}", "Book detail", "Yes", "Returns app book metadata."],
-  ["GET", "/api/v1/melolo/books/{book_id}/directory", "Book directory", "Yes", "Returns the app book episode directory."],
-  ["GET", "/api/v1/melolo/app/series/{series_id}", "Player metadata", "Yes", "Returns app player video detail."],
+  ["GET", "/api/v1/melolo/categories", "Categories", "Configurable", "Returns Melolo app category data."],
+  ["GET", "/api/v1/melolo/search", "Search", "Configurable", "Search content using q, offset, limit, language and region."],
+  ["GET", "/api/v1/melolo/catalog", "Catalog", "Configurable", "Discover drama slugs from the Melolo sitemap."],
+  ["GET", "/api/v1/melolo/series/{slug}", "Series detail", "Configurable", "Returns series metadata for a slug."],
+  ["GET", "/api/v1/melolo/series/{slug}/episodes", "Episodes", "Configurable", "Returns series information and episode list."],
+  ["GET", "/api/v1/melolo/series/{slug}/episodes/{episode_id}/stream", "Video stream", "Configurable", "Streams video bytes and supports the Range request header."],
+  ["GET", "/api/v1/melolo/books/{book_id}", "Book detail", "Configurable", "Returns app book metadata."],
+  ["GET", "/api/v1/melolo/books/{book_id}/directory", "Book directory", "Configurable", "Returns the app book episode directory."],
+  ["GET", "/api/v1/melolo/app/series/{series_id}", "Player metadata", "Configurable", "Returns app player video detail."],
 ];
 
 export default function ApiReferencePage() {
@@ -25,21 +26,23 @@ export default function ApiReferencePage() {
         <aside className="docs-sidebar" aria-label="Documentation navigation">
           <small>DOCUMENTATION</small><a href="/docs/">Overview</a><a href="/docs/getting-started/">Getting started</a>
           <small>API SERVICES</small><a href="/docs/services/">All services</a><a href="/docs/services/melolo/">Melolo API</a>
-          <small>REFERENCE</small><a className="active" href="/docs/api-reference/">API reference</a><a href="/docs/changelog/">Changelog</a>
+          <small>REFERENCE</small><a className="active" href="/docs/api-reference/">API reference</a><a href="#playground">API playground</a><a href="/docs/changelog/">Changelog</a>
         </aside>
         <article className="docs-content">
           <div className="eyebrow">API V1 / REFERENCE</div>
           <h1>Public API endpoints.</h1>
           <p className="docs-lead">The public API is organized under <code>/api/v1</code>. Service endpoints return upstream JSON payloads unless otherwise noted. The stream endpoint returns video bytes.</p>
           <div className="docs-inline-value"><span>Base URL</span><code>https://api.suraweb.tech</code></div>
+          <ApiPlayground />
           <h2>Endpoint index</h2>
           <div className="endpoint-table-wrap">
             <table className="endpoint-table">
-              <thead><tr><th>Method</th><th>Endpoint</th><th>Operation</th><th>Auth</th><th>Description</th></tr></thead>
+              <thead><tr><th>Method</th><th>Endpoint</th><th>Operation</th><th>Credential policy</th><th>Description</th></tr></thead>
               <tbody>{endpoints.map(([method, path, operation, auth, description]) => <tr key={path}><td><span className="method-chip method-get">{method}</span></td><td><code>{path}</code></td><td>{operation}</td><td>{auth}</td><td>{description}</td></tr>)}</tbody>
             </table>
           </div>
-          <div className="docs-callout docs-callout-info"><strong>Authentication note</strong><span>“Yes” means the endpoint requires the configured Bearer credential. The API identity route is unauthenticated. The private administrator API is intentionally not part of this public reference.</span></div>
+          <div className="docs-callout docs-callout-info"><strong>Authentication note</strong><span>Melolo credential enforcement is configurable in Admin → API Security. When enabled, use a managed API key or the legacy server-side credential during migration. The API identity route is unauthenticated. The private administrator API is intentionally excluded.</span></div>
+          <div className="docs-callout docs-callout-info"><strong>Playground coverage</strong><span>The interactive explorer supports JSON metadata and catalog endpoints. Video streaming is intentionally excluded because it returns binary media rather than a JSON response.</span></div>
           <h2>Service-specific reference</h2>
           <a className="docs-next-link" href="/docs/services/melolo/"><span><small>CONTENT SERVICE</small><strong>Melolo API</strong><span>Read endpoint-specific parameters, examples and streaming behavior.</span></span><b>→</b></a>
           <h2>Machine-readable contract</h2>

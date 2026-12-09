@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 type AdminUser = { id: string; username: string; role: string };
 type Resource = { id: string; name: string; data: Record<string, unknown>; created_at: string };
 type AuditEvent = { id: number; event_type: string; created_at: string; username: string | null; metadata: Record<string, unknown> };
+type ApiKey = { id: string; name: string; key_prefix: string; status: "enabled" | "disabled" | "revoked"; created_at: string | null; last_used_at: string | null };
 type AdminSession = { id: string; created_at: string; expires_at: string; last_seen_at: string; user_agent: string | null; current: boolean };
 type Monitoring = { generated_at: number; request_total: number; requests_in_flight: number; latency: { average_ms: number | null; p50_ms: number | null; p95_ms: number | null; p99_ms: number | null; observations: number }; status_counts: Record<string, number>; database_pool: { size: number; idle: number } };
 type HostMetrics = { configured: boolean; available?: boolean; generated_at: number; cpu_usage_percent?: number | null; memory_used_percent?: number | null; filesystem_used_percent?: number | null; network_receive_bytes_per_second?: number | null; network_transmit_bytes_per_second?: number | null; nginx_requests_per_second?: number | null; nginx_connections_active?: number | null; nginx_connections_waiting?: number | null; message?: string };
@@ -37,6 +38,11 @@ export default function AdminPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [apiKeyRequired, setApiKeyRequired] = useState(true);
+  const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
+  const [apiKeyName, setApiKeyName] = useState("");
+  const [newlyCreatedKey, setNewlyCreatedKey] = useState("");
+  const [keyBusy, setKeyBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -47,15 +53,17 @@ export default function AdminPage() {
       if (!identity.ok) throw new Error("Unable to validate administrator session.");
       setUser(await identity.json());
 
-      const [overviewResponse, resourcesResponse, auditResponse, monitoringResponse, sessionsResponse, hostResponse] = await Promise.all([
+      const [overviewResponse, resourcesResponse, auditResponse, monitoringResponse, sessionsResponse, hostResponse, securityResponse, apiKeysResponse] = await Promise.all([
         adminFetch("overview"),
         adminFetch("resources?limit=50"),
         adminFetch("audit?limit=30"),
         adminFetch("monitoring"),
         adminFetch("sessions"),
         adminFetch("host-metrics"),
+        adminFetch("settings/security"),
+        adminFetch("settings/api-keys"),
       ]);
-      const responses = [overviewResponse, resourcesResponse, auditResponse, monitoringResponse, sessionsResponse, hostResponse];
+      const responses = [overviewResponse, resourcesResponse, auditResponse, monitoringResponse, sessionsResponse, hostResponse, securityResponse, apiKeysResponse];
       if (responses.some((response) => response.status === 401)) {
         router.replace("/admin/login/");
         return;
@@ -67,6 +75,9 @@ export default function AdminPage() {
       setMonitoring(await monitoringResponse.json());
       setSessions(await sessionsResponse.json());
       setHostMetrics(await hostResponse.json());
+      const security = await securityResponse.json();
+      setApiKeyRequired(Boolean(security.api_key_required));
+      setApiKeys(await apiKeysResponse.json());
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "An unexpected error occurred.");
     } finally {
@@ -145,6 +156,77 @@ export default function AdminPage() {
   }
 
 
+  async function createApiKey(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!apiKeyName.trim()) return;
+    setKeyBusy(true);
+    setError("");
+    setNewlyCreatedKey("");
+    try {
+      const response = await adminFetch("settings/api-keys", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: apiKeyName.trim() }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error ?? "API key could not be created.");
+      setNewlyCreatedKey(body.api_key);
+      setApiKeyName("");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "API key could not be created.");
+    } finally {
+      setKeyBusy(false);
+    }
+  }
+
+  async function updateApiKeyRequirement(enabled: boolean) {
+    setKeyBusy(true);
+    setError("");
+    try {
+      const response = await adminFetch("settings/security", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ api_key_required: enabled }),
+      });
+      if (!response.ok) throw new Error("API key policy could not be updated.");
+      setApiKeyRequired(enabled);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "API key policy could not be updated.");
+    } finally {
+      setKeyBusy(false);
+    }
+  }
+
+  async function changeApiKey(id: string, action: "toggle" | "rotate" | "revoke") {
+    if (action === "revoke" && !window.confirm("Revoke this API key permanently? This cannot be undone.")) return;
+    if (action === "rotate" && !window.confirm("Rotate this key? The current secret will stop working immediately.")) return;
+    setKeyBusy(true);
+    setError("");
+    setNewlyCreatedKey("");
+    try {
+      const key = apiKeys.find((item) => item.id === id);
+      if (!key) return;
+      const response = action === "rotate"
+        ? await adminFetch(`settings/api-keys/${encodeURIComponent(id)}/rotate`, { method: "POST" })
+        : action === "revoke"
+          ? await adminFetch(`settings/api-keys/${encodeURIComponent(id)}`, { method: "DELETE" })
+          : await adminFetch(`settings/api-keys/${encodeURIComponent(id)}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ enabled: key.status !== "enabled" }),
+            });
+      const body = action === "rotate" ? await response.json().catch(() => ({})) : null;
+      if (!response.ok) throw new Error(body?.error ?? "API key action failed.");
+      if (body?.api_key) setNewlyCreatedKey(body.api_key);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "API key action failed.");
+    } finally {
+      setKeyBusy(false);
+    }
+  }
+
   async function logout() {
     setError("");
     try {
@@ -218,6 +300,7 @@ export default function AdminPage() {
           <a href="#admin-monitoring">Monitoring</a>
           <a href="#admin-resources">Resources</a>
           <a href="#admin-sessions">Sessions</a>
+          <a href="#admin-api-keys">API Security</a>
           <a href="#admin-security">Account security</a>
           <a href="#admin-audit">Audit trail</a>
         </nav>
@@ -274,6 +357,30 @@ export default function AdminPage() {
               <div className="admin-audit-list">
                 {sessions.map((session) => <div className="admin-audit-row" key={session.id}><span className="admin-audit-indicator" /><div><strong>{session.current ? "Current session" : "Other session"}</strong><small>{session.user_agent ?? "Unknown client"} · expires {new Date(session.expires_at).toLocaleString()}</small></div>{!session.current && <button className="admin-delete" type="button" onClick={() => void revokeSession(session.id)}>Revoke</button>}</div>)}
                 {sessions.length === 0 && <p className="admin-empty">No active sessions.</p>}
+              </div>
+            </section>
+            <section className="admin-panel" id="admin-api-keys">
+              <div className="admin-section-heading"><div><div className="eyebrow">MELOLO SERVICE / ACCESS CONTROL</div><h2>API Security</h2><p>Manage credentials for the public Melolo service endpoints. Administrator access remains protected independently.</p></div><span className="admin-count">{apiKeys.filter((key) => key.status === "enabled").length} enabled</span></div>
+              <div className="admin-create-form">
+                <label htmlFor="api-key-required">Require API Key for Melolo Service</label>
+                <div className="admin-api-key-policy">
+                  <span><strong>{apiKeyRequired ? "Authentication required" : "Authentication disabled"}</strong><small>{apiKeyRequired ? "Requests must include Authorization: Bearer YOUR_API_KEY." : "Melolo service endpoints are accessible without a key."}</small></span>
+                  <button className={apiKeyRequired ? "button button-primary" : "button button-quiet"} type="button" disabled={keyBusy} onClick={() => void updateApiKeyRequirement(!apiKeyRequired)}>{apiKeyRequired ? "Turn off" : "Turn on"}</button>
+                </div>
+              </div>
+              <form className="admin-create-form" onSubmit={createApiKey}>
+                <label htmlFor="api-key-name">Create API Key</label>
+                <div><input id="api-key-name" value={apiKeyName} onChange={(event) => setApiKeyName(event.target.value)} maxLength={100} placeholder="Application or client name" required /><button className="button button-primary" type="submit" disabled={keyBusy || !apiKeyName.trim()}>{keyBusy ? "Working…" : "Generate key"}</button></div>
+              </form>
+              {newlyCreatedKey && <div className="admin-api-key-secret" role="status"><strong>Copy this API key now. It will only be shown once.</strong><code>{newlyCreatedKey}</code><button className="button button-quiet" type="button" onClick={() => void navigator.clipboard.writeText(newlyCreatedKey)}>Copy key</button></div>}
+              <div className="admin-table-wrap">
+                <table className="admin-table">
+                  <thead><tr><th>Client</th><th>Key prefix</th><th>Status</th><th>Last used</th><th>Actions</th></tr></thead>
+                  <tbody>
+                    {apiKeys.map((key) => <tr key={key.id}><td><strong>{key.name}</strong><small>{key.created_at ? new Date(key.created_at).toLocaleDateString() : "—"}</small></td><td><code>{key.key_prefix}…</code></td><td><span className="admin-count">{key.status}</span></td><td>{key.last_used_at ? new Date(key.last_used_at).toLocaleString() : "Never"}</td><td><div className="admin-row-actions"><button className="admin-delete" type="button" disabled={keyBusy || key.status === "revoked"} onClick={() => void changeApiKey(key.id, "toggle")}>{key.status === "enabled" ? "Disable" : "Enable"}</button><button className="admin-delete" type="button" disabled={keyBusy || key.status === "revoked"} onClick={() => void changeApiKey(key.id, "rotate")}>Rotate</button><button className="admin-delete" type="button" disabled={keyBusy || key.status === "revoked"} onClick={() => void changeApiKey(key.id, "revoke")}>Revoke</button></div></td></tr>)}
+                    {apiKeys.length === 0 && <tr><td colSpan={5} className="admin-empty">No API keys have been created.</td></tr>}
+                  </tbody>
+                </table>
               </div>
             </section>
             <section className="admin-panel" id="admin-security">

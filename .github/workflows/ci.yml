@@ -2,10 +2,22 @@ name: CI
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  migration-integrity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate SQLx migration versions
+        run: python scripts/check_migration_versions.py
+
   backend:
     runs-on: ubuntu-latest
     services:
@@ -29,6 +41,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path backend/Cargo.toml --all -- --check
       - run: cargo check --manifest-path backend/Cargo.toml
       - run: cargo test --manifest-path backend/Cargo.toml
       - run: cargo clippy --manifest-path backend/Cargo.toml --all-targets -- -D warnings
@@ -47,3 +61,15 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build
+
+  openapi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Lint public OpenAPI contract
+        run: npx --yes @redocly/cli lint shared/openapi/openapi.yaml --extends=minimal
+      - name: Lint private Admin OpenAPI contract
+        run: npx --yes @redocly/cli lint shared/openapi/internal-admin.openapi.yaml --extends=minimal

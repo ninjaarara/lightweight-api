@@ -27,7 +27,38 @@ This repository contains application code and deployment templates. A successful
 - [ ] Verify `/metrics`, `/ready`, exporter ports and database ports are not publicly reachable.
 - [ ] Confirm `X-Request-ID` is returned and appears in application/security logs.
 
-## 3. Runtime and resource limits
+## 3. Database migration history gate
+
+The repository currently assigns these SQLx migration versions:
+
+- `0003_admin_security_operations.sql`
+- `0004_api_key_management.sql`
+- `0005_query_indexes.sql`
+
+The query-index migration was moved from the conflicting `0003` version to `0005` in the application branch. Version 0005 also explicitly replaces `admin_sessions_admin_created_idx`, because version 0003 creates an index with that same name but without the `id` pagination tie-breaker. The fresh-database integration test asserts that the final index definition contains the tie-breaker.
+
+**Do not deploy this migration change to an existing database until its recorded SQLx history has been inspected.** A migration filename change changes the version/checksum SQLx expects; it is not a safe way to rewrite an already-applied migration.
+
+Before any production migration, take a verified database backup and run this read-only query against the target database:
+
+```sql
+SELECT
+    version,
+    description,
+    success,
+    encode(checksum, 'hex') AS checksum,
+    installed_on
+FROM _sqlx_migrations
+ORDER BY version;
+```
+
+Compare the returned version 3 description and checksum with the exact migration history that was applied to this database. Stop the release if version 3 is ambiguous, if the old query-index migration was recorded as version 3, if checksums differ, or if the history cannot be established. Resolve the history deliberately with a reviewed, database-specific reconciliation plan; do not delete rows from `_sqlx_migrations`, edit applied migration files, or run migrations manually as a shortcut. Validate the reconciliation against a restored staging copy first.
+
+- [ ] Save the read-only migration-history output with the release evidence.
+- [ ] Confirm the target database's migration history matches the release plan.
+- [ ] Test migration and rollback/recovery behavior against a restored staging database.
+
+## 4. Runtime and resource limits
 
 - [ ] Pin the toolchain and dependency graph for the release; generate and commit Cargo.lock and the frontend package lockfile, then use locked/frozen install modes in CI and deployment.
 - [ ] Build the Rust binary and Next.js frontend from the same source revision.
@@ -36,7 +67,7 @@ This repository contains application code and deployment templates. A successful
 - [ ] Confirm memory, CPU, file descriptor and disk limits against the target host rather than copying generic values.
 - [ ] Confirm SIGTERM produces graceful API shutdown and systemd restart behavior is healthy.
 
-## 4. Monitoring and alert delivery
+## 5. Monitoring and alert delivery
 
 - [ ] Install pinned Node Exporter, Nginx Exporter and Prometheus binaries.
 - [ ] Verify the scrape targets are healthy and the baseline alert rules load.
@@ -45,7 +76,7 @@ This repository contains application code and deployment templates. A successful
 - [ ] Confirm the Admin monitoring page shows current API and host telemetry.
 - [ ] Review Nginx security events. If CrowdSec is enabled, begin in detection-only mode before enabling a bouncer.
 
-## 5. Backup and disaster recovery
+## 6. Backup and disaster recovery
 
 - [ ] Create an age key pair and store the private identity offline.
 - [ ] Configure the public recipient in the protected backup environment file.
@@ -56,7 +87,7 @@ This repository contains application code and deployment templates. A successful
 - [ ] Verify migrations, representative row counts, readiness and API reads after restore.
 - [ ] Record the actual Recovery Point Objective (RPO), Recovery Time Objective (RTO), and the date/result of the restore drill.
 
-## 6. Final release verification
+## 7. Final release verification
 
 Run the repository's backend and frontend CI checks, API contract checks, security checks and deployment validation against the exact commit intended for release. Include:
 

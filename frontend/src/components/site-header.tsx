@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 
 export function SiteHeader() {
   const pathname = usePathname();
+  const currentPath = pathname.endsWith("/") ? pathname : `${pathname}/`;
   const isAdmin = pathname.startsWith("/admin");
   const isLogin = pathname.startsWith("/admin/login");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
@@ -31,10 +32,11 @@ export function SiteHeader() {
   const publicLinks = [
     { href: "/docs/services/", label: "Services" },
     { href: "/docs/", label: "Documentation" },
-    { href: "/docs/api-reference/", label: "API Reference" },
+    { href: "/docs/api-reference/", label: "API reference" },
+    { href: "/admin/", label: "Console" },
   ];
   const adminLinks = [
-    { href: "/admin/", label: "Dashboard" },
+    { href: "/admin/", label: "Overview" },
     { href: "/docs/", label: "Documentation" },
     { href: "/", label: "Public website" },
   ];
@@ -51,12 +53,19 @@ export function SiteHeader() {
         )}
         {!isLogin && (
           <nav className="nav-links" aria-label={isAdmin ? "Admin navigation" : "Main navigation"}>
-            {links.map((link) => <a href={link.href} key={link.href} aria-current={pathname === link.href || (link.href === "/admin/" && isAdmin) ? "page" : undefined}>{link.label}</a>)}
+            {links.map((link) => (
+              <a href={link.href} key={link.href}
+                aria-current={currentPath === link.href || (link.href === "/admin/" && isAdmin) ? "page" : undefined}>
+                {link.label}
+              </a>
+            ))}
           </nav>
         )}
         <div className="header-actions">
-          <button className="theme-toggle" type="button" onClick={toggleTheme} aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`} title="Toggle theme">
-            {theme === "dark" ? "☼" : "☾"}
+          <button className="theme-toggle" type="button" onClick={toggleTheme}
+            aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+            aria-pressed={theme === "light"} title={`Current theme: ${theme}. Switch theme`}>
+            <span aria-hidden="true">{theme === "dark" ? "☼" : "☾"}</span>
           </button>
           {isLogin ? (
             <a className="button button-quiet" href="/">Back to site <span>↗</span></a>
@@ -66,15 +75,23 @@ export function SiteHeader() {
             </a>
           )}
           {!isLogin && (
-            <button className="mobile-menu-toggle" type="button" aria-label={menuOpen ? "Close navigation" : "Open navigation"} aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>
-              <span>{menuOpen ? "×" : "☰"}</span>
+            <button className="mobile-menu-toggle" type="button"
+              aria-label={menuOpen ? "Close navigation" : "Open navigation"}
+              aria-expanded={menuOpen} aria-controls="mobile-navigation"
+              onClick={() => setMenuOpen((open) => !open)}>
+              <span aria-hidden="true">{menuOpen ? "×" : "☰"}</span>
             </button>
           )}
         </div>
       </div>
       {menuOpen && !isLogin && (
-        <nav className="mobile-nav" aria-label="Mobile navigation">
-          {links.map((link) => <a href={link.href} key={link.href}>{link.label}<span>→</span></a>)}
+        <nav className="mobile-nav" id="mobile-navigation" aria-label="Mobile navigation">
+          {links.map((link) => (
+            <a href={link.href} key={link.href}
+              aria-current={pathname === link.href || (link.href === "/admin/" && isAdmin) ? "page" : undefined}>
+              {link.label}<span aria-hidden="true">→</span>
+            </a>
+          ))}
         </nav>
       )}
     </header>

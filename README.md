@@ -14,7 +14,7 @@ The public website is a service-oriented API portal, not an installation guide. 
 
 The production API base URL is `https://api.suraweb.tech`. See the [developer documentation](https://api.suraweb.tech/docs/) and [Melolo API guide](https://api.suraweb.tech/docs/services/melolo/).
 
-**Access model limitation:** protected service routes currently use one operator-configured shared Bearer credential. Per-customer API keys, quotas, customer-level revocation and self-service key management are not implemented. Do not distribute the administrator bootstrap credential. Dedicated consumer API keys must be implemented before untrusted public customer onboarding.
+**Melolo service access:** managed consumer API keys can be created, listed, disabled, rotated and revoked in Admin → API Security. The enforcement toggle applies to `/api/v1/melolo/*` routes only. When enabled, clients send the generated key as a Bearer credential. The legacy server-side ADMIN_API_TOKEN remains accepted during migration and must never be distributed to clients. Per-customer quotas, tenant isolation and usage plans are not implemented.
 
 ## Architecture
 
@@ -38,6 +38,8 @@ Prometheus and Node Exporter provide application and host telemetry. CrowdSec is
 - Public Next.js Home and documentation routes, plus a protected responsive Admin workspace with monitoring, resource management, sessions and audit history.
 - Dedicated Nginx gateway/API instances, centrally organized systemd units, Prometheus/exporter configuration, PostgreSQL baseline tuning, backup/restore scripts, OpenAPI description and backend/frontend CI jobs.
 - Authenticated Melolo catalog, metadata and byte-range streaming integration.
+- Managed Public API keys with one-time secret display, SHA-256 digest storage, enable/disable/rotate/revoke lifecycle and an administrator-controlled enforcement policy.
+- OpenAPI 3.1 contracts for the public service API and private Admin API, including request/response schemas, authentication, error models, pagination behavior and examples.
 
 ## API endpoints
 
@@ -57,6 +59,10 @@ Prometheus and Node Exporter provide application and host telemetry. CrowdSec is
 | GET | `/api/admin/host-metrics` | Session |
 | GET | `/api/admin/sessions` | Session |
 | DELETE | `/api/admin/sessions/{uuid}` | Session + CSRF |
+| GET/PATCH | `/api/admin/settings/security` | Session; CSRF for writes |
+| GET/POST | `/api/admin/settings/api-keys` | Session; CSRF for writes |
+| PATCH/DELETE | `/api/admin/settings/api-keys/{uuid}` | Session + CSRF |
+| POST | `/api/admin/settings/api-keys/{uuid}/rotate` | Session + CSRF |
 
 ### Public Rust API — `127.0.0.1:8080`
 
@@ -65,7 +71,7 @@ Prometheus and Node Exporter provide application and host telemetry. CrowdSec is
 | GET | `/health` | No authentication |
 | GET | `/ready` | No authentication |
 | GET | `/api/v1` | No authentication |
-| GET | `/api/v1/melolo/*` | Bearer |
+| GET | `/api/v1/melolo/*` | Configurable Bearer requirement; see Admin → API Security |
 | GET | `/metrics` | Private collector only; restrict at the host firewall |
 
 ### Private Rust Admin API — `127.0.0.1:8082`
@@ -87,6 +93,10 @@ This listener is loopback-only and is not routed by public Nginx. The browser mu
 | GET | `/internal/admin/v1/admin/host-metrics` | Bearer + Session |
 | GET | `/internal/admin/v1/admin/sessions` | Bearer + Session |
 | DELETE | `/internal/admin/v1/admin/sessions/{uuid}` | Bearer + Session + CSRF |
+| GET/PATCH | `/internal/admin/v1/settings/security` | Bearer + Session; CSRF for writes |
+| GET/POST | `/internal/admin/v1/settings/api-keys` | Bearer + Session; CSRF for writes |
+| PATCH/DELETE | `/internal/admin/v1/settings/api-keys/{uuid}` | Bearer + Session + CSRF |
+| POST | `/internal/admin/v1/settings/api-keys/{uuid}/rotate` | Bearer + Session + CSRF |
 
 The private listener validates the bootstrap Bearer token and the administrator session independently. Mutating admin operations also validate the CSRF cookie/header pair against the active database session.
 See [architecture overview](docs/architecture.md), [Public OpenAPI](shared/openapi/openapi.yaml) and [Private Admin OpenAPI](shared/openapi/internal-admin.openapi.yaml), [resource API](docs/api/resources.md), [authentication notes](docs/api/authentication.md), [Melolo integration](docs/integrations/melolo.md), [monitoring runbooks](docs/operations/monitoring.md), [host monitoring](docs/operations/host-monitoring.md), [backup and recovery](docs/operations/backup-recovery.md), [production security hardening](docs/operations/security-hardening.md), [host firewall/DDoS operations](docs/operations/firewall.md), and [administrator password recovery](docs/operations/admin-password-recovery.md), and [production readiness checklist](docs/operations/production-readiness.md).

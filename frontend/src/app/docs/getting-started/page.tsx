@@ -32,7 +32,7 @@ export default function GettingStartedPage() {
           <h2>2. Authentication</h2>
           <p>Protected endpoints expect a Bearer credential in the HTTP Authorization header.</p>
           <pre className="code-block">{`Authorization: Bearer YOUR_API_TOKEN`}</pre>
-          <div className="docs-callout docs-callout-warning"><strong>Credential availability</strong><span>This deployment currently has a shared operator-configured service credential, not customer-specific API keys. Do not use or share the administrator bootstrap secret with end users. Public customer onboarding should wait until dedicated API-key issuance and revocation are implemented.</span></div>
+          <div className="docs-callout docs-callout-info"><strong>Get a consumer API key</strong><span>When API-key enforcement is enabled, request a managed key from the administrator through Admin → API Security. The key secret is shown only once after creation or rotation. Never use or share the private administrator bootstrap token with API consumers.</span></div>
           <h2>3. Your first request</h2>
           <p>Check the API identity endpoint. It does not require authentication.</p>
           <pre className="code-block">{`curl -i ${baseUrl}/api/v1`}</pre>

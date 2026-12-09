@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use subtle::ConstantTimeEq;
 use reqwest::{redirect::Policy, Client};
+use sqlx::PgPool;
 
 const API_BASE: &str = "https://api.tmtreader.com";
 const CATALOG_BASE: &str = "https://melolo.com";
@@ -21,6 +22,7 @@ const UA: &str = "Mozilla/5.0 (compatible; LightweightAPI/0.1; MeloloIntegration
 struct MeloloState {
     http: Client,
     token: Arc<String>,
+    db: PgPool,
 }
 
 #[derive(Deserialize)]
@@ -54,8 +56,30 @@ fn authorized(headers: &HeaderMap, expected: &str) -> bool {
     token.as_bytes().ct_eq(expected.as_bytes()).into()
 }
 
-fn check_auth(headers: &HeaderMap, state: &MeloloState) -> Result<(), (StatusCode, Json<Value>)> {
-    if authorized(headers, &state.token) { Ok(()) } else { Err(error(StatusCode::UNAUTHORIZED, "unauthorized")) }
+async fn check_auth(headers: &HeaderMap, state: &MeloloState) -> Result<(), (StatusCode, Json<Value>)> {
+    let required = sqlx::query_scalar::<_, bool>(
+        "SELECT COALESCE((SELECT (setting_value #>> '{}')::boolean FROM app.system_settings WHERE setting_key='api_key_required'), true)"
+    ).fetch_one(&state.db).await.map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "authentication settings unavailable"))?;
+    if !required { return Ok(()); }
+
+    let Some(value) = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok()) else {
+        return Err(error(StatusCode::UNAUTHORIZED, "unauthorized"));
+    };
+    let Some(token) = value.strip_prefix("Bearer ") else {
+        return Err(error(StatusCode::UNAUTHORIZED, "unauthorized"));
+    };
+    // Keep the existing ADMIN_API_TOKEN valid during the migration to managed keys.
+    if authorized(headers, &state.token) { return Ok(()); }
+    let hash = crate::auth::digest(token);
+    // Validate and record usage atomically so a concurrent revocation cannot
+    // race between a read check and a separate last-used update.
+    let valid = sqlx::query_scalar::<_, bool>(
+        "UPDATE app.api_keys SET last_used_at=now() WHERE key_hash=$1 AND status='enabled' RETURNING TRUE"
+    ).bind(&hash).fetch_optional(&state.db).await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "API key validation unavailable"))?
+        .is_some();
+    if !valid { return Err(error(StatusCode::UNAUTHORIZED, "unauthorized")); }
+    Ok(())
 }
 
 fn valid_slug(slug: &str) -> bool {
@@ -119,13 +143,13 @@ async fn upstream_json(
 }
 
 async fn categories(State(s): State<MeloloState>, headers: HeaderMap) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_auth(&headers, &s)?;
+    check_auth(&headers, &s).await?;
     let q = app_params("en", "ID");
     Ok(Json(upstream_json(&s, &format!("{API_BASE}/i18n_novel/book/category/list/v1/"), &q, false).await?))
 }
 
 async fn search(State(s): State<MeloloState>, headers: HeaderMap, Query(p): Query<SearchQuery>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_auth(&headers, &s)?;
+    check_auth(&headers, &s).await?;
     let query = p.q.trim();
     if query.is_empty() || query.len() > 120 { return Err(error(StatusCode::BAD_REQUEST, "q must be 1-120 characters")); }
     let mut q = app_params(p.language.as_deref().unwrap_or("en"), p.region.as_deref().unwrap_or("ID"));
@@ -139,7 +163,7 @@ async fn search(State(s): State<MeloloState>, headers: HeaderMap, Query(p): Quer
 }
 
 async fn catalog(State(s): State<MeloloState>, headers: HeaderMap, Query(p): Query<CatalogQuery>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_auth(&headers, &s)?;
+    check_auth(&headers, &s).await?;
     let response = s.http.get(format!("{CATALOG_BASE}/sitemap/movie.xml"))
         .header("User-Agent", UA)
         .timeout(std::time::Duration::from_secs(20))
@@ -208,13 +232,13 @@ async fn series_data(s: &MeloloState, slug: &str, language: &str, episode_id: Op
 }
 
 async fn series(State(s): State<MeloloState>, headers: HeaderMap, Path(slug): Path<String>, Query(p): Query<LanguageQuery>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_auth(&headers, &s)?;
+    check_auth(&headers, &s).await?;
     if !valid_slug(&slug) { return Err(error(StatusCode::BAD_REQUEST, "invalid series slug")); }
     Ok(Json(series_data(&s, &slug, p.language.as_deref().unwrap_or("id"), None).await?))
 }
 
 async fn episodes(State(s): State<MeloloState>, headers: HeaderMap, Path(slug): Path<String>, Query(p): Query<LanguageQuery>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_auth(&headers, &s)?;
+    check_auth(&headers, &s).await?;
     if !valid_slug(&slug) { return Err(error(StatusCode::BAD_REQUEST, "invalid series slug")); }
     let data = series_data(&s, &slug, p.language.as_deref().unwrap_or("id"), None).await?;
     let info = data.get("data").and_then(Value::as_array).and_then(|a| a.first()).cloned().unwrap_or(Value::Null);
@@ -265,7 +289,7 @@ async fn stream(
     Path((slug, episode_id)): Path<(String, String)>,
     Query(p): Query<LanguageQuery>,
 ) -> Result<Response<Body>, (StatusCode, Json<Value>)> {
-    check_auth(&headers, &s)?;
+    check_auth(&headers, &s).await?;
     if !valid_slug(&slug) || !valid_id(&episode_id) {
         return Err(error(StatusCode::BAD_REQUEST, "invalid slug or episode id"));
     }
@@ -319,21 +343,21 @@ async fn stream(
 }
 
 async fn book_detail(State(s): State<MeloloState>, headers: HeaderMap, Path(book_id): Path<String>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_auth(&headers, &s)?;
+    check_auth(&headers, &s).await?;
     if !valid_id(&book_id) { return Err(error(StatusCode::BAD_REQUEST, "invalid book id")); }
     let q = app_params("en", "ID").into_iter().chain([("book_id", book_id)]).collect::<Vec<_>>();
     Ok(Json(upstream_json(&s, &format!("{API_BASE}/i18n_novel/book/books/detail/"), &q, false).await?))
 }
 
 async fn directory(State(s): State<MeloloState>, headers: HeaderMap, Path(book_id): Path<String>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_auth(&headers, &s)?;
+    check_auth(&headers, &s).await?;
     if !valid_id(&book_id) { return Err(error(StatusCode::BAD_REQUEST, "invalid book id")); }
     let q = app_params("en", "ID").into_iter().chain([("book_id", book_id)]).collect::<Vec<_>>();
     Ok(Json(upstream_json(&s, &format!("{API_BASE}/i18n_novel/book/directory/info/v1/"), &q, false).await?))
 }
 
 async fn video_detail(State(s): State<MeloloState>, headers: HeaderMap, Path(series_id): Path<String>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_auth(&headers, &s)?;
+    check_auth(&headers, &s).await?;
     if !valid_id(&series_id) { return Err(error(StatusCode::BAD_REQUEST, "invalid series id")); }
     let body = json!({"series_id": series_id, "content_type": 0});
     let response = s.http.post(format!("{API_BASE}/novel/player/video_detail/v1/"))
@@ -346,10 +370,10 @@ async fn video_detail(State(s): State<MeloloState>, headers: HeaderMap, Path(ser
     Ok(Json(read_json_limited(response, 4 * 1024 * 1024).await?))
 }
 
-pub fn router(token: Arc<String>) -> Router {
+pub fn router(token: Arc<String>, db: PgPool) -> Router {
     let http = Client::builder().connect_timeout(std::time::Duration::from_secs(10)).redirect(Policy::none()).user_agent(UA).build()
         .expect("valid reqwest client configuration");
-    let state = MeloloState { http, token };
+    let state = MeloloState { http, token, db };
     Router::new()
         .route("/api/v1/melolo/categories", get(categories))
         .route("/api/v1/melolo/search", get(search))

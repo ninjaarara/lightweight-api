@@ -5,6 +5,9 @@ CREATE INDEX IF NOT EXISTS resources_created_at_id_idx
 CREATE INDEX IF NOT EXISTS admin_audit_events_created_at_id_idx
     ON app.admin_audit_events (created_at DESC, id DESC);
 
+-- Migration 0003 created this name with fewer columns; replace it explicitly.
+DROP INDEX IF EXISTS app.admin_sessions_admin_created_idx;
+
 CREATE INDEX IF NOT EXISTS admin_sessions_admin_created_idx
     ON app.admin_sessions (admin_id, created_at DESC, id DESC);
 
