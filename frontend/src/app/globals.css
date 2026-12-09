@@ -1033,7 +1033,7 @@ body { letter-spacing: -.008em; }
 .capability-card h3 { margin: 0 0 8px; font-size: 13px; letter-spacing: -.025em; }
 .capability-card p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.8; }
 .product-workflow-section { padding-top: 88px; padding-bottom: 90px; }
-.workflow-heading { display: flex; align-items: end; justify-content: space-between; gap: 22px; margin-bottom: 32px; }
+.workflow-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 22px; margin-bottom: 32px; }
 .workflow-heading h2 { max-width: 520px; margin: 12px 0 0; font-size: clamp(30px, 4vw, 42px); line-height: 1.15; letter-spacing: -.06em; }
 .text-link, .cta-secondary-link { color: var(--accent); font-size: 11px; font-weight: 800; }
 .text-link span { margin-left: 6px; }
@@ -1091,4 +1091,475 @@ body { letter-spacing: -.008em; }
 .admin-row-actions button:disabled { opacity: .45; cursor: not-allowed; }
 @media (max-width: 700px) {
   .admin-api-key-policy { align-items: flex-start; flex-direction: column; }
+}
+
+/* ==========================================================================
+   Refined Developer Platform Design System (Typography, Palette & Surfaces)
+   ========================================================================== */
+:root {
+  --font-ui: var(--font-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-code: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  --bg: #09090b;
+  --surface: #111116;
+  --surface-raised: #18181f;
+  --surface-soft: #0c0c10;
+  --text: #f4f4f7;
+  --muted: #a1a1aa;
+  --subtle: #71717a;
+  --line: rgba(255, 255, 255, 0.085);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --accent: #60a5fa;
+  --accent-strong: #3b82f6;
+  --accent-soft: rgba(59, 130, 246, 0.13);
+  --success: #34d399;
+  --danger: #f87171;
+  --code: #0b0c11;
+  --shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+}
+
+:root[data-theme="light"] {
+  --bg: #fafafa;
+  --surface: #ffffff;
+  --surface-raised: #f4f4f5;
+  --surface-soft: #f4f6f9;
+  --text: #09090b;
+  --muted: #52525b;
+  --subtle: #71717a;
+  --line: #e4e4e7;
+  --line-strong: #d4d4d8;
+  --accent: #2563eb;
+  --accent-strong: #1d4ed8;
+  --accent-soft: rgba(37, 99, 235, 0.08);
+  --success: #059669;
+  --danger: #dc2626;
+  --code: #0f172a;
+  --shadow: 0 18px 42px rgba(15, 23, 42, 0.08);
+}
+
+body {
+  font-family: var(--font-ui);
+  font-size: 15px;
+  line-height: 1.65;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+code, pre, .eyebrow, .method-chip, .admin-count,
+.playground-live, .playground-auth, .playground-response-url,
+.playground-output, .playground-request-line code,
+.product-hero-meta, .product-code-top, .product-code-body,
+.product-code-foot, .service-status, .service-icon,
+.service-coming-label, .capability-card-top, .workflow-step > span,
+.admin-table th, .admin-table code, .admin-audit-row strong,
+.admin-status-pills span, .endpoint-table th, .surface-label,
+.api-surface-card strong, .doc-link small, .docs-sidebar small {
+  font-family: var(--font-code);
+}
+
+/* Header & Navigation */
+.site-header {
+  height: 68px;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+.brand {
+  gap: 12px;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.brand-mark {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  font-size: 15px;
+  font-weight: 800;
+  color: #ffffff;
+  background: linear-gradient(135deg, #3b82f6, #6366f1);
+  box-shadow: 0 4px 16px rgba(59, 130, 246, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+.brand small {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  font-weight: 600;
+}
+.nav-links {
+  gap: 26px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.nav-links a[aria-current="page"] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Buttons */
+.button {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: var(--accent);
+}
+.button-primary {
+  color: #ffffff;
+  border-color: transparent;
+  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+.button-primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #60a5fa 0%, #3b82f6 100%);
+  border-color: transparent;
+}
+.button-quiet {
+  background: var(--surface);
+  border-color: var(--line-strong);
+}
+.button-quiet:hover:not(:disabled) {
+  background: var(--surface-raised);
+}
+
+/* Eyebrow & Headings */
+.eyebrow {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+}
+.product-hero {
+  padding: 88px 0 80px;
+  background:
+    radial-gradient(60% 50% at 50% 0%, color-mix(in srgb, var(--accent-strong) 14%, transparent), transparent 70%),
+    var(--bg);
+}
+.product-hero-copy h1 {
+  margin: 18px 0 18px;
+  font-size: clamp(38px, 5vw, 60px);
+  line-height: 1.08;
+  letter-spacing: -0.038em;
+  font-weight: 700;
+}
+.product-hero-copy h1 span {
+  background: linear-gradient(100deg, #60a5fa 0%, #818cf8 55%, #34d399 100%);
+  background-clip: text;
+  -webkit-background-clip: text;
+}
+:root[data-theme="light"] .product-hero-copy h1 span {
+  background: linear-gradient(100deg, #2563eb 0%, #4f46e5 58%, #059669 100%);
+  background-clip: text;
+  -webkit-background-clip: text;
+}
+.product-hero-copy > p {
+  font-size: 16.5px;
+  line-height: 1.72;
+}
+.product-hero-meta {
+  font-size: 12px;
+  gap: 10px 22px;
+}
+
+/* Crisp elevated code preview (no awkward 3D tilt) */
+.product-code-card {
+  transform: none;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  box-shadow: var(--shadow), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+}
+.product-code-top {
+  height: 44px;
+  font-size: 11px;
+}
+.product-code-body {
+  padding: 22px 24px;
+  font-size: 12.5px;
+  line-height: 1.8;
+}
+.product-code-body .code-response {
+  font-size: 11.5px;
+}
+.product-code-body > small {
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+}
+.product-code-foot {
+  font-size: 11px;
+}
+
+/* Facts strip, Services, Capabilities, Workflow */
+.product-facts-inner strong {
+  font-size: 20px;
+  letter-spacing: -0.025em;
+}
+.product-facts-inner span {
+  font-size: 13px;
+}
+.product-section-heading h2,
+.workflow-heading h2,
+.section-heading h2 {
+  letter-spacing: -0.032em;
+  font-weight: 700;
+}
+.product-section-heading p,
+.section-heading p {
+  font-size: 15px;
+  line-height: 1.7;
+}
+.service-card, .service-coming-card, .capability-card, .workflow-step {
+  border-radius: 14px;
+}
+.service-card h3, .service-coming-card h3 {
+  font-size: 20px;
+  letter-spacing: -0.025em;
+  font-weight: 700;
+}
+.service-card p, .service-coming-card p {
+  font-size: 14px;
+  line-height: 1.68;
+}
+.service-card > code {
+  font-size: 12.5px;
+  padding: 7px 11px;
+}
+.service-card > a,
+.text-link, .cta-secondary-link {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.service-status, .service-card > small, .service-coming-card small, .service-coming-label {
+  font-size: 11px;
+}
+.capability-card h3, .workflow-step h3 {
+  font-size: 15px;
+  letter-spacing: -0.015em;
+  font-weight: 600;
+}
+.capability-card p, .workflow-step p {
+  font-size: 13.5px;
+  line-height: 1.68;
+}
+.capability-card-top, .workflow-step > span {
+  font-size: 12px;
+}
+.product-cta-section .cta-panel h2 {
+  letter-spacing: -0.03em;
+  font-weight: 700;
+}
+.product-cta-section .cta-panel p {
+  font-size: 14.5px;
+}
+.site-footer {
+  font-size: 13px;
+}
+
+/* Documentation & Tables */
+.docs-sidebar small {
+  font-size: 11px;
+}
+.docs-sidebar a {
+  font-size: 13.5px;
+  font-weight: 500;
+  padding: 8px 11px;
+}
+.docs-content h1 {
+  letter-spacing: -0.035em;
+  font-weight: 700;
+}
+.docs-content h2 {
+  font-size: 23px;
+  letter-spacing: -0.025em;
+  font-weight: 700;
+}
+.docs-content h3 {
+  font-size: 16.5px;
+  font-weight: 600;
+}
+.docs-content p, .docs-content li {
+  font-size: 15px;
+  line-height: 1.75;
+}
+.docs-content code, .inline-code {
+  font-size: 12.5px;
+}
+.code-block {
+  font-size: 13px;
+  line-height: 1.75;
+}
+.callout {
+  font-size: 14px;
+  line-height: 1.65;
+}
+.doc-link strong {
+  font-size: 15px;
+}
+.doc-link span {
+  font-size: 13.5px;
+}
+.doc-link small {
+  font-size: 11px;
+}
+.endpoint-table, .admin-table {
+  font-size: 13px;
+}
+.endpoint-table th, .admin-table th {
+  font-size: 11px;
+  padding: 12px 14px;
+}
+.endpoint-table td, .admin-table td {
+  padding: 14px;
+}
+.endpoint-table td:nth-child(2) code, .admin-table code {
+  font-size: 12px;
+}
+.method-chip {
+  font-size: 11px;
+  padding: 4px 8px;
+}
+
+/* API Playground */
+.playground-description {
+  font-size: 14px;
+}
+.playground-field {
+  font-size: 13px;
+  font-weight: 600;
+}
+.playground-field small {
+  font-size: 11.5px;
+}
+.playground-field input, .playground-field select {
+  font-family: var(--font-ui);
+  font-size: 13.5px;
+  min-height: 42px;
+  padding: 9px 12px;
+}
+.playground-request-line code {
+  font-size: 12.5px;
+}
+.playground-live, .playground-auth {
+  font-size: 11px;
+}
+.playground-hint, .playground-validation {
+  font-size: 12.5px;
+}
+.playground-checkbox {
+  font-size: 13.5px;
+}
+.playground-response-head strong {
+  font-size: 13px;
+}
+.playground-response-head > div,
+.playground-response-url {
+  font-size: 12px;
+}
+.playground-output {
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+.playground-error {
+  font-size: 13.5px;
+}
+.playground-security-note {
+  font-size: 12px;
+}
+
+/* Admin Console & Login */
+.admin-topbar h1 {
+  letter-spacing: -0.032em;
+  font-weight: 700;
+}
+.admin-topbar p, .admin-section-heading p {
+  font-size: 14px;
+}
+.admin-user {
+  padding: 10px 12px;
+  border-radius: 12px;
+}
+.admin-user strong {
+  font-size: 13.5px;
+}
+.admin-user small {
+  font-size: 11.5px;
+}
+.admin-subnav a {
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 12px;
+}
+.admin-stat span, .admin-stat small {
+  font-size: 12.5px;
+}
+.admin-stat strong {
+  font-size: 28px;
+  letter-spacing: -0.03em;
+  font-weight: 700;
+}
+.admin-section-heading h2 {
+  font-size: 20px;
+  letter-spacing: -0.025em;
+  font-weight: 700;
+}
+.admin-count {
+  font-size: 11.5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+}
+.admin-create-form label, .admin-login-card label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.admin-create-form input, .admin-login-card input {
+  font-size: 14px;
+  height: 44px;
+  padding: 0 13px;
+}
+.admin-delete {
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 6px 11px;
+}
+.admin-alert {
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+.admin-empty, .admin-footnote {
+  font-size: 13px;
+}
+.admin-audit-row strong {
+  font-size: 13px;
+}
+.admin-audit-row small {
+  font-size: 12px;
+}
+.admin-status-pills span {
+  font-size: 12.5px;
+}
+.admin-login-card {
+  padding: 36px;
+}
+.admin-login-card > .brand {
+  display: inline-flex;
+  margin-bottom: 28px;
+}
+.admin-login-card .eyebrow {
+  display: flex;
+  margin-bottom: 6px;
+}
+.admin-login-card h1 {
+  margin: 6px 0 6px;
+  font-size: 28px;
+  letter-spacing: -0.03em;
+  font-weight: 700;
+}
+.admin-login-card > p {
+  font-size: 14px;
+  margin-bottom: 24px;
+}
+.admin-back-link {
+  font-size: 13px;
+  font-weight: 500;
 }
