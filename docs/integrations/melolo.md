@@ -144,7 +144,7 @@ endpoint returns video bytes, not JSON.
 
 Metadata requests use a bounded upstream timeout and enforce a 4 MiB JSON
 response-body cap while reading upstream streams. The sitemap catalog enforces
-a separate 8 MiB response-body cap, including chunked responses. Only HTTPS
+a separate 32 MiB response-body cap, including chunked responses. Only HTTPS
 URLs on the configured Melolo/ByteDance host allowlist are accepted for
 playback. Redirect targets are validated independently.
 

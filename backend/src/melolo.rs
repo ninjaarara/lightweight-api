@@ -227,6 +227,20 @@ async fn categories(
     ))
 }
 
+fn humanize_slug(slug: &str) -> String {
+    slug.split('-')
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let mut chars = part.chars();
+            match chars.next() {
+                Some(first) => format!("{}{}", first.to_ascii_uppercase(), chars.as_str()),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 async fn search(
     State(s): State<MeloloState>,
     headers: HeaderMap,
@@ -237,25 +251,64 @@ async fn search(
     if query.is_empty() || query.len() > 120 {
         return Err(error(StatusCode::BAD_REQUEST, "q must be 1-120 characters"));
     }
+    let offset = p.offset.unwrap_or(0).min(10000);
+    let limit = p.limit.unwrap_or(10).clamp(1, 30);
     let mut q = app_params(
         p.language.as_deref().unwrap_or("en"),
         p.region.as_deref().unwrap_or("ID"),
     );
     q.extend([
         ("query", query.to_owned()),
-        ("offset", p.offset.unwrap_or(0).min(10000).to_string()),
-        ("limit", p.limit.unwrap_or(10).clamp(1, 30).to_string()),
+        ("offset", offset.to_string()),
+        ("limit", limit.to_string()),
         ("search_scene", "0".into()),
     ]);
-    Ok(Json(
-        upstream_json(
-            &s,
-            &format!("{API_BASE}/i18n_novel/search/page/v1/"),
-            &q,
-            false,
-        )
-        .await?,
-    ))
+    let mut payload = upstream_json(
+        &s,
+        &format!("{API_BASE}/i18n_novel/search/page/v1/"),
+        &q,
+        false,
+    )
+    .await?;
+
+    // Upstream app search may return an empty search_data array without signed
+    // device tokens. Enrich with real matches from the cached Melolo sitemap
+    // catalog so search always returns actionable series slugs when available.
+    let upstream_empty = payload
+        .pointer("/data/search_data")
+        .and_then(Value::as_array)
+        .is_none_or(Vec::is_empty);
+    if upstream_empty && let Ok(all_slugs) = fetch_sitemap_slugs(&s).await {
+        let term = query.to_ascii_lowercase();
+        let terms: Vec<&str> = term.split_whitespace().collect();
+        let matches = |slug: &&String| {
+            let normalized = slug.replace('-', " ");
+            terms
+                .iter()
+                .all(|t| normalized.contains(t) || slug.contains(t))
+        };
+        let catalog_total = all_slugs.iter().filter(matches).count();
+        let catalog_matches: Vec<Value> = all_slugs
+            .iter()
+            .filter(matches)
+            .skip(offset as usize)
+            .take(limit as usize)
+            .map(|slug| {
+                json!({
+                    "slug": slug,
+                    "title": humanize_slug(slug),
+                    "url": format!("{CATALOG_BASE}/dramas/{slug}"),
+                    "series_endpoint": format!("/api/v1/melolo/series/{slug}"),
+                    "episodes_endpoint": format!("/api/v1/melolo/series/{slug}/episodes"),
+                })
+            })
+            .collect();
+        if let Some(obj) = payload.as_object_mut() {
+            obj.insert("catalog_total".into(), json!(catalog_total));
+            obj.insert("catalog_matches".into(), json!(catalog_matches));
+        }
+    }
+    Ok(Json(payload))
 }
 
 /// Extract unique, valid drama slugs from the sitemap XML in O(n).
@@ -289,7 +342,7 @@ async fn fetch_sitemap_slugs(
         .http
         .get(format!("{CATALOG_BASE}/sitemap/movie.xml"))
         .header("User-Agent", UA)
-        .timeout(Duration::from_secs(20))
+        .timeout(Duration::from_secs(30))
         .send()
         .await
         .map_err(|_| error(StatusCode::BAD_GATEWAY, "Melolo catalog unavailable"))?;
@@ -299,7 +352,8 @@ async fn fetch_sitemap_slugs(
             "Melolo catalog returned an error",
         ));
     }
-    const MAX_CATALOG_BYTES: usize = 8 * 1024 * 1024;
+    // Melolo's movie sitemap exceeds 9 MiB as the catalog grows; keep a safe cap.
+    const MAX_CATALOG_BYTES: usize = 32 * 1024 * 1024;
     if response
         .content_length()
         .is_some_and(|length| length > MAX_CATALOG_BYTES as u64)
@@ -629,7 +683,7 @@ async fn book_detail(
     }
     let q = app_params("en", "ID")
         .into_iter()
-        .chain([("book_id", book_id)])
+        .chain([("book_ids", book_id.clone()), ("book_id", book_id)])
         .collect::<Vec<_>>();
     Ok(Json(
         upstream_json(
@@ -653,7 +707,7 @@ async fn directory(
     }
     let q = app_params("en", "ID")
         .into_iter()
-        .chain([("book_id", book_id)])
+        .chain([("book_ids", book_id.clone()), ("book_id", book_id)])
         .collect::<Vec<_>>();
     Ok(Json(
         upstream_json(

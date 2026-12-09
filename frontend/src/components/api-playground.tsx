@@ -19,9 +19,9 @@ const endpoints: { id: EndpointId; label: string; method: "GET"; path: string; a
 export function ApiPlayground() {
   const [endpointId, setEndpointId] = useState<EndpointId>("identity");
   const [token, setToken] = useState("");
-  const [query, setQuery] = useState("drama");
-  const [slug, setSlug] = useState("");
-  const [identifier, setIdentifier] = useState("");
+  const [query, setQuery] = useState("wolf");
+  const [slug, setSlug] = useState("becoming-the-wolf");
+  const [identifier, setIdentifier] = useState("1775358225453558601");
   const [limit, setLimit] = useState("10");
   const [offset, setOffset] = useState("0");
   const [language, setLanguage] = useState("id");
@@ -129,7 +129,10 @@ export function ApiPlayground() {
           </label>
         )}
         {(endpointId === "series" || endpointId === "episodes") && (
-          <label className="playground-field"><span>Series slug</span><input value={slug} onChange={(event) => setSlug(event.target.value)} placeholder="your-series-slug" /></label>
+          <div className="playground-field-grid">
+            <label className="playground-field"><span>Series slug</span><input value={slug} onChange={(event) => setSlug(event.target.value)} placeholder="becoming-the-wolf" /></label>
+            <label className="playground-field"><span>Language</span><input value={language} onChange={(event) => setLanguage(event.target.value)} maxLength={16} placeholder="id or en" /></label>
+          </div>
         )}
         {(["book", "directory", "appSeries"].includes(endpointId)) && (
           <label className="playground-field"><span>{endpointId === "appSeries" ? "Series ID" : "Book ID"}</span><input value={identifier} onChange={(event) => setIdentifier(event.target.value)} placeholder="Enter identifier" /></label>
