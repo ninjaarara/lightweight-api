@@ -462,29 +462,92 @@ async fn series_data(
     read_json_limited(response, 4 * 1024 * 1024).await
 }
 
-/// Replace raw hotlink-protected upstream CDN URLs (which fail with 500/403
-/// without `Referer: https://melolo.com/`) with our authenticated `/stream`
-/// proxy path so clients and players can stream any episode reliably.
-fn rewrite_episode_list(list: &mut Value, slug: &str, language: &str) {
+/// Build a clean, self-contained series payload containing only metadata and
+/// episode stream links for the requested series (stripping unrelated upstream
+/// recommendations, novels, articles and external watch links).
+fn format_series_response(item: &Value, slug: &str, language: &str) -> Value {
     let encoded_lang: String = url::form_urlencoded::byte_serialize(language.as_bytes()).collect();
-    if let Some(items) = list.as_array_mut() {
-        for item in items {
-            let episode_id = item.get("episode_id").map(|v| {
-                v.as_str()
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| v.to_string())
-            });
-            if let (Some(obj), Some(id)) = (item.as_object_mut(), episode_id)
-                && valid_id(&id)
-            {
-                let proxy_path = format!(
-                    "/api/v1/melolo/series/{slug}/episodes/{id}/stream?language={encoded_lang}"
-                );
-                obj.insert("stream_url".into(), json!(proxy_path));
-                obj.insert("url".into(), json!(proxy_path));
-            }
-        }
-    }
+    let episodes: Vec<Value> = item
+        .get("episode_list")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|ep| {
+                    let raw_id = ep.get("episode_id")?;
+                    let id_str = raw_id
+                        .as_str()
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| raw_id.to_string());
+                    if !valid_id(&id_str) {
+                        return None;
+                    }
+                    Some(json!({
+                        "episode_id": raw_id,
+                        "stream_url": format!(
+                            "/api/v1/melolo/series/{slug}/episodes/{id_str}/stream?language={encoded_lang}"
+                        ),
+                    }))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let genres: Vec<Value> = item
+        .get("genre_list")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .map(|g| {
+                    json!({
+                        "slug": g.get("genre_slug").cloned().unwrap_or(Value::Null),
+                        "name": g.get("name").cloned().unwrap_or(Value::Null),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let available_languages: Vec<&str> = item
+        .get("langs")
+        .and_then(Value::as_str)
+        .map(|s| {
+            s.split(',')
+                .map(str::trim)
+                .filter(|x| !x.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let photos: Vec<&str> = item
+        .get("photo_list")
+        .and_then(Value::as_str)
+        .map(|s| {
+            s.split(',')
+                .map(str::trim)
+                .filter(|x| !x.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+
+    json!({
+        "series_id": item.get("series_id").cloned().unwrap_or(Value::Null),
+        "slug": item.get("series_slug").and_then(Value::as_str).unwrap_or(slug),
+        "title": item.get("name").cloned().unwrap_or(Value::Null),
+        "description": item.get("desc").cloned().unwrap_or(Value::Null),
+        "short_description": item.get("short_desc").cloned().unwrap_or(Value::Null),
+        "cover_url": item.get("cover_url").cloned().unwrap_or(Value::Null),
+        "rating": item.get("rating").cloned().unwrap_or(Value::Null),
+        "reviewers_num": item.get("reviewers_num").cloned().unwrap_or(Value::Null),
+        "episode_count": item.get("episode_num").cloned().unwrap_or_else(|| json!(episodes.len())),
+        "language": language,
+        "available_languages": available_languages,
+        "genres": genres,
+        "photos": photos,
+        "created_at": item.get("create_time").cloned().unwrap_or(Value::Null),
+        "episodes": episodes,
+    })
 }
 
 async fn series(
@@ -498,16 +561,15 @@ async fn series(
         return Err(error(StatusCode::BAD_REQUEST, "invalid series slug"));
     }
     let language = p.language.as_deref().unwrap_or("id");
-    let mut data = series_data(&s, &slug, language, None).await?;
-    if let Some(first) = data
-        .get_mut("data")
-        .and_then(Value::as_array_mut)
-        .and_then(|a| a.first_mut())
-        && let Some(list) = first.get_mut("episode_list")
-    {
-        rewrite_episode_list(list, &slug, language);
-    }
-    Ok(Json(data))
+    let data = series_data(&s, &slug, language, None).await?;
+    let Some(first) = data
+        .get("data")
+        .and_then(Value::as_array)
+        .and_then(|a| a.first())
+    else {
+        return Err(error(StatusCode::NOT_FOUND, "series not found"));
+    };
+    Ok(Json(format_series_response(first, &slug, language)))
 }
 
 fn allowed_stream_url(raw: &str) -> bool {
