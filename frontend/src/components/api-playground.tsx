@@ -7,7 +7,7 @@ type EndpointId = "identity" | "categories" | "search" | "catalog" | "series" | 
 const endpoints: { id: EndpointId; label: string; method: "GET"; path: string; auth: boolean; hint: string }[] = [
   { id: "identity", label: "API identity", method: "GET", path: "/api/v1", auth: false, hint: "Public endpoint. No credential required." },
   { id: "categories", label: "Melolo · Categories", method: "GET", path: "/api/v1/melolo/categories", auth: true, hint: "Retrieve category data from the upstream service." },
-  { id: "search", label: "Melolo · Search", method: "GET", path: "/api/v1/melolo/search", auth: true, hint: "Search the catalog. The q parameter is required." },
+  { id: "search", label: "Melolo · Search", method: "GET", path: "/api/v1/melolo/search", auth: true, hint: "Search dramas by Indonesian or English title (e.g. Guru Surgawi Penakluk Dunia)." },
   { id: "catalog", label: "Melolo · Catalog", method: "GET", path: "/api/v1/melolo/catalog", auth: true, hint: "Discover drama slugs from the public sitemap." },
   { id: "series", label: "Melolo · Series detail", method: "GET", path: "/api/v1/melolo/series/{slug}", auth: true, hint: "Retrieve series metadata and episode_list (with /stream proxy URLs) for a slug." },
   { id: "stream", label: "Melolo · Episode video stream", method: "GET", path: "/api/v1/melolo/series/{slug}/episodes/{episode_id}/stream", auth: true, hint: "Stream MP4 video via the API proxy (attaches upstream Referer automatically)." },
@@ -19,14 +19,13 @@ const endpoints: { id: EndpointId; label: string; method: "GET"; path: string; a
 export function ApiPlayground() {
   const [endpointId, setEndpointId] = useState<EndpointId>("identity");
   const [token, setToken] = useState("");
-  const [query, setQuery] = useState("wolf");
+  const [query, setQuery] = useState("Guru Surgawi Penakluk Dunia");
   const [slug, setSlug] = useState("becoming-the-wolf");
   const [episodeId, setEpisodeId] = useState("1");
   const [identifier, setIdentifier] = useState("1775358225453558601");
   const [limit, setLimit] = useState("10");
   const [offset, setOffset] = useState("0");
-  const [language, setLanguage] = useState("en");
-  const [region, setRegion] = useState("ID");
+  const [language, setLanguage] = useState("id");
   const [dubbedOnly, setDubbedOnly] = useState(false);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState("");
@@ -42,7 +41,7 @@ export function ApiPlayground() {
   const ready = useMemo(() => {
     if (endpointId === "series") return /^[a-z0-9-]{1,180}$/.test(slug);
     if (endpointId === "stream") return /^[a-z0-9-]{1,180}$/.test(slug) && /^[A-Za-z0-9_-]{1,128}$/.test(episodeId);
-    if (["book", "directory", "appSeries"].includes(endpointId)) return /^[A-Za-z0-9_-]{1,128}$/.test(identifier);
+    if (["book", "directory", "appSeries"].includes(endpointId)) return /^[0-9]{1,32}$/.test(identifier);
     if (endpointId === "search") {
       return query.trim().length > 0 && query.trim().length <= 120
         && Number.isInteger(Number(limit)) && Number(limit) >= 1 && Number(limit) <= 30
@@ -64,15 +63,13 @@ export function ApiPlayground() {
       params.set("q", query.trim());
       params.set("limit", limit);
       params.set("offset", offset);
-      params.set("language", language);
-      params.set("region", region);
     }
     if (endpointId === "catalog") {
       params.set("limit", limit);
       params.set("dubbed_only", String(dubbedOnly));
       if (query.trim()) params.set("q", query.trim());
     }
-    if (endpointId === "series" || endpointId === "stream") params.set("language", language);
+    if (endpointId === "series") params.set("language", language);
     const search = params.toString();
     return search ? `${path}?${search}` : path;
   }
@@ -148,18 +145,18 @@ export function ApiPlayground() {
             {endpointId === "stream" && (
               <label className="playground-field"><span>Episode ID</span><input value={episodeId} onChange={(event) => setEpisodeId(event.target.value)} maxLength={128} placeholder="1" /></label>
             )}
-            <label className="playground-field"><span>Language</span><input value={language} onChange={(event) => setLanguage(event.target.value)} maxLength={16} placeholder="en or id" /></label>
+            {endpointId === "series" && (
+              <label className="playground-field"><span>Metadata language</span><input value={language} onChange={(event) => setLanguage(event.target.value)} maxLength={16} placeholder="id or en" /></label>
+            )}
           </div>
         )}
         {(["book", "directory", "appSeries"].includes(endpointId)) && (
-          <label className="playground-field"><span>{endpointId === "appSeries" ? "Series ID" : "Book ID"}</span><input value={identifier} onChange={(event) => setIdentifier(event.target.value)} placeholder="Enter identifier" /></label>
+          <label className="playground-field"><span>{endpointId === "appSeries" ? "Series ID (numeric app ID)" : "Book ID (numeric app ID)"}</span><input value={identifier} onChange={(event) => setIdentifier(event.target.value)} placeholder="Numeric Melolo app ID" /></label>
         )}
         {(endpointId === "search" || endpointId === "catalog") && (
           <div className="playground-field-grid">
             <label className="playground-field"><span>Limit</span><input type="number" min="1" max={endpointId === "search" ? "30" : "100"} value={limit} onChange={(event) => setLimit(event.target.value)} /></label>
             {endpointId === "search" && <label className="playground-field"><span>Offset</span><input type="number" min="0" max="10000" value={offset} onChange={(event) => setOffset(event.target.value)} /></label>}
-            {endpointId === "search" && <label className="playground-field"><span>Language</span><input value={language} onChange={(event) => setLanguage(event.target.value)} maxLength={16} /></label>}
-            {endpointId === "search" && <label className="playground-field"><span>Region</span><input value={region} onChange={(event) => setRegion(event.target.value)} maxLength={8} /></label>}
             {endpointId === "catalog" && <label className="playground-checkbox"><input type="checkbox" checked={dubbedOnly} onChange={(event) => setDubbedOnly(event.target.checked)} /><span>Dubbed only</span></label>}
           </div>
         )}

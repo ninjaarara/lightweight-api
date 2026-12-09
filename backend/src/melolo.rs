@@ -47,8 +47,6 @@ struct SearchQuery {
     q: String,
     offset: Option<u32>,
     limit: Option<u32>,
-    language: Option<String>,
-    region: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -134,6 +132,10 @@ fn valid_id(id: &str) -> bool {
         && id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn valid_numeric_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 32 && id.bytes().all(|b| b.is_ascii_digit())
 }
 
 fn app_params(language: &str, region: &str) -> Vec<(&'static str, String)> {
@@ -227,18 +229,50 @@ async fn categories(
     ))
 }
 
-fn humanize_slug(slug: &str) -> String {
-    slug.split('-')
-        .filter(|part| !part.is_empty())
-        .map(|part| {
-            let mut chars = part.chars();
-            match chars.next() {
-                Some(first) => format!("{}{}", first.to_ascii_uppercase(), chars.as_str()),
-                None => String::new(),
-            }
+async fn web_search_series(
+    s: &MeloloState,
+    query: &str,
+    language: &str,
+    page: u32,
+    page_size: u32,
+) -> Result<(u64, Vec<Value>), (StatusCode, Json<Value>)> {
+    let url = format!("{CATALOG_BASE}/api/novels/searchNovelsByQuery");
+    let params = [
+        ("language", language.to_owned()),
+        ("query", query.to_owned()),
+        ("type", "series".to_owned()),
+        ("page", page.to_string()),
+        ("page_size", page_size.to_string()),
+    ];
+    let payload = upstream_json(s, &url, &params, true).await?;
+    let total = payload
+        .pointer("/data/total_count")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let items = payload
+        .pointer("/data/page_data")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(|item| {
+                    let slug = item.get("series_slug").and_then(Value::as_str)?;
+                    if !valid_slug(slug) {
+                        return None;
+                    }
+                    Some(json!({
+                        "slug": slug,
+                        "title": item.get("name").and_then(Value::as_str).map(str::trim).unwrap_or(slug),
+                        "short_description": item.get("short_desc").cloned().unwrap_or(Value::Null),
+                        "cover_url": item.get("cover_url").cloned().unwrap_or(Value::Null),
+                        "rating": item.get("rating").cloned().unwrap_or(Value::Null),
+                        "episode_count": item.get("episode_num").cloned().unwrap_or(Value::Null),
+                        "series_endpoint": format!("/api/v1/melolo/series/{slug}"),
+                    }))
+                })
+                .collect::<Vec<_>>()
         })
-        .collect::<Vec<_>>()
-        .join(" ")
+        .unwrap_or_default();
+    Ok((total, items))
 }
 
 async fn search(
@@ -253,61 +287,26 @@ async fn search(
     }
     let offset = p.offset.unwrap_or(0).min(10000);
     let limit = p.limit.unwrap_or(10).clamp(1, 30);
-    let mut q = app_params(
-        p.language.as_deref().unwrap_or("en"),
-        p.region.as_deref().unwrap_or("ID"),
-    );
-    q.extend([
-        ("query", query.to_owned()),
-        ("offset", offset.to_string()),
-        ("limit", limit.to_string()),
-        ("search_scene", "0".into()),
-    ]);
-    let mut payload = upstream_json(
-        &s,
-        &format!("{API_BASE}/i18n_novel/search/page/v1/"),
-        &q,
-        false,
-    )
-    .await?;
+    let page = (offset / limit) + 1;
 
-    // Upstream app search may return an empty search_data array without signed
-    // device tokens. Enrich with real matches from the cached Melolo sitemap
-    // catalog so search always returns actionable series slugs when available.
-    let upstream_empty = payload
-        .pointer("/data/search_data")
-        .and_then(Value::as_array)
-        .is_none_or(Vec::is_empty);
-    if upstream_empty && let Ok(all_slugs) = fetch_sitemap_slugs(&s).await {
-        let term = query.to_ascii_lowercase();
-        let terms: Vec<&str> = term.split_whitespace().collect();
-        let matches = |slug: &&String| {
-            let normalized = slug.replace('-', " ");
-            terms
-                .iter()
-                .all(|t| normalized.contains(t) || slug.contains(t))
-        };
-        let catalog_total = all_slugs.iter().filter(matches).count();
-        let catalog_matches: Vec<Value> = all_slugs
-            .iter()
-            .filter(matches)
-            .skip(offset as usize)
-            .take(limit as usize)
-            .map(|slug| {
-                json!({
-                    "slug": slug,
-                    "title": humanize_slug(slug),
-                    "url": format!("{CATALOG_BASE}/dramas/{slug}"),
-                    "series_endpoint": format!("/api/v1/melolo/series/{slug}"),
-                })
-            })
-            .collect();
-        if let Some(obj) = payload.as_object_mut() {
-            obj.insert("catalog_total".into(), json!(catalog_total));
-            obj.insert("catalog_matches".into(), json!(catalog_matches));
+    // Search Indonesian titles first, then fall back to English titles so users
+    // can search by Indonesian or English drama titles without extra params.
+    let (mut total, mut items) = web_search_series(&s, query, "id", page, limit).await?;
+    if items.is_empty() {
+        let (en_total, en_items) = web_search_series(&s, query, "en", page, limit).await?;
+        if !en_items.is_empty() {
+            total = en_total;
+            items = en_items;
         }
     }
-    Ok(Json(payload))
+
+    Ok(Json(json!({
+        "query": query,
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "items": items,
+    })))
 }
 
 /// Extract unique, valid drama slugs from the sitemap XML in O(n).
@@ -466,7 +465,6 @@ async fn series_data(
 /// episode stream links for the requested series (stripping unrelated upstream
 /// recommendations, novels, articles and external watch links).
 fn format_series_response(item: &Value, slug: &str, language: &str) -> Value {
-    let encoded_lang: String = url::form_urlencoded::byte_serialize(language.as_bytes()).collect();
     let episodes: Vec<Value> = item
         .get("episode_list")
         .and_then(Value::as_array)
@@ -485,7 +483,7 @@ fn format_series_response(item: &Value, slug: &str, language: &str) -> Value {
                     Some(json!({
                         "episode_id": raw_id,
                         "stream_url": format!(
-                            "/api/v1/melolo/series/{slug}/episodes/{id_str}/stream?language={encoded_lang}"
+                            "/api/v1/melolo/series/{slug}/episodes/{id_str}/stream"
                         ),
                     }))
                 })
@@ -647,20 +645,13 @@ async fn stream(
     State(s): State<MeloloState>,
     headers: HeaderMap,
     Path((slug, episode_id)): Path<(String, String)>,
-    Query(p): Query<LanguageQuery>,
 ) -> Result<Response<Body>, (StatusCode, Json<Value>)> {
     check_auth(&headers, &s).await?;
     if !valid_slug(&slug) || !valid_id(&episode_id) {
         return Err(error(StatusCode::BAD_REQUEST, "invalid slug or episode id"));
     }
 
-    let stream_url = resolve_stream_url(
-        &s,
-        &slug,
-        &episode_id,
-        p.language.as_deref().unwrap_or("id"),
-    )
-    .await?;
+    let stream_url = resolve_stream_url(&s, &slug, &episode_id, "en").await?;
     let mut current_url = reqwest::Url::parse(&stream_url)
         .map_err(|_| error(StatusCode::BAD_GATEWAY, "invalid upstream stream URL"))?;
     let upstream = {
@@ -746,8 +737,11 @@ async fn book_detail(
     Path(book_id): Path<String>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     check_auth(&headers, &s).await?;
-    if !valid_id(&book_id) {
-        return Err(error(StatusCode::BAD_REQUEST, "invalid book id"));
+    if !valid_numeric_id(&book_id) {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "book_id must be a numeric Melolo app ID",
+        ));
     }
     let q = app_params("en", "ID")
         .into_iter()
@@ -770,8 +764,11 @@ async fn directory(
     Path(book_id): Path<String>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     check_auth(&headers, &s).await?;
-    if !valid_id(&book_id) {
-        return Err(error(StatusCode::BAD_REQUEST, "invalid book id"));
+    if !valid_numeric_id(&book_id) {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "book_id must be a numeric Melolo app ID",
+        ));
     }
     let q = app_params("en", "ID")
         .into_iter()
@@ -794,8 +791,11 @@ async fn video_detail(
     Path(series_id): Path<String>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     check_auth(&headers, &s).await?;
-    if !valid_id(&series_id) {
-        return Err(error(StatusCode::BAD_REQUEST, "invalid series id"));
+    if !valid_numeric_id(&series_id) {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "series_id must be a numeric Melolo app ID",
+        ));
     }
     let body = json!({"series_id": series_id, "content_type": 0});
     let response = s
