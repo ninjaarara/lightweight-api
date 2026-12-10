@@ -804,7 +804,10 @@ async fn stream(
     })
 }
 
-async fn novel_data(s: &MeloloState, slug: &str) -> Result<Value, (StatusCode, Json<Value>)> {
+async fn novel_data(
+    s: &MeloloState,
+    slug: &str,
+) -> Result<(Value, &'static str), (StatusCode, Json<Value>)> {
     for lang in ["id", "en"] {
         let url = format!("{CATALOG_BASE}/api/novels/getNovelsBySlug");
         let params = [
@@ -817,10 +820,91 @@ async fn novel_data(s: &MeloloState, slug: &str) -> Result<Value, (StatusCode, J
             .and_then(Value::as_array)
             .and_then(|a| a.first())
         {
-            return Ok(first.clone());
+            return Ok((first.clone(), lang));
         }
     }
     Err(error(StatusCode::NOT_FOUND, "book not found"))
+}
+
+fn decode_html_entities(input: &str) -> String {
+    input
+        .replace("&quot;", "\"")
+        .replace("&#34;", "\"")
+        .replace("&#39;", "'")
+        .replace("&#x27;", "'")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+}
+
+/// Extract chapter paragraphs from Melolo's public chapter page `<div class="text-cont ...">`.
+fn extract_chapter_text(html: &str) -> Option<String> {
+    let start_marker = "class=\"text-cont";
+    let start = html.find(start_marker)?;
+    let after_open = html[start..].find('>')? + start + 1;
+    let end = html[after_open..].find("</div>")? + after_open;
+    let body = &html[after_open..end];
+    let paragraphs: Vec<String> = body
+        .split("<p>")
+        .skip(1)
+        .filter_map(|part| {
+            let text = part.split("</p>").next()?.trim();
+            if text.is_empty() {
+                None
+            } else {
+                Some(decode_html_entities(text))
+            }
+        })
+        .collect();
+    if paragraphs.is_empty() {
+        None
+    } else {
+        Some(paragraphs.join("\n"))
+    }
+}
+
+async fn fetch_public_chapter(
+    s: &MeloloState,
+    slug: &str,
+    lang: &str,
+    chapter: u32,
+) -> Option<String> {
+    let url = if lang == "en" {
+        format!("{CATALOG_BASE}/novels/{slug}/chapter-{chapter}")
+    } else {
+        format!("{CATALOG_BASE}/{lang}/novels/{slug}/chapter-{chapter}")
+    };
+    let response = s
+        .http
+        .get(url)
+        .header("User-Agent", UA)
+        .header("Referer", format!("{CATALOG_BASE}/"))
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    const MAX_CHAPTER_HTML_BYTES: usize = 2 * 1024 * 1024;
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_CHAPTER_HTML_BYTES as u64)
+    {
+        return None;
+    }
+    let mut response = response;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        if bytes.len().saturating_add(chunk.len()) > MAX_CHAPTER_HTML_BYTES {
+            return None;
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let html = String::from_utf8(bytes).ok()?;
+    extract_chapter_text(&html)
 }
 
 fn format_book_detail(item: &Value, slug: &str) -> Value {
@@ -864,7 +948,7 @@ fn format_book_detail(item: &Value, slug: &str) -> Value {
     })
 }
 
-fn format_book_directory(item: &Value, slug: &str) -> Value {
+async fn format_book_directory(s: &MeloloState, item: &Value, slug: &str, lang: &str) -> Value {
     let mut chapters: Vec<(u32, Value)> = Vec::new();
     let mut preview_total = 0_u64;
     if let Some(ep_obj) = item.get("episode").and_then(Value::as_object) {
@@ -882,6 +966,34 @@ fn format_book_directory(item: &Value, slug: &str) -> Value {
                     }),
                 ));
             }
+        }
+    }
+    // Fetch remaining publicly available free chapters (e.g. chapters 2..=4)
+    // concurrently from Melolo's public chapter pages.
+    let target_total = (preview_total as u32).min(20);
+    let existing: HashSet<u32> = chapters.iter().map(|(n, _)| *n).collect();
+    let mut join_set = tokio::task::JoinSet::new();
+    for num in 1..=target_total {
+        if !existing.contains(&num) {
+            let state = s.clone();
+            let slug_owned = slug.to_owned();
+            let lang_owned = lang.to_owned();
+            join_set.spawn(async move {
+                let text = fetch_public_chapter(&state, &slug_owned, &lang_owned, num).await;
+                (num, text)
+            });
+        }
+    }
+    while let Some(joined) = join_set.join_next().await {
+        if let Ok((num, Some(content))) = joined {
+            chapters.push((
+                num,
+                json!({
+                    "chapter": num,
+                    "title": format!("Chapter {num}"),
+                    "content": content,
+                }),
+            ));
         }
     }
     chapters.sort_by_key(|(num, _)| *num);
@@ -923,7 +1035,7 @@ async fn book_detail(
             "book_id must be a novel slug (e.g. cinta-lima-belas-tahun) or numeric Melolo app ID",
         ));
     }
-    let item = novel_data(&s, &book_id).await?;
+    let (item, _) = novel_data(&s, &book_id).await?;
     Ok(Json(format_book_detail(&item, &book_id)))
 }
 
@@ -954,8 +1066,8 @@ async fn directory(
             "book_id must be a novel slug (e.g. cinta-lima-belas-tahun) or numeric Melolo app ID",
         ));
     }
-    let item = novel_data(&s, &book_id).await?;
-    Ok(Json(format_book_directory(&item, &book_id)))
+    let (item, lang) = novel_data(&s, &book_id).await?;
+    Ok(Json(format_book_directory(&s, &item, &book_id, lang).await))
 }
 
 async fn video_detail(
@@ -1041,7 +1153,16 @@ pub fn router(token: Arc<String>, db: PgPool, policy: ApiKeyPolicy) -> Router {
 
 #[cfg(test)]
 mod tests {
-    use super::{allowed_stream_url, parse_sitemap_slugs};
+    use super::{allowed_stream_url, extract_chapter_text, parse_sitemap_slugs};
+
+    #[test]
+    fn extracts_paragraphs_from_public_chapter_html() {
+        let html = r#"<div class="text-cont mt-6 gap-4"><p>Baris &quot;pertama&quot;.</p><p>Baris &amp; kedua.</p></div>"#;
+        assert_eq!(
+            extract_chapter_text(html).as_deref(),
+            Some("Baris \"pertama\".\nBaris & kedua.")
+        );
+    }
 
     #[test]
     fn sitemap_slugs_are_unique_valid_and_ordered() {
