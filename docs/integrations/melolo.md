@@ -42,6 +42,7 @@ credentials until customer-specific keys are available.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/v1/melolo/categories` | App categories |
+| GET | `/api/v1/melolo/recommend?language=id&limit=10` | Trending and recommended dramas |
 | GET | `/api/v1/melolo/search?q=...` | Search app catalog |
 | GET | `/api/v1/melolo/catalog?q=...&limit=40&dubbed_only=false` | Discover drama slugs from the public sitemap |
 | GET | `/api/v1/melolo/series/{slug}` | Series metadata & episode list |

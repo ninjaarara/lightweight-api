@@ -9,6 +9,7 @@ export const metadata: Metadata = {
 const endpoints = [
   ["GET", "/api/v1", "API identity", "No", "Returns service name, package version and API version."],
   ["GET", "/api/v1/melolo/categories", "Categories", "Configurable", "Returns Melolo app category data."],
+  ["GET", "/api/v1/melolo/recommend", "Trending & Recommend", "Configurable", "Returns trending and recommended dramas with cover, rating, genres and series_endpoint."],
   ["GET", "/api/v1/melolo/search", "Search", "Configurable", "Search dramas by Indonesian or English title using q, offset and limit."],
   ["GET", "/api/v1/melolo/catalog", "Catalog", "Configurable", "Discover drama slugs from the Melolo sitemap."],
   ["GET", "/api/v1/melolo/series/{slug}", "Series detail", "Configurable", "Returns series metadata and episode_list (with /stream proxy URLs) for a slug."],

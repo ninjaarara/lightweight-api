@@ -43,6 +43,14 @@ Accept: application/json`}</Code>
   https://api.suraweb.tech/api/v1/melolo/categories`}</Code>
           </div>
           <div className="docs-endpoint-card">
+            <div className="docs-endpoint-heading"><span className="method-chip method-get">GET</span><code>/api/v1/melolo/recommend</code></div>
+            <p>Retrieve trending and recommended dramas with cover image, rating, episode count, genres and <code>series_endpoint</code>. Optional <code>language</code> defaults to <code>id</code> and <code>limit</code> defaults to <code>10</code> (1–20).</p>
+            <Code>{`curl -G "https://api.suraweb.tech/api/v1/melolo/recommend" \
+  -H "Authorization: Bearer YOUR_API_TOKEN" \
+  --data-urlencode "language=id" \
+  --data-urlencode "limit=10"`}</Code>
+          </div>
+          <div className="docs-endpoint-card">
             <div className="docs-endpoint-heading"><span className="method-chip method-get">GET</span><code>/api/v1/melolo/search</code></div>
             <p>Search the content catalog. The <code>q</code> parameter is required and must contain 1–120 characters.</p>
             <div className="endpoint-table-wrap"><table className="endpoint-table"><thead><tr><th>Parameter</th><th>Type</th><th>Default</th><th>Rules</th></tr></thead><tbody>

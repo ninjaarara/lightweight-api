@@ -112,6 +112,30 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "500": { $ref: "#/components/responses/InternalServerError" }
         "502": { $ref: "#/components/responses/BadGateway" }
+  /api/v1/melolo/recommend:
+    get:
+      tags: [Melolo]
+      operationId: getMeloloRecommendations
+      summary: Get trending and recommended dramas
+      description: Returns trending and recommended dramas with cover image, rating, episode count, genres and series_endpoint.
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - $ref: "#/components/parameters/Language"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 20, default: 10 }
+      responses:
+        "200":
+          description: Trending and recommended dramas
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpstreamJson" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+        "502": { $ref: "#/components/responses/BadGateway" }
   /api/v1/melolo/search:
     get:
       tags: [Melolo]

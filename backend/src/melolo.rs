@@ -61,6 +61,12 @@ struct LanguageQuery {
     language: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct RecommendQuery {
+    language: Option<String>,
+    limit: Option<usize>,
+}
+
 fn error(status: StatusCode, message: &'static str) -> (StatusCode, Json<Value>) {
     (status, Json(json!({"error": message})))
 }
@@ -210,6 +216,73 @@ async fn upstream_json(
         ));
     }
     read_json_limited(response, 4 * 1024 * 1024).await
+}
+
+async fn recommend(
+    State(s): State<MeloloState>,
+    headers: HeaderMap,
+    Query(p): Query<RecommendQuery>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    check_auth(&headers, &s).await?;
+    let language = match p.language.as_deref().map(str::trim) {
+        Some(lang)
+            if !lang.is_empty()
+                && lang.len() <= 16
+                && lang.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') =>
+        {
+            lang
+        }
+        None | Some("") => "id",
+        _ => return Err(error(StatusCode::BAD_REQUEST, "invalid language")),
+    };
+    let limit = p.limit.unwrap_or(10).clamp(1, 20);
+    // Fetch live trending/recommended series from Melolo's web play feed.
+    let data = series_data(&s, "becoming-the-wolf", language, None).await?;
+    let raw_list = data
+        .pointer("/data/0/recommend_series_slugs_play")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut items: Vec<Value> = raw_list
+        .into_iter()
+        .filter_map(|item| {
+            let slug = item.get("series_slug").and_then(Value::as_str)?;
+            if !valid_slug(slug) {
+                return None;
+            }
+            let genres: Vec<Value> = item
+                .get("genre_list")
+                .and_then(Value::as_array)
+                .map(|gs| {
+                    gs.iter()
+                        .map(|g| {
+                            json!({
+                                "slug": g.get("genre_slug").cloned().unwrap_or(Value::Null),
+                                "name": g.get("name").cloned().unwrap_or(Value::Null),
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            Some(json!({
+                "slug": slug,
+                "title": item.get("name").and_then(Value::as_str).map(str::trim).unwrap_or(slug),
+                "short_description": item.get("short_desc").cloned().unwrap_or(Value::Null),
+                "cover_url": item.get("cover_url").cloned().unwrap_or(Value::Null),
+                "rating": item.get("rating").cloned().unwrap_or(Value::Null),
+                "episode_count": item.get("episode_num").cloned().unwrap_or(Value::Null),
+                "genres": genres,
+                "series_endpoint": format!("/api/v1/melolo/series/{slug}"),
+            }))
+        })
+        .collect();
+    let total = items.len();
+    items.truncate(limit);
+    Ok(Json(json!({
+        "language": language,
+        "total": total,
+        "items": items,
+    })))
 }
 
 async fn categories(
@@ -952,6 +1025,7 @@ pub fn router(token: Arc<String>, db: PgPool, policy: ApiKeyPolicy) -> Router {
     };
     Router::new()
         .route("/api/v1/melolo/categories", get(categories))
+        .route("/api/v1/melolo/recommend", get(recommend))
         .route("/api/v1/melolo/search", get(search))
         .route("/api/v1/melolo/catalog", get(catalog))
         .route("/api/v1/melolo/series/{slug}", get(series))

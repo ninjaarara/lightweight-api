@@ -2,11 +2,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-type EndpointId = "identity" | "categories" | "search" | "catalog" | "series" | "stream" | "book" | "directory" | "appSeries";
+type EndpointId = "identity" | "categories" | "recommend" | "search" | "catalog" | "series" | "stream" | "book" | "directory" | "appSeries";
 
 const endpoints: { id: EndpointId; label: string; method: "GET"; path: string; auth: boolean; hint: string }[] = [
   { id: "identity", label: "API identity", method: "GET", path: "/api/v1", auth: false, hint: "Public endpoint. No credential required." },
   { id: "categories", label: "Melolo · Categories", method: "GET", path: "/api/v1/melolo/categories", auth: true, hint: "Retrieve category data from the upstream service." },
+  { id: "recommend", label: "Melolo · Trending & Recommend", method: "GET", path: "/api/v1/melolo/recommend", auth: true, hint: "Retrieve trending and recommended dramas with cover, rating, genres and series_endpoint." },
   { id: "search", label: "Melolo · Search", method: "GET", path: "/api/v1/melolo/search", auth: true, hint: "Search dramas by Indonesian or English title (e.g. Guru Surgawi Penakluk Dunia)." },
   { id: "catalog", label: "Melolo · Catalog", method: "GET", path: "/api/v1/melolo/catalog", auth: true, hint: "Discover drama slugs from the public sitemap." },
   { id: "series", label: "Melolo · Series detail", method: "GET", path: "/api/v1/melolo/series/{slug}", auth: true, hint: "Retrieve series metadata and episode_list (with /stream proxy URLs) for a slug." },
@@ -50,6 +51,7 @@ export function ApiPlayground() {
         && offset.trim().length > 0 && Number.isInteger(Number(offset)) && Number(offset) >= 0 && Number(offset) <= 10000;
     }
     if (endpointId === "catalog") return Number.isInteger(Number(limit)) && Number(limit) >= 1 && Number(limit) <= 100;
+    if (endpointId === "recommend") return Number.isInteger(Number(limit)) && Number(limit) >= 1 && Number(limit) <= 20;
     return true;
   }, [endpointId, slug, episodeId, bookId, appSeriesId, query, limit, offset]);
 
@@ -72,6 +74,10 @@ export function ApiPlayground() {
       if (query.trim()) params.set("q", query.trim());
     }
     if (endpointId === "series") params.set("language", language);
+    if (endpointId === "recommend") {
+      params.set("language", language);
+      params.set("limit", limit);
+    }
     const search = params.toString();
     return search ? `${path}?${search}` : path;
   }
@@ -158,10 +164,11 @@ export function ApiPlayground() {
         {endpointId === "appSeries" && (
           <label className="playground-field"><span>Series slug or numeric ID</span><input value={appSeriesId} onChange={(event) => setAppSeriesId(event.target.value)} placeholder="married-by-fate-feared-by-all" /></label>
         )}
-        {(endpointId === "search" || endpointId === "catalog") && (
+        {(endpointId === "search" || endpointId === "catalog" || endpointId === "recommend") && (
           <div className="playground-field-grid">
-            <label className="playground-field"><span>Limit</span><input type="number" min="1" max={endpointId === "search" ? "30" : "100"} value={limit} onChange={(event) => setLimit(event.target.value)} /></label>
+            <label className="playground-field"><span>Limit</span><input type="number" min="1" max={endpointId === "search" ? "30" : endpointId === "recommend" ? "20" : "100"} value={limit} onChange={(event) => setLimit(event.target.value)} /></label>
             {endpointId === "search" && <label className="playground-field"><span>Offset</span><input type="number" min="0" max="10000" value={offset} onChange={(event) => setOffset(event.target.value)} /></label>}
+            {endpointId === "recommend" && <label className="playground-field"><span>Language</span><input value={language} onChange={(event) => setLanguage(event.target.value)} maxLength={16} placeholder="id or en" /></label>}
             {endpointId === "catalog" && <label className="playground-checkbox"><input type="checkbox" checked={dubbedOnly} onChange={(event) => setDubbedOnly(event.target.checked)} /><span>Dubbed only</span></label>}
           </div>
         )}
