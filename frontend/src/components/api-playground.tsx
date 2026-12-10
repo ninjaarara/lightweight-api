@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import Hls from "hls.js";
 
-type EndpointId = "identity" | "categories" | "recommend" | "search" | "catalog" | "series" | "stream" | "book" | "directory" | "appSeries" | "mydramaCatalog" | "mydramaGenres" | "mydramaSeries";
+type EndpointId = "identity" | "categories" | "recommend" | "search" | "catalog" | "series" | "stream" | "book" | "directory" | "appSeries" | "mydramaSearch" | "mydramaCatalog" | "mydramaGenres" | "mydramaSeries" | "mydramaStream";
 
 const endpoints: { id: EndpointId; label: string; method: "GET"; path: string; auth: boolean; hint: string }[] = [
   { id: "identity", label: "API identity", method: "GET", path: "/api/v1", auth: false, hint: "Public endpoint. No credential required." },
@@ -15,9 +16,11 @@ const endpoints: { id: EndpointId; label: string; method: "GET"; path: string; a
   { id: "book", label: "Melolo · Book detail", method: "GET", path: "/api/v1/melolo/books/{book_id}", auth: true, hint: "Retrieve book metadata using a novel slug (e.g. cinta-lima-belas-tahun) or numeric app ID." },
   { id: "directory", label: "Melolo · Book directory", method: "GET", path: "/api/v1/melolo/books/{book_id}/directory", auth: true, hint: "Retrieve chapter directory and previews using a novel slug (e.g. cinta-lima-belas-tahun)." },
   { id: "appSeries", label: "Melolo · App series metadata", method: "GET", path: "/api/v1/melolo/app/series/{series_id}", auth: true, hint: "Retrieve player episode metadata using a series slug (e.g. married-by-fate-feared-by-all) or numeric app ID." },
-  { id: "mydramaCatalog", label: "MyDrama · Catalog", method: "GET", path: "/api/v1/mydrama/catalog", auth: true, hint: "Discover MyDrama series slugs from the public sitemap. Optional q filter." },
+  { id: "mydramaSearch", label: "MyDrama · Search", method: "GET", path: "/api/v1/mydrama/search", auth: true, hint: "Search MyDrama series by keyword (e.g. rescue, married, secret)." },
+  { id: "mydramaCatalog", label: "MyDrama · Catalog", method: "GET", path: "/api/v1/mydrama/catalog", auth: true, hint: "List all MyDrama series slugs from the public sitemap (optional q filter)." },
   { id: "mydramaGenres", label: "MyDrama · Genres", method: "GET", path: "/api/v1/mydrama/genres", auth: true, hint: "Retrieve all available MyDrama genres." },
-  { id: "mydramaSeries", label: "MyDrama · Series detail", method: "GET", path: "/api/v1/mydrama/series/{slug}", auth: true, hint: "Retrieve localized series metadata, HLS (.m3u8) episodes and multi-language (.vtt) subtitles." },
+  { id: "mydramaSeries", label: "MyDrama · Series detail", method: "GET", path: "/api/v1/mydrama/series/{slug}", auth: true, hint: "Retrieve localized series metadata, HLS (.m3u8) episodes and selected-language (.vtt) subtitle." },
+  { id: "mydramaStream", label: "MyDrama · Episode video stream", method: "GET", path: "/api/v1/mydrama/series/{slug}/episodes/{episode}/stream", auth: true, hint: "Play HLS (.m3u8) video with Indonesian/localized VTT subtitles directly in the Playground." },
 ];
 
 export function ApiPlayground() {
@@ -36,6 +39,9 @@ export function ApiPlayground() {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
+  const [hlsUrl, setHlsUrl] = useState("");
+  const [subtitleUrl, setSubtitleUrl] = useState("");
+  const hlsVideoRef = useRef<HTMLVideoElement | null>(null);
   const [status, setStatus] = useState<number | null>(null);
   const [duration, setDuration] = useState<number | null>(null);
   const [requestUrl, setRequestUrl] = useState("");
@@ -43,33 +49,51 @@ export function ApiPlayground() {
 
   useEffect(() => () => { if (videoUrl) URL.revokeObjectURL(videoUrl); }, [videoUrl]);
 
+  useEffect(() => {
+    const video = hlsVideoRef.current;
+    if (!hlsUrl || !video) return;
+    let hls: Hls | null = null;
+    if (Hls.isSupported()) {
+      hls = new Hls();
+      hls.loadSource(hlsUrl);
+      hls.attachMedia(video);
+    } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      video.src = hlsUrl;
+    }
+    return () => {
+      if (hls) hls.destroy();
+    };
+  }, [hlsUrl]);
+
   const endpoint = endpoints.find((item) => item.id === endpointId) ?? endpoints[0];
   const ready = useMemo(() => {
     if (endpointId === "series") return /^[a-z0-9-]{1,180}$/.test(slug);
     if (endpointId === "stream") return /^[a-z0-9-]{1,180}$/.test(slug) && /^[A-Za-z0-9_-]{1,128}$/.test(episodeId);
     if (endpointId === "book" || endpointId === "directory") return /^[a-z0-9-]{1,180}$/.test(bookId);
     if (endpointId === "appSeries") return /^[a-z0-9-]{1,180}$/.test(appSeriesId);
-    if (endpointId === "search") {
+    if (endpointId === "search" || endpointId === "mydramaSearch") {
       return query.trim().length > 0 && query.trim().length <= 120
-        && Number.isInteger(Number(limit)) && Number(limit) >= 1 && Number(limit) <= 30
+        && Number.isInteger(Number(limit)) && Number(limit) >= 1 && Number(limit) <= (endpointId === "search" ? 30 : 50)
         && offset.trim().length > 0 && Number.isInteger(Number(offset)) && Number(offset) >= 0 && Number(offset) <= 10000;
     }
     if (endpointId === "catalog" || endpointId === "mydramaCatalog") return Number.isInteger(Number(limit)) && Number(limit) >= 1 && Number(limit) <= 100;
     if (endpointId === "recommend") return Number.isInteger(Number(limit)) && Number(limit) >= 1 && Number(limit) <= 20;
     if (endpointId === "mydramaSeries") return /^[A-Za-z0-9-]{1,200}$/.test(mydramaSlug);
+    if (endpointId === "mydramaStream") return /^[A-Za-z0-9-]{1,200}$/.test(mydramaSlug) && /^[1-9][0-9]*$/.test(episodeId);
     return true;
   }, [endpointId, slug, episodeId, bookId, appSeriesId, mydramaSlug, query, limit, offset]);
 
   function buildRequest() {
     let path = endpoint.path;
     if (endpointId === "series" || endpointId === "stream") path = path.replace("{slug}", encodeURIComponent(slug.trim()));
-    if (endpointId === "mydramaSeries") path = path.replace("{slug}", encodeURIComponent(mydramaSlug.trim()));
+    if (endpointId === "mydramaSeries" || endpointId === "mydramaStream") path = path.replace("{slug}", encodeURIComponent(mydramaSlug.trim()));
     if (endpointId === "stream") path = path.replace("{episode_id}", encodeURIComponent(episodeId.trim()));
+    if (endpointId === "mydramaStream") path = path.replace("{episode}", encodeURIComponent(episodeId.trim()));
     if (endpointId === "book" || endpointId === "directory") path = path.replace("{book_id}", encodeURIComponent(bookId.trim()));
     if (endpointId === "appSeries") path = path.replace("{series_id}", encodeURIComponent(appSeriesId.trim()));
 
     const params = new URLSearchParams();
-    if (endpointId === "search") {
+    if (endpointId === "search" || endpointId === "mydramaSearch") {
       params.set("q", query.trim());
       params.set("limit", limit);
       params.set("offset", offset);
@@ -84,7 +108,7 @@ export function ApiPlayground() {
       params.set("offset", offset);
       if (query.trim()) params.set("q", query.trim());
     }
-    if (endpointId === "series" || endpointId === "mydramaSeries") params.set("language", language);
+    if (endpointId === "series" || endpointId === "mydramaSeries" || endpointId === "mydramaStream") params.set("language", language);
     if (endpointId === "recommend") {
       params.set("language", language);
       params.set("limit", limit);
@@ -100,6 +124,8 @@ export function ApiPlayground() {
     setError("");
     setResult("");
     if (videoUrl) { URL.revokeObjectURL(videoUrl); setVideoUrl(""); }
+    setHlsUrl("");
+    setSubtitleUrl("");
     setStatus(null);
     setDuration(null);
     setRequestUrl(path);
@@ -122,7 +148,12 @@ export function ApiPlayground() {
         const body = await response.text();
         const clipped = body.length > 65536 ? `${body.slice(0, 65536)}\n\n… Response preview truncated at 64 KB.` : body;
         try {
-          setResult(JSON.stringify(JSON.parse(clipped), null, 2));
+          const parsed = JSON.parse(body);
+          if (endpointId === "mydramaStream" && response.ok && typeof parsed?.hls_url === "string") {
+            setHlsUrl(parsed.hls_url);
+            if (typeof parsed?.subtitle_url === "string") setSubtitleUrl(parsed.subtitle_url);
+          }
+          setResult(JSON.stringify(parsed, null, 2).slice(0, 65536));
         } catch {
           setResult(clipped || "(empty response)");
         }
@@ -153,14 +184,17 @@ export function ApiPlayground() {
         </label>
         <div className="playground-request-line"><span className="method-chip method-get">GET</span><code>{endpoint.path}</code><span className="playground-auth">{endpoint.auth ? "AUTH REQUIRED" : "PUBLIC"}</span></div>
         <p className="playground-hint">{endpoint.hint}</p>
-        {(endpointId === "search" || endpointId === "catalog" || endpointId === "mydramaCatalog") && (
-          <label className="playground-field"><span>{endpointId === "search" ? "Search query (q)" : "Slug filter (q, optional)"}</span>
+        {(endpointId === "search" || endpointId === "mydramaSearch" || endpointId === "catalog" || endpointId === "mydramaCatalog") && (
+          <label className="playground-field"><span>{(endpointId === "search" || endpointId === "mydramaSearch") ? "Search query (q)" : "Slug filter (q, optional)"}</span>
             <input value={query} onChange={(event) => setQuery(event.target.value)} maxLength={120} placeholder="Enter search term" />
           </label>
         )}
-        {endpointId === "mydramaSeries" && (
+        {(endpointId === "mydramaSeries" || endpointId === "mydramaStream") && (
           <div className="playground-field-grid">
             <label className="playground-field"><span>MyDrama series slug</span><input value={mydramaSlug} onChange={(event) => setMydramaSlug(event.target.value)} placeholder="rescue-mission-678bf851-9358-4d45-8e8d-39754bc2995b" /></label>
+            {endpointId === "mydramaStream" && (
+              <label className="playground-field"><span>Episode</span><input type="number" min="1" value={episodeId} onChange={(event) => setEpisodeId(event.target.value)} placeholder="1" /></label>
+            )}
             <label className="playground-field"><span>Language</span><input value={language} onChange={(event) => setLanguage(event.target.value)} maxLength={8} placeholder="id or en" /></label>
           </div>
         )}
@@ -181,10 +215,10 @@ export function ApiPlayground() {
         {endpointId === "appSeries" && (
           <label className="playground-field"><span>Series slug or numeric ID</span><input value={appSeriesId} onChange={(event) => setAppSeriesId(event.target.value)} placeholder="married-by-fate-feared-by-all" /></label>
         )}
-        {(endpointId === "search" || endpointId === "catalog" || endpointId === "recommend" || endpointId === "mydramaCatalog") && (
+        {(endpointId === "search" || endpointId === "mydramaSearch" || endpointId === "catalog" || endpointId === "recommend" || endpointId === "mydramaCatalog") && (
           <div className="playground-field-grid">
-            <label className="playground-field"><span>Limit</span><input type="number" min="1" max={endpointId === "search" ? "30" : endpointId === "recommend" ? "20" : "100"} value={limit} onChange={(event) => setLimit(event.target.value)} /></label>
-            {(endpointId === "search" || endpointId === "mydramaCatalog") && <label className="playground-field"><span>Offset</span><input type="number" min="0" max="10000" value={offset} onChange={(event) => setOffset(event.target.value)} /></label>}
+            <label className="playground-field"><span>Limit</span><input type="number" min="1" max={endpointId === "search" ? "30" : endpointId === "mydramaSearch" ? "50" : endpointId === "recommend" ? "20" : "100"} value={limit} onChange={(event) => setLimit(event.target.value)} /></label>
+            {(endpointId === "search" || endpointId === "mydramaSearch" || endpointId === "mydramaCatalog") && <label className="playground-field"><span>Offset</span><input type="number" min="0" max="10000" value={offset} onChange={(event) => setOffset(event.target.value)} /></label>}
             {endpointId === "recommend" && <label className="playground-field"><span>Language</span><input value={language} onChange={(event) => setLanguage(event.target.value)} maxLength={16} placeholder="id or en" /></label>}
             {endpointId === "catalog" && <label className="playground-checkbox"><input type="checkbox" checked={dubbedOnly} onChange={(event) => setDubbedOnly(event.target.checked)} /><span>Dubbed only</span></label>}
           </div>
@@ -198,7 +232,7 @@ export function ApiPlayground() {
           <button type="button" className="button button-primary" onClick={sendRequest} disabled={!ready || loading}>
             {loading ? "Sending request…" : "Send request"} <span aria-hidden="true">↗</span>
           </button>
-          <button type="button" className="button button-quiet" onClick={() => { if (videoUrl) URL.revokeObjectURL(videoUrl); setVideoUrl(""); setToken(""); setResult(""); setError(""); setStatus(null); setDuration(null); setRequestUrl(""); }}>Clear</button>
+          <button type="button" className="button button-quiet" onClick={() => { if (videoUrl) URL.revokeObjectURL(videoUrl); setVideoUrl(""); setHlsUrl(""); setSubtitleUrl(""); setToken(""); setResult(""); setError(""); setStatus(null); setDuration(null); setRequestUrl(""); }}>Clear</button>
           {!ready && <span className="playground-validation">Enter a valid parameter to continue.</span>}
         </div>
       </div>
@@ -209,6 +243,13 @@ export function ApiPlayground() {
           {videoUrl && (
             <div style={{ padding: "16px", borderBottom: "1px solid var(--line)", background: "#000", display: "flex", justifyContent: "center" }}>
               <video src={videoUrl} controls playsInline style={{ maxHeight: "480px", maxWidth: "100%", borderRadius: "8px" }} />
+            </div>
+          )}
+          {hlsUrl && (
+            <div style={{ padding: "16px", borderBottom: "1px solid var(--line)", background: "#000", display: "flex", justifyContent: "center" }}>
+              <video ref={hlsVideoRef} controls playsInline crossOrigin="anonymous" style={{ maxHeight: "480px", maxWidth: "100%", borderRadius: "8px" }}>
+                {subtitleUrl && <track kind="subtitles" src={subtitleUrl} srcLang={language} label={language.toUpperCase()} default />}
+              </video>
             </div>
           )}
           {error ? <p className="playground-error">{error}</p> : <pre className="playground-output">{loading ? "Waiting for response…" : result}</pre>}

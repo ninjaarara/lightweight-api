@@ -40,8 +40,16 @@ struct CatalogQuery {
 }
 
 #[derive(Deserialize)]
+struct SearchQuery {
+    q: String,
+    limit: Option<usize>,
+    offset: Option<usize>,
+}
+
+#[derive(Deserialize)]
 struct LanguageQuery {
     language: Option<String>,
+    all_subtitles: Option<bool>,
 }
 
 fn error(status: StatusCode, message: &'static str) -> (StatusCode, Json<Value>) {
@@ -268,6 +276,52 @@ async fn catalog(
     })))
 }
 
+async fn search(
+    State(s): State<MyDramaState>,
+    headers: HeaderMap,
+    Query(p): Query<SearchQuery>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    check_auth(&headers, &s).await?;
+    let query = p.q.trim();
+    if query.is_empty() || query.len() > 120 {
+        return Err(error(StatusCode::BAD_REQUEST, "q must be 1-120 characters"));
+    }
+    let all = fetch_cached_sitemap(&s, &s.catalog_cache, "/sitemap-series.xml", "/series/").await?;
+    let term = query.to_ascii_lowercase();
+    let terms: Vec<&str> = term.split_whitespace().collect();
+    let matches = |slug: &&String| {
+        let lower = slug.to_ascii_lowercase();
+        let normalized = lower.replace('-', " ");
+        terms
+            .iter()
+            .all(|t| normalized.contains(t) || lower.contains(t))
+    };
+    let total = all.iter().filter(matches).count();
+    let offset = p.offset.unwrap_or(0).min(10_000);
+    let limit = p.limit.unwrap_or(10).clamp(1, 50);
+    let items: Vec<Value> = all
+        .iter()
+        .filter(matches)
+        .skip(offset)
+        .take(limit)
+        .map(|slug| {
+            json!({
+                "slug": slug,
+                "title": humanize_slug(slug),
+                "url": format!("{BASE_URL}/id/series/{slug}"),
+                "series_endpoint": format!("/api/v1/mydrama/series/{slug}"),
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "query": query,
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "items": items,
+    })))
+}
+
 async fn genres(
     State(s): State<MyDramaState>,
     headers: HeaderMap,
@@ -313,7 +367,12 @@ fn extract_tvseries_jsonld(html: &str) -> Option<Value> {
 }
 
 /// Extract HLS `.m3u8` and `.vtt` subtitle URLs from MyDrama's SSR payload.
-fn extract_episodes_from_html(html: &str) -> Vec<Value> {
+fn extract_episodes_from_html(
+    html: &str,
+    slug: &str,
+    language: &str,
+    all_subtitles: bool,
+) -> Vec<Value> {
     let mut hls_map: BTreeMap<u32, String> = BTreeMap::new();
     let mut vtt_map: BTreeMap<u32, BTreeMap<String, String>> = BTreeMap::new();
 
@@ -359,29 +418,38 @@ fn extract_episodes_from_html(html: &str) -> Vec<Value> {
         .map(|ep| {
             let hls = hls_map.remove(&ep);
             let subs = vtt_map.remove(&ep).unwrap_or_default();
-            json!({
-                "episode": ep,
-                "hls_url": hls,
-                "subtitles": subs,
-            })
+            let preferred_sub = subs
+                .get(language)
+                .or_else(|| subs.get("id"))
+                .or_else(|| subs.get("en"))
+                .cloned();
+            let stream_endpoint =
+                format!("/api/v1/mydrama/series/{slug}/episodes/{ep}/stream?language={language}");
+            if all_subtitles {
+                json!({
+                    "episode": ep,
+                    "hls_url": hls,
+                    "subtitle_url": preferred_sub,
+                    "subtitles": subs,
+                    "stream_endpoint": stream_endpoint,
+                })
+            } else {
+                json!({
+                    "episode": ep,
+                    "hls_url": hls,
+                    "subtitle_url": preferred_sub,
+                    "stream_endpoint": stream_endpoint,
+                })
+            }
         })
         .collect()
 }
 
-async fn series(
-    State(s): State<MyDramaState>,
-    headers: HeaderMap,
-    Path(slug): Path<String>,
-    Query(p): Query<LanguageQuery>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_auth(&headers, &s).await?;
-    if !valid_slug(&slug) {
-        return Err(error(StatusCode::BAD_REQUEST, "invalid series slug"));
-    }
-    let language = p.language.as_deref().map(str::trim).unwrap_or("id");
-    if !valid_language(language) {
-        return Err(error(StatusCode::BAD_REQUEST, "invalid language"));
-    }
+async fn fetch_series_html(
+    s: &MyDramaState,
+    slug: &str,
+    language: &str,
+) -> Result<(String, String), (StatusCode, Json<Value>)> {
     let page_url = if language == "en" {
         format!("{BASE_URL}/series/{slug}")
     } else {
@@ -405,8 +473,27 @@ async fn series(
         ));
     }
     let html = read_text_limited(response, 4 * 1024 * 1024).await?;
+    Ok((page_url, html))
+}
+
+async fn series(
+    State(s): State<MyDramaState>,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+    Query(p): Query<LanguageQuery>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    check_auth(&headers, &s).await?;
+    if !valid_slug(&slug) {
+        return Err(error(StatusCode::BAD_REQUEST, "invalid series slug"));
+    }
+    let language = p.language.as_deref().map(str::trim).unwrap_or("id");
+    if !valid_language(language) {
+        return Err(error(StatusCode::BAD_REQUEST, "invalid language"));
+    }
+    let (page_url, html) = fetch_series_html(&s, &slug, language).await?;
     let tv = extract_tvseries_jsonld(&html);
-    let episodes = extract_episodes_from_html(&html);
+    let episodes =
+        extract_episodes_from_html(&html, &slug, language, p.all_subtitles.unwrap_or(false));
     if tv.is_none() && episodes.is_empty() {
         return Err(error(StatusCode::NOT_FOUND, "series not found"));
     }
@@ -453,6 +540,41 @@ async fn series(
     })))
 }
 
+async fn episode_stream(
+    State(s): State<MyDramaState>,
+    headers: HeaderMap,
+    Path((slug, episode)): Path<(String, u32)>,
+    Query(p): Query<LanguageQuery>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    check_auth(&headers, &s).await?;
+    if !valid_slug(&slug) || episode == 0 {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "invalid slug or episode number",
+        ));
+    }
+    let language = p.language.as_deref().map(str::trim).unwrap_or("id");
+    if !valid_language(language) {
+        return Err(error(StatusCode::BAD_REQUEST, "invalid language"));
+    }
+    let (_page_url, html) = fetch_series_html(&s, &slug, language).await?;
+    let episodes = extract_episodes_from_html(&html, &slug, language, true);
+    let Some(found) = episodes
+        .into_iter()
+        .find(|item| item.get("episode").and_then(Value::as_u64) == Some(u64::from(episode)))
+    else {
+        return Err(error(StatusCode::NOT_FOUND, "episode not found"));
+    };
+    Ok(Json(json!({
+        "slug": slug,
+        "episode": episode,
+        "language": language,
+        "hls_url": found.get("hls_url").cloned().unwrap_or(Value::Null),
+        "subtitle_url": found.get("subtitle_url").cloned().unwrap_or(Value::Null),
+        "subtitles": found.get("subtitles").cloned().unwrap_or_else(|| json!({})),
+    })))
+}
+
 pub fn router(token: Arc<String>, db: PgPool, policy: ApiKeyPolicy) -> Router {
     let http = Client::builder()
         .connect_timeout(Duration::from_secs(10))
@@ -469,9 +591,14 @@ pub fn router(token: Arc<String>, db: PgPool, policy: ApiKeyPolicy) -> Router {
         genres_cache: Arc::new(RwLock::new(None)),
     };
     Router::new()
+        .route("/api/v1/mydrama/search", get(search))
         .route("/api/v1/mydrama/catalog", get(catalog))
         .route("/api/v1/mydrama/genres", get(genres))
         .route("/api/v1/mydrama/series/{slug}", get(series))
+        .route(
+            "/api/v1/mydrama/series/{slug}/episodes/{episode}/stream",
+            get(episode_stream),
+        )
         .with_state(state)
 }
 
@@ -500,10 +627,16 @@ mod tests {
             "https://cdn.example/originals/Show/id/2026-11-24%2015:39:58/1_srt.vtt"
             "https://cdn.example/originals/Show/en/2026-11-24%2013:38:16/1_srt.vtt"
         "#;
-        let eps = extract_episodes_from_html(html);
+        let eps = extract_episodes_from_html(html, "show", "id", true);
         assert_eq!(eps.len(), 2);
         assert_eq!(eps[0]["episode"], 1);
         assert!(eps[0]["hls_url"].as_str().unwrap().ends_with("/1_.m3u8"));
+        assert!(
+            eps[0]["subtitle_url"]
+                .as_str()
+                .unwrap()
+                .ends_with("/1_srt.vtt")
+        );
         assert!(
             eps[0]["subtitles"]["id"]
                 .as_str()

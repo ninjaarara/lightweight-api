@@ -17,9 +17,11 @@ const endpoints = [
   ["GET", "/api/v1/melolo/books/{book_id}", "Book detail", "Configurable", "Returns app book metadata."],
   ["GET", "/api/v1/melolo/books/{book_id}/directory", "Book directory", "Configurable", "Returns the app book episode directory."],
   ["GET", "/api/v1/melolo/app/series/{series_id}", "Player metadata", "Configurable", "Returns app player video detail."],
-  ["GET", "/api/v1/mydrama/catalog", "MyDrama catalog", "Configurable", "Discover MyDrama series slugs from sitemap-series.xml with q, offset and limit."],
+  ["GET", "/api/v1/mydrama/search", "MyDrama search", "Configurable", "Search MyDrama series by keyword using q, offset and limit."],
+  ["GET", "/api/v1/mydrama/catalog", "MyDrama catalog", "Configurable", "List MyDrama series slugs from sitemap-series.xml with optional q, offset and limit."],
   ["GET", "/api/v1/mydrama/genres", "MyDrama genres", "Configurable", "Returns available MyDrama genre slugs."],
-  ["GET", "/api/v1/mydrama/series/{slug}", "MyDrama series detail", "Configurable", "Returns localized series metadata, HLS (.m3u8) episodes and multi-language (.vtt) subtitles."],
+  ["GET", "/api/v1/mydrama/series/{slug}", "MyDrama series detail", "Configurable", "Returns localized series metadata, HLS (.m3u8) episodes and selected-language (.vtt) subtitle."],
+  ["GET", "/api/v1/mydrama/series/{slug}/episodes/{episode}/stream", "MyDrama video stream", "Configurable", "Returns episode HLS (.m3u8) stream URL and VTT subtitle tracks."],
 ];
 
 export default function ApiReferencePage() {

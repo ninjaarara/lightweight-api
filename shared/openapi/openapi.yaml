@@ -393,6 +393,33 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "500": { $ref: "#/components/responses/InternalServerError" }
         "502": { $ref: "#/components/responses/BadGateway" }
+  /api/v1/mydrama/search:
+    get:
+      tags: [MyDrama]
+      operationId: searchMyDrama
+      summary: Search MyDrama series
+      description: Searches MyDrama series slugs and titles by keyword (q is required).
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - $ref: "#/components/parameters/SearchQuery"
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: Matching MyDrama series items
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpstreamJson" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+        "502": { $ref: "#/components/responses/BadGateway" }
   /api/v1/mydrama/genres:
     get:
       tags: [MyDrama]
@@ -416,7 +443,7 @@ paths:
       tags: [MyDrama]
       operationId: getMyDramaSeries
       summary: Get MyDrama series metadata, HLS episodes and VTT subtitles
-      description: Parses public localized MyDrama series page metadata, HLS (.m3u8) episodes and multi-language (.vtt) subtitles.
+      description: Parses public localized MyDrama series page metadata, HLS (.m3u8) episodes, selected-language (.vtt) subtitle URL, and stream endpoint. Pass all_subtitles=true to include all 20+ subtitle languages per episode.
       security:
         - bearerAuth: []
         - {}
@@ -426,9 +453,42 @@ paths:
           required: true
           schema: { type: string, minLength: 1, maxLength: 200 }
         - $ref: "#/components/parameters/Language"
+        - name: all_subtitles
+          in: query
+          schema: { type: boolean, default: false }
       responses:
         "200":
           description: MyDrama series metadata and episodes
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpstreamJson" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+  /api/v1/mydrama/series/{slug}/episodes/{episode}/stream:
+    get:
+      tags: [MyDrama]
+      operationId: getMyDramaEpisodeStream
+      summary: Get single MyDrama episode HLS stream and subtitles
+      description: Returns the HLS (.m3u8) stream URL, selected language (.vtt) subtitle URL, and full subtitles map for a single episode.
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 200 }
+        - name: episode
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+        - $ref: "#/components/parameters/Language"
+      responses:
+        "200":
+          description: Single episode HLS stream and subtitles
           content:
             application/json:
               schema: { $ref: "#/components/schemas/UpstreamJson" }
