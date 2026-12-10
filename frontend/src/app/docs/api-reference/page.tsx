@@ -28,6 +28,12 @@ const endpoints = [
   ["GET", "/api/v1/mydrama/genres", "MyDrama genres", "Configurable", "Returns available MyDrama genre slugs."],
   ["GET", "/api/v1/mydrama/series/{slug}", "MyDrama series detail", "Configurable", "Returns localized series metadata, HLS (.m3u8) episodes and selected-language (.vtt) subtitle."],
   ["GET", "/api/v1/mydrama/series/{slug}/episodes/{episode}/stream", "MyDrama video stream", "Configurable", "Returns episode HLS (.m3u8) stream URL and VTT subtitle tracks."],
+  ["GET", "/api/v1/pinedrama/populer", "PineDrama populer", "Configurable", "Returns Most Popular short dramas from pine-dramas.com."],
+  ["GET", "/api/v1/pinedrama/latest", "PineDrama latest", "Configurable", "Returns New Release short dramas from pine-dramas.com."],
+  ["GET", "/api/v1/pinedrama/search", "PineDrama search", "Configurable", "Search 440+ Pine Dramas titles by keyword using q, offset and limit."],
+  ["GET", "/api/v1/pinedrama/catalog", "PineDrama catalog", "Configurable", "Browse all 440+ Pine Dramas entries with posters from sitemap.xml."],
+  ["GET", "/api/v1/pinedrama/series/{slug}", "PineDrama series detail", "Configurable", "Returns drama metadata, episode count and public MP4 preview URLs."],
+  ["GET", "/api/v1/pinedrama/series/{slug}/episodes/{episode}/stream", "PineDrama video stream", "Configurable", "Returns direct public MP4 video_url for a preview episode."],
 ];
 
 export default function ApiReferencePage() {
@@ -36,7 +42,7 @@ export default function ApiReferencePage() {
       <div className="container docs-shell">
         <aside className="docs-sidebar" aria-label="Documentation navigation">
           <small>DOCUMENTATION</small><a href="/docs/">Overview</a><a href="/docs/getting-started/">Getting started</a>
-          <small>API SERVICES</small><a href="/docs/services/">All services</a><a href="/docs/services/melolo/">Melolo API</a><a href="/docs/services/mydrama/">MyDrama API</a>
+          <small>API SERVICES</small><a href="/docs/services/">All services</a><a href="/docs/services/melolo/">Melolo API</a><a href="/docs/services/mydrama/">MyDrama API</a><a href="/docs/services/pinedrama/">PineDrama API</a>
           <small>REFERENCE</small><a className="active" href="/docs/api-reference/">API reference</a><a href="#playground">API playground</a><a href="/docs/changelog/">Changelog</a>
         </aside>
         <article className="docs-content">

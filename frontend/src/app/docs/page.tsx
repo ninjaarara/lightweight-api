@@ -10,8 +10,9 @@ const sections = [
   { href: "/docs/services/", number: "02", title: "All services", description: "Browse all integrated API services available on this platform." },
   { href: "/docs/services/melolo/", number: "03", title: "Melolo API", description: "For You, trending, latest, genres, search, series detail and MP4 proxy streaming." },
   { href: "/docs/services/mydrama/", number: "04", title: "MyDrama API", description: "Populer, eksklusif, rank, latest, search, HLS (.m3u8) streams and 22-language VTT subtitles." },
-  { href: "/docs/api-reference/", number: "05", title: "API reference", description: "Endpoint paths, query parameters, headers and HTTP status codes." },
-  { href: "/docs/api-reference/#playground", number: "06", title: "API playground", description: "Send live requests, play MP4/HLS streams and inspect JSON responses in your browser." },
+  { href: "/docs/services/pinedrama/", number: "05", title: "PineDrama API", description: "Most Popular, New Release, 440+ short drama catalog, search and public MP4 preview streams." },
+  { href: "/docs/api-reference/", number: "06", title: "API reference", description: "Endpoint paths, query parameters, headers and HTTP status codes." },
+  { href: "/docs/api-reference/#playground", number: "07", title: "API playground", description: "Send live requests, play MP4/HLS streams and inspect JSON responses in your browser." },
 ];
 
 export default function DocsPage() {
@@ -26,6 +27,7 @@ export default function DocsPage() {
           <a href="/docs/services/">All services</a>
           <a href="/docs/services/melolo/">Melolo API</a>
           <a href="/docs/services/mydrama/">MyDrama API</a>
+          <a href="/docs/services/pinedrama/">PineDrama API</a>
           <small>REFERENCE</small>
           <a href="/docs/api-reference/">API reference</a>
           <a href="/docs/changelog/">Changelog</a>

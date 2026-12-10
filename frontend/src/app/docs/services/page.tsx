@@ -11,7 +11,7 @@ export default function ServicesPage() {
       <div className="container docs-shell">
         <aside className="docs-sidebar" aria-label="Documentation navigation">
           <small>DOCUMENTATION</small><a href="/docs/">Overview</a><a href="/docs/getting-started/">Getting started</a>
-          <small>API SERVICES</small><a className="active" href="/docs/services/">All services</a><a href="/docs/services/melolo/">Melolo API</a><a href="/docs/services/mydrama/">MyDrama API</a>
+          <small>API SERVICES</small><a className="active" href="/docs/services/">All services</a><a href="/docs/services/melolo/">Melolo API</a><a href="/docs/services/mydrama/">MyDrama API</a><a href="/docs/services/pinedrama/">PineDrama API</a>
           <small>REFERENCE</small><a href="/docs/api-reference/">API reference</a>
         </aside>
         <article className="docs-content">
@@ -25,7 +25,12 @@ export default function ServicesPage() {
           </div>
           <div className="docs-service-feature docs-service-feature-large" style={{ marginTop: "16px" }}>
             <span className="docs-service-mark">D</span>
-            <span className="docs-service-copy"><small>CONTENT · API V1</small><strong>MyDrama API</strong><span>Discover MyDrama series and genres, fetch localized Indonesian/English metadata, and inspect HLS (.m3u8) episode streams with multi-language (.vtt) subtitles.</span><span className="docs-service-tags"><i>Catalog</i><i>Genres</i><i>HLS</i><i>VTT Subtitles</i></span><a href="/docs/services/mydrama/">Read MyDrama API documentation →</a></span>
+            <span className="docs-service-copy"><small>CONTENT · API V1</small><strong>MyDrama API</strong><span>Discover MyDrama series and genres, fetch localized Indonesian/English metadata, and inspect HLS (.m3u8) episode streams with multi-language (.vtt) subtitles.</span><span className="docs-service-tags"><i>Populer</i><i>Eksklusif</i><i>HLS</i><i>VTT Subtitles</i></span><a href="/docs/services/mydrama/">Read MyDrama API documentation →</a></span>
+            <span className="service-status"><i />Integrated</span>
+          </div>
+          <div className="docs-service-feature docs-service-feature-large" style={{ marginTop: "16px" }}>
+            <span className="docs-service-mark">P</span>
+            <span className="docs-service-copy"><small>CONTENT · API V1</small><strong>PineDrama API</strong><span>Browse Most Popular and New Release short dramas from Pine Dramas, search 440+ titles with posters, and stream public MP4 preview episodes.</span><span className="docs-service-tags"><i>Populer</i><i>Latest</i><i>440+ Catalog</i><i>MP4 Stream</i></span><a href="/docs/services/pinedrama/">Read PineDrama API documentation →</a></span>
             <span className="service-status"><i />Integrated</span>
           </div>
         </article>

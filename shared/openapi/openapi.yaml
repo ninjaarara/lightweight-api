@@ -653,6 +653,147 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/InternalServerError" }
         "502": { $ref: "#/components/responses/BadGateway" }
+  /api/v1/pinedrama/populer:
+    get:
+      tags: [PineDrama]
+      operationId: getPineDramaPopuler
+      summary: Get Most Popular PineDrama series
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        "200":
+          description: Most Popular PineDrama series
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpstreamJson" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+  /api/v1/pinedrama/latest:
+    get:
+      tags: [PineDrama]
+      operationId: getPineDramaLatest
+      summary: Get New Release PineDrama series
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        "200":
+          description: New Release PineDrama series
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpstreamJson" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+  /api/v1/pinedrama/search:
+    get:
+      tags: [PineDrama]
+      operationId: searchPineDrama
+      summary: Search PineDrama catalog
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - $ref: "#/components/parameters/SearchQuery"
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 10 }
+      responses:
+        "200":
+          description: Matching PineDrama series
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpstreamJson" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+  /api/v1/pinedrama/catalog:
+    get:
+      tags: [PineDrama]
+      operationId: getPineDramaCatalog
+      summary: Browse PineDrama sitemap catalog
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: PineDrama catalog entries
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpstreamJson" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+  /api/v1/pinedrama/series/{slug}:
+    get:
+      tags: [PineDrama]
+      operationId: getPineDramaSeries
+      summary: Get PineDrama series metadata and episodes
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 200 }
+      responses:
+        "200":
+          description: PineDrama series detail and episodes
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpstreamJson" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+  /api/v1/pinedrama/series/{slug}/episodes/{episode}/stream:
+    get:
+      tags: [PineDrama]
+      operationId: getPineDramaEpisodeStream
+      summary: Get public MP4 video URL for a PineDrama episode
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 200 }
+        - name: episode
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: Direct public MP4 stream metadata
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpstreamJson" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "502": { $ref: "#/components/responses/BadGateway" }
 components:
   securitySchemes:
     bearerAuth:

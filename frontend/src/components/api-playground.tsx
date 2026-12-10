@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Hls from "hls.js";
 
-type EndpointId = "identity" | "foryou" | "trending" | "latest" | "genres" | "search" | "catalog" | "series" | "stream" | "book" | "directory" | "appSeries" | "mydramaPopuler" | "mydramaEksklusif" | "mydramaRank" | "mydramaLatest" | "mydramaSearch" | "mydramaCatalog" | "mydramaGenres" | "mydramaSeries" | "mydramaStream";
+type EndpointId = "identity" | "foryou" | "trending" | "latest" | "genres" | "search" | "catalog" | "series" | "stream" | "book" | "directory" | "appSeries" | "mydramaPopuler" | "mydramaEksklusif" | "mydramaRank" | "mydramaLatest" | "mydramaSearch" | "mydramaCatalog" | "mydramaGenres" | "mydramaSeries" | "mydramaStream" | "pinedramaPopuler" | "pinedramaLatest" | "pinedramaSearch" | "pinedramaCatalog" | "pinedramaSeries" | "pinedramaStream";
 
 const endpoints: { id: EndpointId; label: string; method: "GET"; path: string; auth: boolean; hint: string }[] = [
   { id: "identity", label: "API identity", method: "GET", path: "/api/v1", auth: false, hint: "Public endpoint. No credential required." },
@@ -27,6 +27,12 @@ const endpoints: { id: EndpointId; label: string; method: "GET"; path: string; a
   { id: "mydramaGenres", label: "MyDrama · Genres", method: "GET", path: "/api/v1/mydrama/genres", auth: true, hint: "Retrieve all available MyDrama genres." },
   { id: "mydramaSeries", label: "MyDrama · Series detail", method: "GET", path: "/api/v1/mydrama/series/{slug}", auth: true, hint: "Retrieve localized series metadata, HLS (.m3u8) episodes and selected-language (.vtt) subtitle." },
   { id: "mydramaStream", label: "MyDrama · Episode video stream", method: "GET", path: "/api/v1/mydrama/series/{slug}/episodes/{episode}/stream", auth: true, hint: "Play HLS (.m3u8) video with Indonesian/localized VTT subtitles directly in the Playground." },
+  { id: "pinedramaPopuler", label: "PineDrama · Populer", method: "GET", path: "/api/v1/pinedrama/populer", auth: true, hint: "Retrieve Most Popular short dramas from pine-dramas.com." },
+  { id: "pinedramaLatest", label: "PineDrama · Latest", method: "GET", path: "/api/v1/pinedrama/latest", auth: true, hint: "Retrieve New Release short dramas from pine-dramas.com." },
+  { id: "pinedramaSearch", label: "PineDrama · Search", method: "GET", path: "/api/v1/pinedrama/search", auth: true, hint: "Search 440+ Pine Dramas titles by keyword (e.g. billionaire, heiress, archmage)." },
+  { id: "pinedramaCatalog", label: "PineDrama · Catalog", method: "GET", path: "/api/v1/pinedrama/catalog", auth: true, hint: "Browse all 440+ Pine Dramas entries with poster URLs from the public sitemap." },
+  { id: "pinedramaSeries", label: "PineDrama · Series detail", method: "GET", path: "/api/v1/pinedrama/series/{slug}", auth: true, hint: "Retrieve drama metadata, total episodes and public preview MP4 links." },
+  { id: "pinedramaStream", label: "PineDrama · Episode video stream", method: "GET", path: "/api/v1/pinedrama/series/{slug}/episodes/{episode}/stream", auth: true, hint: "Play a public MP4 preview episode directly in the Playground." },
 ];
 
 export function ApiPlayground() {
@@ -38,6 +44,7 @@ export function ApiPlayground() {
   const [bookId, setBookId] = useState("cinta-lima-belas-tahun");
   const [appSeriesId, setAppSeriesId] = useState("married-by-fate-feared-by-all");
   const [mydramaSlug, setMydramaSlug] = useState("rescue-mission-678bf851-9358-4d45-8e8d-39754bc2995b");
+  const [pinedramaSlug, setPinedramaSlug] = useState("from-cast-off-heiress-to-the-billionaire-s-bride-31001906135");
   const [limit, setLimit] = useState("10");
   const [offset, setOffset] = useState("0");
   const [language, setLanguage] = useState("id");
@@ -53,7 +60,7 @@ export function ApiPlayground() {
   const [requestUrl, setRequestUrl] = useState("");
   const [error, setError] = useState("");
 
-  useEffect(() => () => { if (videoUrl) URL.revokeObjectURL(videoUrl); }, [videoUrl]);
+  useEffect(() => () => { if (videoUrl.startsWith("blob:")) URL.revokeObjectURL(videoUrl); }, [videoUrl]);
 
   useEffect(() => {
     const video = hlsVideoRef.current;
@@ -77,32 +84,35 @@ export function ApiPlayground() {
     if (endpointId === "stream") return /^[a-z0-9-]{1,180}$/.test(slug) && /^[A-Za-z0-9_-]{1,128}$/.test(episodeId);
     if (endpointId === "book" || endpointId === "directory") return /^[a-z0-9-]{1,180}$/.test(bookId);
     if (endpointId === "appSeries") return /^[a-z0-9-]{1,180}$/.test(appSeriesId);
-    if (endpointId === "search" || endpointId === "mydramaSearch") {
+    if (endpointId === "search" || endpointId === "mydramaSearch" || endpointId === "pinedramaSearch") {
       return query.trim().length > 0 && query.trim().length <= 120
         && Number.isInteger(Number(limit)) && Number(limit) >= 1 && Number(limit) <= (endpointId === "search" ? 30 : 50)
         && offset.trim().length > 0 && Number.isInteger(Number(offset)) && Number(offset) >= 0 && Number(offset) <= 10000;
     }
-    if (endpointId === "catalog" || endpointId === "mydramaCatalog") return Number.isInteger(Number(limit)) && Number(limit) >= 1 && Number(limit) <= 100;
+    if (endpointId === "catalog" || endpointId === "mydramaCatalog" || endpointId === "pinedramaCatalog") return Number.isInteger(Number(limit)) && Number(limit) >= 1 && Number(limit) <= 100;
     if (endpointId === "foryou") return Number.isInteger(Number(limit)) && Number(limit) >= 1 && Number(limit) <= 20;
-    if (endpointId === "trending" || endpointId === "latest" || endpointId === "mydramaPopuler" || endpointId === "mydramaEksklusif" || endpointId === "mydramaRank" || endpointId === "mydramaLatest") {
+    if (endpointId === "trending" || endpointId === "latest" || endpointId === "mydramaPopuler" || endpointId === "mydramaEksklusif" || endpointId === "mydramaRank" || endpointId === "mydramaLatest" || endpointId === "pinedramaPopuler" || endpointId === "pinedramaLatest") {
       return Number.isInteger(Number(limit)) && Number(limit) >= 1 && Number(limit) <= 50;
     }
     if (endpointId === "mydramaSeries") return /^[A-Za-z0-9-]{1,200}$/.test(mydramaSlug);
     if (endpointId === "mydramaStream") return /^[A-Za-z0-9-]{1,200}$/.test(mydramaSlug) && /^[1-9][0-9]*$/.test(episodeId);
+    if (endpointId === "pinedramaSeries") return /^[A-Za-z0-9_-]{1,200}$/.test(pinedramaSlug);
+    if (endpointId === "pinedramaStream") return /^[A-Za-z0-9_-]{1,200}$/.test(pinedramaSlug) && /^[1-9][0-9]*$/.test(episodeId);
     return true;
-  }, [endpointId, slug, episodeId, bookId, appSeriesId, mydramaSlug, query, limit, offset]);
+  }, [endpointId, slug, episodeId, bookId, appSeriesId, mydramaSlug, pinedramaSlug, query, limit, offset]);
 
   function buildRequest() {
     let path = endpoint.path;
     if (endpointId === "series" || endpointId === "stream") path = path.replace("{slug}", encodeURIComponent(slug.trim()));
     if (endpointId === "mydramaSeries" || endpointId === "mydramaStream") path = path.replace("{slug}", encodeURIComponent(mydramaSlug.trim()));
+    if (endpointId === "pinedramaSeries" || endpointId === "pinedramaStream") path = path.replace("{slug}", encodeURIComponent(pinedramaSlug.trim()));
     if (endpointId === "stream") path = path.replace("{episode_id}", encodeURIComponent(episodeId.trim()));
-    if (endpointId === "mydramaStream") path = path.replace("{episode}", encodeURIComponent(episodeId.trim()));
+    if (endpointId === "mydramaStream" || endpointId === "pinedramaStream") path = path.replace("{episode}", encodeURIComponent(episodeId.trim()));
     if (endpointId === "book" || endpointId === "directory") path = path.replace("{book_id}", encodeURIComponent(bookId.trim()));
     if (endpointId === "appSeries") path = path.replace("{series_id}", encodeURIComponent(appSeriesId.trim()));
 
     const params = new URLSearchParams();
-    if (endpointId === "search" || endpointId === "mydramaSearch") {
+    if (endpointId === "search" || endpointId === "mydramaSearch" || endpointId === "pinedramaSearch") {
       params.set("q", query.trim());
       params.set("limit", limit);
       params.set("offset", offset);
@@ -112,7 +122,7 @@ export function ApiPlayground() {
       params.set("dubbed_only", String(dubbedOnly));
       if (query.trim()) params.set("q", query.trim());
     }
-    if (endpointId === "mydramaCatalog") {
+    if (endpointId === "mydramaCatalog" || endpointId === "pinedramaCatalog") {
       params.set("limit", limit);
       params.set("offset", offset);
       if (query.trim()) params.set("q", query.trim());
@@ -120,6 +130,9 @@ export function ApiPlayground() {
     if (endpointId === "genres" || endpointId === "series" || endpointId === "mydramaSeries" || endpointId === "mydramaStream") params.set("language", language);
     if (endpointId === "foryou" || endpointId === "trending" || endpointId === "latest" || endpointId === "mydramaPopuler" || endpointId === "mydramaEksklusif" || endpointId === "mydramaRank" || endpointId === "mydramaLatest") {
       params.set("language", language);
+      params.set("limit", limit);
+    }
+    if (endpointId === "pinedramaPopuler" || endpointId === "pinedramaLatest") {
       params.set("limit", limit);
     }
     const search = params.toString();
@@ -132,7 +145,8 @@ export function ApiPlayground() {
     setLoading(true);
     setError("");
     setResult("");
-    if (videoUrl) { URL.revokeObjectURL(videoUrl); setVideoUrl(""); }
+    if (videoUrl.startsWith("blob:")) URL.revokeObjectURL(videoUrl);
+    if (videoUrl) setVideoUrl("");
     setHlsUrl("");
     setSubtitleUrl("");
     setStatus(null);
@@ -161,6 +175,9 @@ export function ApiPlayground() {
           if (endpointId === "mydramaStream" && response.ok && typeof parsed?.hls_url === "string") {
             setHlsUrl(parsed.hls_url);
             if (typeof parsed?.subtitle_url === "string") setSubtitleUrl(parsed.subtitle_url);
+          }
+          if (endpointId === "pinedramaStream" && response.ok && typeof parsed?.video_url === "string") {
+            setVideoUrl(parsed.video_url);
           }
           setResult(JSON.stringify(parsed, null, 2).slice(0, 65536));
         } catch {
@@ -193,10 +210,18 @@ export function ApiPlayground() {
         </label>
         <div className="playground-request-line"><span className="method-chip method-get">GET</span><code>{endpoint.path}</code><span className="playground-auth">{endpoint.auth ? "AUTH REQUIRED" : "PUBLIC"}</span></div>
         <p className="playground-hint">{endpoint.hint}</p>
-        {(endpointId === "search" || endpointId === "mydramaSearch" || endpointId === "catalog" || endpointId === "mydramaCatalog") && (
-          <label className="playground-field"><span>{(endpointId === "search" || endpointId === "mydramaSearch") ? "Search query (q)" : "Slug filter (q, optional)"}</span>
+        {(endpointId === "search" || endpointId === "mydramaSearch" || endpointId === "pinedramaSearch" || endpointId === "catalog" || endpointId === "mydramaCatalog" || endpointId === "pinedramaCatalog") && (
+          <label className="playground-field"><span>{(endpointId === "search" || endpointId === "mydramaSearch" || endpointId === "pinedramaSearch") ? "Search query (q)" : "Slug filter (q, optional)"}</span>
             <input value={query} onChange={(event) => setQuery(event.target.value)} maxLength={120} placeholder="Enter search term" />
           </label>
+        )}
+        {(endpointId === "pinedramaSeries" || endpointId === "pinedramaStream") && (
+          <div className="playground-field-grid">
+            <label className="playground-field"><span>PineDrama series slug</span><input value={pinedramaSlug} onChange={(event) => setPinedramaSlug(event.target.value)} placeholder="from-cast-off-heiress-to-the-billionaire-s-bride-31001906135" /></label>
+            {endpointId === "pinedramaStream" && (
+              <label className="playground-field"><span>Episode</span><input type="number" min="1" value={episodeId} onChange={(event) => setEpisodeId(event.target.value)} placeholder="1" /></label>
+            )}
+          </div>
         )}
         {(endpointId === "mydramaSeries" || endpointId === "mydramaStream") && (
           <div className="playground-field-grid">
@@ -227,10 +252,10 @@ export function ApiPlayground() {
         {endpointId === "genres" && (
           <label className="playground-field"><span>Language</span><input value={language} onChange={(event) => setLanguage(event.target.value)} maxLength={16} placeholder="id or en" /></label>
         )}
-        {(endpointId === "search" || endpointId === "mydramaSearch" || endpointId === "catalog" || endpointId === "foryou" || endpointId === "trending" || endpointId === "latest" || endpointId === "mydramaPopuler" || endpointId === "mydramaEksklusif" || endpointId === "mydramaRank" || endpointId === "mydramaLatest" || endpointId === "mydramaCatalog") && (
+        {(endpointId === "search" || endpointId === "mydramaSearch" || endpointId === "pinedramaSearch" || endpointId === "catalog" || endpointId === "foryou" || endpointId === "trending" || endpointId === "latest" || endpointId === "mydramaPopuler" || endpointId === "mydramaEksklusif" || endpointId === "mydramaRank" || endpointId === "mydramaLatest" || endpointId === "mydramaCatalog" || endpointId === "pinedramaPopuler" || endpointId === "pinedramaLatest" || endpointId === "pinedramaCatalog") && (
           <div className="playground-field-grid">
-            <label className="playground-field"><span>Limit</span><input type="number" min="1" max={endpointId === "search" ? "30" : endpointId === "foryou" ? "20" : (endpointId === "catalog" || endpointId === "mydramaCatalog") ? "100" : "50"} value={limit} onChange={(event) => setLimit(event.target.value)} /></label>
-            {(endpointId === "search" || endpointId === "mydramaSearch" || endpointId === "mydramaCatalog") && <label className="playground-field"><span>Offset</span><input type="number" min="0" max="10000" value={offset} onChange={(event) => setOffset(event.target.value)} /></label>}
+            <label className="playground-field"><span>Limit</span><input type="number" min="1" max={endpointId === "search" ? "30" : endpointId === "foryou" ? "20" : (endpointId === "catalog" || endpointId === "mydramaCatalog" || endpointId === "pinedramaCatalog") ? "100" : "50"} value={limit} onChange={(event) => setLimit(event.target.value)} /></label>
+            {(endpointId === "search" || endpointId === "mydramaSearch" || endpointId === "pinedramaSearch" || endpointId === "mydramaCatalog" || endpointId === "pinedramaCatalog") && <label className="playground-field"><span>Offset</span><input type="number" min="0" max="10000" value={offset} onChange={(event) => setOffset(event.target.value)} /></label>}
             {(endpointId === "foryou" || endpointId === "trending" || endpointId === "latest" || endpointId === "mydramaPopuler" || endpointId === "mydramaEksklusif" || endpointId === "mydramaRank" || endpointId === "mydramaLatest") && <label className="playground-field"><span>Language</span><input value={language} onChange={(event) => setLanguage(event.target.value)} maxLength={16} placeholder="id or en" /></label>}
             {endpointId === "catalog" && <label className="playground-checkbox"><input type="checkbox" checked={dubbedOnly} onChange={(event) => setDubbedOnly(event.target.checked)} /><span>Dubbed only</span></label>}
           </div>

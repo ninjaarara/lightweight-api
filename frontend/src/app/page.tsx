@@ -21,6 +21,17 @@ const services = [
     tags: ["Populer & Eksklusif", "HLS .m3u8", "Sub Indo .vtt"],
     mark: "D",
   },
+  {
+    name: "PineDrama API",
+    category: "CONTENT SERVICE",
+    description: "Browse Most Popular & New Release short dramas from Pine Dramas, search 440+ titles with posters, and play public MP4 preview episodes.",
+    href: "/docs/services/pinedrama/",
+    playgroundHref: "/docs/api-reference/#playground",
+    status: "Live · 6 endpoints",
+    code: "GET /api/v1/pinedrama/populer",
+    tags: ["440+ Dramas", "Most Popular", "MP4 Stream"],
+    mark: "P",
+  },
 ];
 
 const capabilities = [
@@ -77,8 +88,8 @@ export default function Home() {
 
       <section className="product-facts" aria-label="Platform overview">
         <div className="container product-facts-inner">
-          <div><strong>2 Services</strong><span>Melolo & MyDrama</span></div>
-          <div><strong>21 Endpoints</strong><span>Feeds, search & streams</span></div>
+          <div><strong>3 Services</strong><span>Melolo, MyDrama & PineDrama</span></div>
+          <div><strong>27 Endpoints</strong><span>Feeds, search & streams</span></div>
           <div><strong>MP4 + HLS</strong><span>Proxy & VTT subtitles</span></div>
           <div><strong>API v1</strong><span>Versioned REST + JSON</span></div>
         </div>
@@ -110,11 +121,6 @@ export default function Home() {
                 </div>
               </article>
             ))}
-            <article className="service-coming-card">
-              <span className="service-coming-mark">＋</span>
-              <div><small>PLATFORM ROADMAP</small><h3>Built to add more services.</h3><p>Unified Bearer auth, rate limits, OpenAPI docs and live Playground are ready for every new integration.</p></div>
-              <a href="/docs/services/" style={{ fontSize: "13px", fontWeight: 600 }}>View all services →</a>
-            </article>
           </div>
         </div>
       </section>

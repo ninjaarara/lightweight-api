@@ -15,7 +15,7 @@ export default function MyDramaDocsPage() {
       <div className="container docs-shell">
         <aside className="docs-sidebar" aria-label="Documentation navigation">
           <small>DOCUMENTATION</small><a href="/docs/">Overview</a><a href="/docs/getting-started/">Getting started</a>
-          <small>API SERVICES</small><a href="/docs/services/">All services</a><a href="/docs/services/melolo/">Melolo API</a><a className="active" href="/docs/services/mydrama/">MyDrama API</a>
+          <small>API SERVICES</small><a href="/docs/services/">All services</a><a href="/docs/services/melolo/">Melolo API</a><a className="active" href="/docs/services/mydrama/">MyDrama API</a><a href="/docs/services/pinedrama/">PineDrama API</a>
           <small>MYDRAMA API V1</small><a href="#authentication">Authentication</a><a href="#catalog">Catalog &amp; genres</a><a href="#series">Series &amp; subtitles</a>
           <small>REFERENCE</small><a href="/docs/api-reference/">API reference</a>
         </aside>

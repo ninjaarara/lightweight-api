@@ -28,6 +28,7 @@ mod audit;
 mod auth;
 mod melolo;
 mod mydrama;
+mod pinedrama;
 mod repositories;
 mod resources;
 mod services;
@@ -330,6 +331,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_state(state.clone())
         .merge(melolo::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
         .merge(mydrama::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
+        .merge(pinedrama::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
         .layer(RequestBodyLimitLayer::new(1024 * 1024))
         .layer(TraceLayer::new_for_http().make_span_with(|request: &Request| {
             let route = request.extensions().get::<MatchedPath>().map(|matched| matched.as_str()).unwrap_or("unmatched");
