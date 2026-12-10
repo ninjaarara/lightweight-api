@@ -17,6 +17,9 @@ const endpoints = [
   ["GET", "/api/v1/melolo/books/{book_id}", "Book detail", "Configurable", "Returns app book metadata."],
   ["GET", "/api/v1/melolo/books/{book_id}/directory", "Book directory", "Configurable", "Returns the app book episode directory."],
   ["GET", "/api/v1/melolo/app/series/{series_id}", "Player metadata", "Configurable", "Returns app player video detail."],
+  ["GET", "/api/v1/mydrama/catalog", "MyDrama catalog", "Configurable", "Discover MyDrama series slugs from sitemap-series.xml with q, offset and limit."],
+  ["GET", "/api/v1/mydrama/genres", "MyDrama genres", "Configurable", "Returns available MyDrama genre slugs."],
+  ["GET", "/api/v1/mydrama/series/{slug}", "MyDrama series detail", "Configurable", "Returns localized series metadata, HLS (.m3u8) episodes and multi-language (.vtt) subtitles."],
 ];
 
 export default function ApiReferencePage() {

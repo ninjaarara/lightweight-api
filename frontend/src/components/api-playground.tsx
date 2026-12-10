@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-type EndpointId = "identity" | "categories" | "recommend" | "search" | "catalog" | "series" | "stream" | "book" | "directory" | "appSeries";
+type EndpointId = "identity" | "categories" | "recommend" | "search" | "catalog" | "series" | "stream" | "book" | "directory" | "appSeries" | "mydramaCatalog" | "mydramaGenres" | "mydramaSeries";
 
 const endpoints: { id: EndpointId; label: string; method: "GET"; path: string; auth: boolean; hint: string }[] = [
   { id: "identity", label: "API identity", method: "GET", path: "/api/v1", auth: false, hint: "Public endpoint. No credential required." },
@@ -15,6 +15,9 @@ const endpoints: { id: EndpointId; label: string; method: "GET"; path: string; a
   { id: "book", label: "Melolo · Book detail", method: "GET", path: "/api/v1/melolo/books/{book_id}", auth: true, hint: "Retrieve book metadata using a novel slug (e.g. cinta-lima-belas-tahun) or numeric app ID." },
   { id: "directory", label: "Melolo · Book directory", method: "GET", path: "/api/v1/melolo/books/{book_id}/directory", auth: true, hint: "Retrieve chapter directory and previews using a novel slug (e.g. cinta-lima-belas-tahun)." },
   { id: "appSeries", label: "Melolo · App series metadata", method: "GET", path: "/api/v1/melolo/app/series/{series_id}", auth: true, hint: "Retrieve player episode metadata using a series slug (e.g. married-by-fate-feared-by-all) or numeric app ID." },
+  { id: "mydramaCatalog", label: "MyDrama · Catalog", method: "GET", path: "/api/v1/mydrama/catalog", auth: true, hint: "Discover MyDrama series slugs from the public sitemap. Optional q filter." },
+  { id: "mydramaGenres", label: "MyDrama · Genres", method: "GET", path: "/api/v1/mydrama/genres", auth: true, hint: "Retrieve all available MyDrama genres." },
+  { id: "mydramaSeries", label: "MyDrama · Series detail", method: "GET", path: "/api/v1/mydrama/series/{slug}", auth: true, hint: "Retrieve localized series metadata, HLS (.m3u8) episodes and multi-language (.vtt) subtitles." },
 ];
 
 export function ApiPlayground() {
@@ -25,6 +28,7 @@ export function ApiPlayground() {
   const [episodeId, setEpisodeId] = useState("1");
   const [bookId, setBookId] = useState("cinta-lima-belas-tahun");
   const [appSeriesId, setAppSeriesId] = useState("married-by-fate-feared-by-all");
+  const [mydramaSlug, setMydramaSlug] = useState("rescue-mission-678bf851-9358-4d45-8e8d-39754bc2995b");
   const [limit, setLimit] = useState("10");
   const [offset, setOffset] = useState("0");
   const [language, setLanguage] = useState("id");
@@ -50,14 +54,16 @@ export function ApiPlayground() {
         && Number.isInteger(Number(limit)) && Number(limit) >= 1 && Number(limit) <= 30
         && offset.trim().length > 0 && Number.isInteger(Number(offset)) && Number(offset) >= 0 && Number(offset) <= 10000;
     }
-    if (endpointId === "catalog") return Number.isInteger(Number(limit)) && Number(limit) >= 1 && Number(limit) <= 100;
+    if (endpointId === "catalog" || endpointId === "mydramaCatalog") return Number.isInteger(Number(limit)) && Number(limit) >= 1 && Number(limit) <= 100;
     if (endpointId === "recommend") return Number.isInteger(Number(limit)) && Number(limit) >= 1 && Number(limit) <= 20;
+    if (endpointId === "mydramaSeries") return /^[A-Za-z0-9-]{1,200}$/.test(mydramaSlug);
     return true;
-  }, [endpointId, slug, episodeId, bookId, appSeriesId, query, limit, offset]);
+  }, [endpointId, slug, episodeId, bookId, appSeriesId, mydramaSlug, query, limit, offset]);
 
   function buildRequest() {
     let path = endpoint.path;
     if (endpointId === "series" || endpointId === "stream") path = path.replace("{slug}", encodeURIComponent(slug.trim()));
+    if (endpointId === "mydramaSeries") path = path.replace("{slug}", encodeURIComponent(mydramaSlug.trim()));
     if (endpointId === "stream") path = path.replace("{episode_id}", encodeURIComponent(episodeId.trim()));
     if (endpointId === "book" || endpointId === "directory") path = path.replace("{book_id}", encodeURIComponent(bookId.trim()));
     if (endpointId === "appSeries") path = path.replace("{series_id}", encodeURIComponent(appSeriesId.trim()));
@@ -73,7 +79,12 @@ export function ApiPlayground() {
       params.set("dubbed_only", String(dubbedOnly));
       if (query.trim()) params.set("q", query.trim());
     }
-    if (endpointId === "series") params.set("language", language);
+    if (endpointId === "mydramaCatalog") {
+      params.set("limit", limit);
+      params.set("offset", offset);
+      if (query.trim()) params.set("q", query.trim());
+    }
+    if (endpointId === "series" || endpointId === "mydramaSeries") params.set("language", language);
     if (endpointId === "recommend") {
       params.set("language", language);
       params.set("limit", limit);
@@ -142,10 +153,16 @@ export function ApiPlayground() {
         </label>
         <div className="playground-request-line"><span className="method-chip method-get">GET</span><code>{endpoint.path}</code><span className="playground-auth">{endpoint.auth ? "AUTH REQUIRED" : "PUBLIC"}</span></div>
         <p className="playground-hint">{endpoint.hint}</p>
-        {(endpointId === "search" || endpointId === "catalog") && (
+        {(endpointId === "search" || endpointId === "catalog" || endpointId === "mydramaCatalog") && (
           <label className="playground-field"><span>{endpointId === "search" ? "Search query (q)" : "Slug filter (q, optional)"}</span>
             <input value={query} onChange={(event) => setQuery(event.target.value)} maxLength={120} placeholder="Enter search term" />
           </label>
+        )}
+        {endpointId === "mydramaSeries" && (
+          <div className="playground-field-grid">
+            <label className="playground-field"><span>MyDrama series slug</span><input value={mydramaSlug} onChange={(event) => setMydramaSlug(event.target.value)} placeholder="rescue-mission-678bf851-9358-4d45-8e8d-39754bc2995b" /></label>
+            <label className="playground-field"><span>Language</span><input value={language} onChange={(event) => setLanguage(event.target.value)} maxLength={8} placeholder="id or en" /></label>
+          </div>
         )}
         {(endpointId === "series" || endpointId === "stream") && (
           <div className="playground-field-grid">
@@ -164,10 +181,10 @@ export function ApiPlayground() {
         {endpointId === "appSeries" && (
           <label className="playground-field"><span>Series slug or numeric ID</span><input value={appSeriesId} onChange={(event) => setAppSeriesId(event.target.value)} placeholder="married-by-fate-feared-by-all" /></label>
         )}
-        {(endpointId === "search" || endpointId === "catalog" || endpointId === "recommend") && (
+        {(endpointId === "search" || endpointId === "catalog" || endpointId === "recommend" || endpointId === "mydramaCatalog") && (
           <div className="playground-field-grid">
             <label className="playground-field"><span>Limit</span><input type="number" min="1" max={endpointId === "search" ? "30" : endpointId === "recommend" ? "20" : "100"} value={limit} onChange={(event) => setLimit(event.target.value)} /></label>
-            {endpointId === "search" && <label className="playground-field"><span>Offset</span><input type="number" min="0" max="10000" value={offset} onChange={(event) => setOffset(event.target.value)} /></label>}
+            {(endpointId === "search" || endpointId === "mydramaCatalog") && <label className="playground-field"><span>Offset</span><input type="number" min="0" max="10000" value={offset} onChange={(event) => setOffset(event.target.value)} /></label>}
             {endpointId === "recommend" && <label className="playground-field"><span>Language</span><input value={language} onChange={(event) => setLanguage(event.target.value)} maxLength={16} placeholder="id or en" /></label>}
             {endpointId === "catalog" && <label className="playground-checkbox"><input type="checkbox" checked={dubbedOnly} onChange={(event) => setDubbedOnly(event.target.checked)} /><span>Dubbed only</span></label>}
           </div>

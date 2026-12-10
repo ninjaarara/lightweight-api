@@ -2,11 +2,20 @@ const services = [
   {
     name: "Melolo API",
     category: "CONTENT SERVICE",
-    description: "Search drama titles, explore the catalog, and retrieve series, episode, and player metadata through a consistent REST interface.",
+    description: "Search drama titles, explore trending recommendations and the catalog, retrieve series/book metadata, and relay MP4 video streams.",
     href: "/docs/services/melolo/",
     status: "Integrated",
     code: "GET /api/v1/melolo",
     mark: "M",
+  },
+  {
+    name: "MyDrama API",
+    category: "CONTENT SERVICE",
+    description: "Discover MyDrama series and genres, fetch localized Indonesian/English metadata, and inspect HLS episode streams with multi-language VTT subtitles.",
+    href: "/docs/services/mydrama/",
+    status: "Integrated",
+    code: "GET /api/v1/mydrama",
+    mark: "D",
   },
 ];
 

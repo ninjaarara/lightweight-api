@@ -27,6 +27,7 @@ mod api_keys;
 mod audit;
 mod auth;
 mod melolo;
+mod mydrama;
 mod repositories;
 mod resources;
 mod services;
@@ -328,6 +329,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/v1", get(|| async { Json(serde_json::json!({"name":"lightweight-api","version":env!("CARGO_PKG_VERSION"),"api_version":lightweight_api::API_VERSION})) }))
         .with_state(state.clone())
         .merge(melolo::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
+        .merge(mydrama::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
         .layer(RequestBodyLimitLayer::new(1024 * 1024))
         .layer(TraceLayer::new_for_http().make_span_with(|request: &Request| {
             let route = request.extensions().get::<MatchedPath>().map(|matched| matched.as_str()).unwrap_or("unmatched");

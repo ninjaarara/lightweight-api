@@ -27,6 +27,7 @@ tags:
   - name: Operations
   - name: API
   - name: Melolo
+  - name: MyDrama
 security: []
 paths:
   /health:
@@ -362,6 +363,78 @@ paths:
               schema: { $ref: "#/components/schemas/UpstreamJson" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+  /api/v1/mydrama/catalog:
+    get:
+      tags: [MyDrama]
+      operationId: getMyDramaCatalog
+      summary: Discover MyDrama series slugs
+      description: Returns series slugs from MyDrama's public sitemap-series.xml with optional q, offset and limit parameters.
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: MyDrama catalog items
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpstreamJson" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+  /api/v1/mydrama/genres:
+    get:
+      tags: [MyDrama]
+      operationId: getMyDramaGenres
+      summary: List MyDrama genres
+      description: Returns available MyDrama genre slugs from sitemap-genres.xml.
+      security:
+        - bearerAuth: []
+        - {}
+      responses:
+        "200":
+          description: MyDrama genres
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpstreamJson" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+  /api/v1/mydrama/series/{slug}:
+    get:
+      tags: [MyDrama]
+      operationId: getMyDramaSeries
+      summary: Get MyDrama series metadata, HLS episodes and VTT subtitles
+      description: Parses public localized MyDrama series page metadata, HLS (.m3u8) episodes and multi-language (.vtt) subtitles.
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 200 }
+        - $ref: "#/components/parameters/Language"
+      responses:
+        "200":
+          description: MyDrama series metadata and episodes
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpstreamJson" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/InternalServerError" }
         "502": { $ref: "#/components/responses/BadGateway" }
 components:
