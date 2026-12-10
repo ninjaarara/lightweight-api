@@ -116,6 +116,75 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "500": { $ref: "#/components/responses/InternalServerError" }
         "502": { $ref: "#/components/responses/BadGateway" }
+  /api/v1/melolo/foryou:
+    get:
+      tags: [Melolo]
+      operationId: getMeloloForYou
+      summary: Get Melolo For You dramas
+      description: Returns recommended For You dramas with cover, rating, genres and series_endpoint.
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - $ref: "#/components/parameters/Language"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 20, default: 10 }
+      responses:
+        "200":
+          description: For You dramas
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpstreamJson" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+  /api/v1/melolo/trending:
+    get:
+      tags: [Melolo]
+      operationId: getMeloloTrending
+      summary: Get Melolo trending dramas
+      description: Returns top-ranked trending dramas from Melolo's public ranking page.
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - $ref: "#/components/parameters/Language"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        "200":
+          description: Trending dramas
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpstreamJson" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+  /api/v1/melolo/latest:
+    get:
+      tags: [Melolo]
+      operationId: getMeloloLatest
+      summary: Get latest Melolo dramas
+      description: Returns newest drama entries from the Melolo public catalog.
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - $ref: "#/components/parameters/Language"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        "200":
+          description: Latest dramas
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpstreamJson" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "502": { $ref: "#/components/responses/BadGateway" }
   /api/v1/melolo/recommend:
     get:
       tags: [Melolo]
@@ -367,6 +436,90 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "500": { $ref: "#/components/responses/InternalServerError" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+  /api/v1/mydrama/populer:
+    get:
+      tags: [MyDrama]
+      operationId: getMyDramaPopuler
+      summary: Get popular MyDrama series
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - $ref: "#/components/parameters/Language"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        "200":
+          description: Popular MyDrama series
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpstreamJson" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+  /api/v1/mydrama/eksklusif:
+    get:
+      tags: [MyDrama]
+      operationId: getMyDramaEksklusif
+      summary: Get exclusive MyDrama series
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - $ref: "#/components/parameters/Language"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        "200":
+          description: Exclusive MyDrama series
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpstreamJson" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+  /api/v1/mydrama/rank:
+    get:
+      tags: [MyDrama]
+      operationId: getMyDramaRank
+      summary: Get top-ranked MyDrama series
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - $ref: "#/components/parameters/Language"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 10 }
+      responses:
+        "200":
+          description: Ranked MyDrama series
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpstreamJson" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+  /api/v1/mydrama/latest:
+    get:
+      tags: [MyDrama]
+      operationId: getMyDramaLatest
+      summary: Get latest MyDrama series
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - $ref: "#/components/parameters/Language"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        "200":
+          description: Latest MyDrama series
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpstreamJson" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "502": { $ref: "#/components/responses/BadGateway" }
   /api/v1/mydrama/catalog:
     get:

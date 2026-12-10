@@ -8,8 +8,10 @@ export const metadata: Metadata = {
 
 const endpoints = [
   ["GET", "/api/v1", "API identity", "No", "Returns service name, package version and API version."],
-  ["GET", "/api/v1/melolo/genres", "Genres", "Configurable", "Returns all Melolo drama and novel genres with localized names."],
-  ["GET", "/api/v1/melolo/recommend", "Trending & Recommend", "Configurable", "Returns trending and recommended dramas with cover, rating, genres and series_endpoint."],
+  ["GET", "/api/v1/melolo/foryou", "For You", "Configurable", "Returns recommended For You dramas with cover, rating, genres and series_endpoint."],
+  ["GET", "/api/v1/melolo/trending", "Trending", "Configurable", "Returns top-ranked trending dramas from Melolo's public ranking page."],
+  ["GET", "/api/v1/melolo/latest", "Latest", "Configurable", "Returns the newest dramas from the Melolo catalog."],
+  ["GET", "/api/v1/melolo/genres", "Genres", "Configurable", "Returns all 22 Melolo drama and novel genres with localized names."],
   ["GET", "/api/v1/melolo/search", "Search", "Configurable", "Search dramas by Indonesian or English title using q, offset and limit."],
   ["GET", "/api/v1/melolo/catalog", "Catalog", "Configurable", "Discover drama slugs from the Melolo sitemap."],
   ["GET", "/api/v1/melolo/series/{slug}", "Series detail", "Configurable", "Returns series metadata and episode_list (with /stream proxy URLs) for a slug."],
@@ -17,6 +19,10 @@ const endpoints = [
   ["GET", "/api/v1/melolo/books/{book_id}", "Book detail", "Configurable", "Returns app book metadata."],
   ["GET", "/api/v1/melolo/books/{book_id}/directory", "Book directory", "Configurable", "Returns the app book episode directory."],
   ["GET", "/api/v1/melolo/app/series/{series_id}", "Player metadata", "Configurable", "Returns app player video detail."],
+  ["GET", "/api/v1/mydrama/populer", "MyDrama populer", "Configurable", "Returns popular MyDrama series (Pilihan Teratas & Eksklusif)."],
+  ["GET", "/api/v1/mydrama/eksklusif", "MyDrama eksklusif", "Configurable", "Returns MyDrama exclusive series."],
+  ["GET", "/api/v1/mydrama/rank", "MyDrama rank", "Configurable", "Returns top-ranked MyDrama series (Pilihan Teratas)."],
+  ["GET", "/api/v1/mydrama/latest", "MyDrama latest", "Configurable", "Returns the newest MyDrama series."],
   ["GET", "/api/v1/mydrama/search", "MyDrama search", "Configurable", "Search MyDrama series by keyword using q, offset and limit."],
   ["GET", "/api/v1/mydrama/catalog", "MyDrama catalog", "Configurable", "List MyDrama series slugs from sitemap-series.xml with optional q, offset and limit."],
   ["GET", "/api/v1/mydrama/genres", "MyDrama genres", "Configurable", "Returns available MyDrama genre slugs."],
@@ -30,7 +36,7 @@ export default function ApiReferencePage() {
       <div className="container docs-shell">
         <aside className="docs-sidebar" aria-label="Documentation navigation">
           <small>DOCUMENTATION</small><a href="/docs/">Overview</a><a href="/docs/getting-started/">Getting started</a>
-          <small>API SERVICES</small><a href="/docs/services/">All services</a><a href="/docs/services/melolo/">Melolo API</a>
+          <small>API SERVICES</small><a href="/docs/services/">All services</a><a href="/docs/services/melolo/">Melolo API</a><a href="/docs/services/mydrama/">MyDrama API</a>
           <small>REFERENCE</small><a className="active" href="/docs/api-reference/">API reference</a><a href="#playground">API playground</a><a href="/docs/changelog/">Changelog</a>
         </aside>
         <article className="docs-content">

@@ -18,6 +18,7 @@ export default function GettingStartedPage() {
           <small>API SERVICES</small>
           <a href="/docs/services/">All services</a>
           <a href="/docs/services/melolo/">Melolo API</a>
+          <a href="/docs/services/mydrama/">MyDrama API</a>
           <small>REFERENCE</small>
           <a href="/docs/api-reference/">API reference</a>
           <a href="/docs/changelog/">Changelog</a>

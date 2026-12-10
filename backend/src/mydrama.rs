@@ -322,6 +322,240 @@ async fn search(
     })))
 }
 
+#[derive(Deserialize)]
+struct FeedQuery {
+    language: Option<String>,
+    limit: Option<usize>,
+}
+
+fn decode_html_attr(raw: &str) -> String {
+    raw.replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+}
+
+fn extract_home_section_cards(
+    html: &str,
+    section_heading: &str,
+    all_slugs: &[String],
+    language: &str,
+) -> Vec<Value> {
+    let marker = format!(">{section_heading}</h2>");
+    let Some(start) = html.find(&marker) else {
+        return Vec::new();
+    };
+    let after = &html[start + marker.len()..];
+    let section = match after.find("<h2") {
+        Some(next_h2) => &after[..next_h2],
+        None => after,
+    };
+
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let mut rest = section;
+    while let Some(pos) = rest.find("aria-label=\"") {
+        let after_label = &rest[pos + "aria-label=\"".len()..];
+        let Some(label_end) = after_label.find('"') else {
+            break;
+        };
+        let raw_title = &after_label[..label_end];
+        let after_title = &after_label[label_end + 1..];
+        rest = after_title;
+        let Some(anchor_end) = after_title.find("</a>") else {
+            continue;
+        };
+        let card = &after_title[..anchor_end];
+        let Some(vid_pos) = card.find("/video/") else {
+            continue;
+        };
+        let after_vid = &card[vid_pos + "/video/".len()..];
+        let id_end = after_vid
+            .find(['?', '"', '/', '&'])
+            .unwrap_or(after_vid.len());
+        let uuid = &after_vid[..id_end];
+        if uuid.len() < 8 || !seen.insert(uuid.to_string()) {
+            continue;
+        }
+        let cover_url = card
+            .split("src=\"")
+            .nth(1)
+            .and_then(|s| s.split('"').next())
+            .map(decode_html_attr);
+        let title = decode_html_attr(raw_title.trim());
+        let matched_slug = all_slugs.iter().find(|s| s.ends_with(uuid)).cloned();
+        let series_endpoint = matched_slug
+            .as_ref()
+            .map(|slug| format!("/api/v1/mydrama/series/{slug}?language={language}"));
+        let rank = out.len() + 1;
+        out.push(json!({
+            "rank": rank,
+            "id": uuid,
+            "slug": matched_slug,
+            "title": title,
+            "cover_url": cover_url,
+            "series_endpoint": series_endpoint,
+        }));
+    }
+    out
+}
+
+async fn fetch_mydrama_home(
+    s: &MyDramaState,
+    language: &str,
+) -> Result<String, (StatusCode, Json<Value>)> {
+    let url = format!("{BASE_URL}/{language}/");
+    let response = s
+        .http
+        .get(&url)
+        .timeout(Duration::from_secs(20))
+        .send()
+        .await
+        .map_err(|_| error(StatusCode::BAD_GATEWAY, "MyDrama upstream unavailable"))?;
+    if !response.status().is_success() {
+        return Err(error(
+            StatusCode::BAD_GATEWAY,
+            "MyDrama upstream returned an error",
+        ));
+    }
+    read_text_limited(response, 4 * 1024 * 1024).await
+}
+
+fn validate_feed_lang(language: Option<&str>) -> Result<&str, (StatusCode, Json<Value>)> {
+    match language.map(str::trim) {
+        Some(l)
+            if !l.is_empty()
+                && l.len() <= 8
+                && l.bytes().all(|b| b.is_ascii_alphabetic() || b == b'-') =>
+        {
+            Ok(l)
+        }
+        None | Some("") => Ok("id"),
+        _ => Err(error(StatusCode::BAD_REQUEST, "invalid language")),
+    }
+}
+
+async fn populer(
+    State(s): State<MyDramaState>,
+    headers: HeaderMap,
+    Query(p): Query<FeedQuery>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    check_auth(&headers, &s).await?;
+    let lang = validate_feed_lang(p.language.as_deref())?;
+    let limit = p.limit.unwrap_or(20).clamp(1, 50);
+    let (html_res, slugs_res) = tokio::join!(
+        fetch_mydrama_home(&s, lang),
+        fetch_cached_sitemap(&s, &s.catalog_cache, "/sitemap-series.xml", "/series/")
+    );
+    let html = html_res?;
+    let slugs = slugs_res?;
+    let mut items = extract_home_section_cards(&html, "Pilihan Teratas", &slugs, lang);
+    let mut seen: HashSet<String> = items
+        .iter()
+        .filter_map(|v| v.get("id").and_then(Value::as_str).map(str::to_string))
+        .collect();
+    for card in extract_home_section_cards(&html, "Eksklusif My Drama", &slugs, lang) {
+        if let Some(id) = card.get("id").and_then(Value::as_str)
+            && seen.insert(id.to_string())
+        {
+            items.push(card);
+        }
+    }
+    let total = items.len();
+    items.truncate(limit);
+    Ok(Json(json!({
+        "code": 0,
+        "message": "success",
+        "language": lang,
+        "total": total,
+        "items": items,
+    })))
+}
+
+async fn eksklusif(
+    State(s): State<MyDramaState>,
+    headers: HeaderMap,
+    Query(p): Query<FeedQuery>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    check_auth(&headers, &s).await?;
+    let lang = validate_feed_lang(p.language.as_deref())?;
+    let limit = p.limit.unwrap_or(20).clamp(1, 50);
+    let (html_res, slugs_res) = tokio::join!(
+        fetch_mydrama_home(&s, lang),
+        fetch_cached_sitemap(&s, &s.catalog_cache, "/sitemap-series.xml", "/series/")
+    );
+    let html = html_res?;
+    let slugs = slugs_res?;
+    let mut items = extract_home_section_cards(&html, "Eksklusif My Drama", &slugs, lang);
+    let total = items.len();
+    items.truncate(limit);
+    Ok(Json(json!({
+        "code": 0,
+        "message": "success",
+        "language": lang,
+        "total": total,
+        "items": items,
+    })))
+}
+
+async fn rank(
+    State(s): State<MyDramaState>,
+    headers: HeaderMap,
+    Query(p): Query<FeedQuery>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    check_auth(&headers, &s).await?;
+    let lang = validate_feed_lang(p.language.as_deref())?;
+    let limit = p.limit.unwrap_or(10).clamp(1, 50);
+    let (html_res, slugs_res) = tokio::join!(
+        fetch_mydrama_home(&s, lang),
+        fetch_cached_sitemap(&s, &s.catalog_cache, "/sitemap-series.xml", "/series/")
+    );
+    let html = html_res?;
+    let slugs = slugs_res?;
+    let mut items = extract_home_section_cards(&html, "Pilihan Teratas", &slugs, lang);
+    let total = items.len();
+    items.truncate(limit);
+    Ok(Json(json!({
+        "code": 0,
+        "message": "success",
+        "language": lang,
+        "total": total,
+        "items": items,
+    })))
+}
+
+async fn latest(
+    State(s): State<MyDramaState>,
+    headers: HeaderMap,
+    Query(p): Query<FeedQuery>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    check_auth(&headers, &s).await?;
+    let lang = validate_feed_lang(p.language.as_deref())?;
+    let limit = p.limit.unwrap_or(20).clamp(1, 50);
+    let all = fetch_cached_sitemap(&s, &s.catalog_cache, "/sitemap-series.xml", "/series/").await?;
+    let total = all.len();
+    let items: Vec<Value> = all
+        .iter()
+        .rev()
+        .take(limit)
+        .map(|slug| {
+            json!({
+                "slug": slug,
+                "title": humanize_slug(slug),
+                "url": format!("{BASE_URL}/{lang}/series/{slug}"),
+                "series_endpoint": format!("/api/v1/mydrama/series/{slug}?language={lang}"),
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "code": 0,
+        "message": "success",
+        "language": lang,
+        "total": total,
+        "items": items,
+    })))
+}
+
 async fn genres(
     State(s): State<MyDramaState>,
     headers: HeaderMap,
@@ -591,6 +825,10 @@ pub fn router(token: Arc<String>, db: PgPool, policy: ApiKeyPolicy) -> Router {
         genres_cache: Arc::new(RwLock::new(None)),
     };
     Router::new()
+        .route("/api/v1/mydrama/populer", get(populer))
+        .route("/api/v1/mydrama/eksklusif", get(eksklusif))
+        .route("/api/v1/mydrama/rank", get(rank))
+        .route("/api/v1/mydrama/latest", get(latest))
         .route("/api/v1/mydrama/search", get(search))
         .route("/api/v1/mydrama/catalog", get(catalog))
         .route("/api/v1/mydrama/genres", get(genres))

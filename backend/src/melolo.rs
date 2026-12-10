@@ -218,6 +218,160 @@ async fn upstream_json(
     read_json_limited(response, 4 * 1024 * 1024).await
 }
 
+fn extract_ranking_cards(html: &str, href_prefix: &str) -> Vec<Value> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let needle = format!("href=\"{href_prefix}");
+    let mut rest = html;
+    while let Some(pos) = rest.find(&needle) {
+        let after_prefix = &rest[pos + needle.len()..];
+        let Some(quote_end) = after_prefix.find('"') else {
+            break;
+        };
+        let slug = &after_prefix[..quote_end];
+        let after_href = &after_prefix[quote_end + 1..];
+        rest = after_href;
+        if !valid_slug(slug) || !seen.insert(slug.to_string()) {
+            continue;
+        }
+        let Some(anchor_end) = after_href.find("</a>") else {
+            continue;
+        };
+        let snippet = &after_href[..anchor_end];
+        let title = snippet
+            .split("aria-label=\"")
+            .nth(1)
+            .and_then(|s| s.split('"').next())
+            .or_else(|| {
+                snippet
+                    .split("alt=\"")
+                    .nth(1)
+                    .and_then(|s| s.split('"').next())
+            })
+            .map(|t| {
+                t.replace("&amp;", "&")
+                    .replace("&quot;", "\"")
+                    .replace("&#39;", "'")
+                    .trim()
+                    .to_string()
+            })
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| slug.replace('-', " "));
+        let cover_url = snippet
+            .split("src=\"")
+            .nth(1)
+            .and_then(|s| s.split('"').next())
+            .map(|u| u.replace("&amp;", "&"));
+        let rank = out.len() + 1;
+        out.push(json!({
+            "rank": rank,
+            "slug": slug,
+            "title": title,
+            "cover_url": cover_url,
+            "url": format!("{href_prefix}{slug}"),
+            "series_endpoint": format!("/api/v1/melolo/series/{slug}"),
+        }));
+    }
+    out
+}
+
+async fn trending(
+    State(s): State<MeloloState>,
+    headers: HeaderMap,
+    Query(p): Query<RecommendQuery>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    check_auth(&headers, &s).await?;
+    let language = match p.language.as_deref().map(str::trim) {
+        Some(lang)
+            if !lang.is_empty()
+                && lang.len() <= 16
+                && lang.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') =>
+        {
+            lang
+        }
+        None | Some("") => "id",
+        _ => return Err(error(StatusCode::BAD_REQUEST, "invalid language")),
+    };
+    let limit = p.limit.unwrap_or(20).clamp(1, 50);
+    let lang_prefix = if language.eq_ignore_ascii_case("en") {
+        String::new()
+    } else {
+        format!("{language}/")
+    };
+    let ranking_url = format!("{CATALOG_BASE}/{lang_prefix}ranking");
+    let href_prefix = format!("{CATALOG_BASE}/{lang_prefix}dramas/");
+    let html = fetch_web_html(&s, &ranking_url).await?;
+    let mut items = extract_ranking_cards(&html, &href_prefix);
+    let total = items.len();
+    items.truncate(limit);
+    Ok(Json(json!({
+        "code": 0,
+        "message": "success",
+        "language": language,
+        "total": total,
+        "items": items,
+    })))
+}
+
+async fn latest(
+    State(s): State<MeloloState>,
+    headers: HeaderMap,
+    Query(p): Query<RecommendQuery>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    check_auth(&headers, &s).await?;
+    let language = match p.language.as_deref().map(str::trim) {
+        Some(lang)
+            if !lang.is_empty()
+                && lang.len() <= 16
+                && lang.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') =>
+        {
+            lang
+        }
+        None | Some("") => "id",
+        _ => return Err(error(StatusCode::BAD_REQUEST, "invalid language")),
+    };
+    let limit = p.limit.unwrap_or(20).clamp(1, 50);
+    let slugs = fetch_sitemap_slugs(&s).await?;
+    let total = slugs.len();
+    let lang_prefix = if language.eq_ignore_ascii_case("en") {
+        String::new()
+    } else {
+        format!("{language}/")
+    };
+    let items: Vec<Value> = slugs
+        .iter()
+        .rev()
+        .take(limit)
+        .map(|slug| {
+            let title = slug
+                .split('-')
+                .filter(|w| !w.is_empty())
+                .map(|w| {
+                    let mut chars = w.chars();
+                    match chars.next() {
+                        Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
+                        None => String::new(),
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            json!({
+                "slug": slug,
+                "title": title,
+                "url": format!("{CATALOG_BASE}/{lang_prefix}dramas/{slug}"),
+                "series_endpoint": format!("/api/v1/melolo/series/{slug}"),
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "code": 0,
+        "message": "success",
+        "language": language,
+        "total": total,
+        "items": items,
+    })))
+}
+
 async fn recommend(
     State(s): State<MeloloState>,
     headers: HeaderMap,
@@ -1277,6 +1431,9 @@ pub fn router(token: Arc<String>, db: PgPool, policy: ApiKeyPolicy) -> Router {
     };
     Router::new()
         .route("/api/v1/melolo/genres", get(genres))
+        .route("/api/v1/melolo/foryou", get(recommend))
+        .route("/api/v1/melolo/trending", get(trending))
+        .route("/api/v1/melolo/latest", get(latest))
         .route("/api/v1/melolo/recommend", get(recommend))
         .route("/api/v1/melolo/search", get(search))
         .route("/api/v1/melolo/catalog", get(catalog))

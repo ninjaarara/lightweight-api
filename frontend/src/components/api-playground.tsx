@@ -3,12 +3,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Hls from "hls.js";
 
-type EndpointId = "identity" | "genres" | "recommend" | "search" | "catalog" | "series" | "stream" | "book" | "directory" | "appSeries" | "mydramaSearch" | "mydramaCatalog" | "mydramaGenres" | "mydramaSeries" | "mydramaStream";
+type EndpointId = "identity" | "foryou" | "trending" | "latest" | "genres" | "search" | "catalog" | "series" | "stream" | "book" | "directory" | "appSeries" | "mydramaPopuler" | "mydramaEksklusif" | "mydramaRank" | "mydramaLatest" | "mydramaSearch" | "mydramaCatalog" | "mydramaGenres" | "mydramaSeries" | "mydramaStream";
 
 const endpoints: { id: EndpointId; label: string; method: "GET"; path: string; auth: boolean; hint: string }[] = [
   { id: "identity", label: "API identity", method: "GET", path: "/api/v1", auth: false, hint: "Public endpoint. No credential required." },
-  { id: "genres", label: "Melolo · Genres", method: "GET", path: "/api/v1/melolo/genres", auth: true, hint: "Retrieve all Melolo drama & novel genres with localized names (e.g. id or en)." },
-  { id: "recommend", label: "Melolo · Trending & Recommend", method: "GET", path: "/api/v1/melolo/recommend", auth: true, hint: "Retrieve trending and recommended dramas with cover, rating, genres and series_endpoint." },
+  { id: "foryou", label: "Melolo · For You", method: "GET", path: "/api/v1/melolo/foryou", auth: true, hint: "Retrieve recommended For You dramas with cover, rating, genres and series_endpoint." },
+  { id: "trending", label: "Melolo · Trending", method: "GET", path: "/api/v1/melolo/trending", auth: true, hint: "Retrieve top-ranked trending dramas from Melolo's public ranking page." },
+  { id: "latest", label: "Melolo · Latest", method: "GET", path: "/api/v1/melolo/latest", auth: true, hint: "Retrieve the newest Melolo dramas from the public catalog." },
+  { id: "genres", label: "Melolo · Genres", method: "GET", path: "/api/v1/melolo/genres", auth: true, hint: "Retrieve all 22 Melolo drama & novel genres with localized names (e.g. id or en)." },
   { id: "search", label: "Melolo · Search", method: "GET", path: "/api/v1/melolo/search", auth: true, hint: "Search dramas by Indonesian or English title (e.g. Guru Surgawi Penakluk Dunia)." },
   { id: "catalog", label: "Melolo · Catalog", method: "GET", path: "/api/v1/melolo/catalog", auth: true, hint: "Discover drama slugs from the public sitemap." },
   { id: "series", label: "Melolo · Series detail", method: "GET", path: "/api/v1/melolo/series/{slug}", auth: true, hint: "Retrieve series metadata and episode_list (with /stream proxy URLs) for a slug." },
@@ -16,6 +18,10 @@ const endpoints: { id: EndpointId; label: string; method: "GET"; path: string; a
   { id: "book", label: "Melolo · Book detail", method: "GET", path: "/api/v1/melolo/books/{book_id}", auth: true, hint: "Retrieve book metadata using a novel slug (e.g. cinta-lima-belas-tahun) or numeric app ID." },
   { id: "directory", label: "Melolo · Book directory", method: "GET", path: "/api/v1/melolo/books/{book_id}/directory", auth: true, hint: "Retrieve chapter directory and previews using a novel slug (e.g. cinta-lima-belas-tahun)." },
   { id: "appSeries", label: "Melolo · App series metadata", method: "GET", path: "/api/v1/melolo/app/series/{series_id}", auth: true, hint: "Retrieve player episode metadata using a series slug (e.g. married-by-fate-feared-by-all) or numeric app ID." },
+  { id: "mydramaPopuler", label: "MyDrama · Populer", method: "GET", path: "/api/v1/mydrama/populer", auth: true, hint: "Retrieve popular MyDrama series (Pilihan Teratas & Eksklusif)." },
+  { id: "mydramaEksklusif", label: "MyDrama · Eksklusif", method: "GET", path: "/api/v1/mydrama/eksklusif", auth: true, hint: "Retrieve MyDrama exclusive series from the public homepage." },
+  { id: "mydramaRank", label: "MyDrama · Rank", method: "GET", path: "/api/v1/mydrama/rank", auth: true, hint: "Retrieve top-ranked MyDrama series (Pilihan Teratas)." },
+  { id: "mydramaLatest", label: "MyDrama · Latest", method: "GET", path: "/api/v1/mydrama/latest", auth: true, hint: "Retrieve the newest MyDrama series from the public catalog." },
   { id: "mydramaSearch", label: "MyDrama · Search", method: "GET", path: "/api/v1/mydrama/search", auth: true, hint: "Search MyDrama series by keyword (e.g. rescue, married, secret)." },
   { id: "mydramaCatalog", label: "MyDrama · Catalog", method: "GET", path: "/api/v1/mydrama/catalog", auth: true, hint: "List all MyDrama series slugs from the public sitemap (optional q filter)." },
   { id: "mydramaGenres", label: "MyDrama · Genres", method: "GET", path: "/api/v1/mydrama/genres", auth: true, hint: "Retrieve all available MyDrama genres." },
@@ -77,7 +83,10 @@ export function ApiPlayground() {
         && offset.trim().length > 0 && Number.isInteger(Number(offset)) && Number(offset) >= 0 && Number(offset) <= 10000;
     }
     if (endpointId === "catalog" || endpointId === "mydramaCatalog") return Number.isInteger(Number(limit)) && Number(limit) >= 1 && Number(limit) <= 100;
-    if (endpointId === "recommend") return Number.isInteger(Number(limit)) && Number(limit) >= 1 && Number(limit) <= 20;
+    if (endpointId === "foryou") return Number.isInteger(Number(limit)) && Number(limit) >= 1 && Number(limit) <= 20;
+    if (endpointId === "trending" || endpointId === "latest" || endpointId === "mydramaPopuler" || endpointId === "mydramaEksklusif" || endpointId === "mydramaRank" || endpointId === "mydramaLatest") {
+      return Number.isInteger(Number(limit)) && Number(limit) >= 1 && Number(limit) <= 50;
+    }
     if (endpointId === "mydramaSeries") return /^[A-Za-z0-9-]{1,200}$/.test(mydramaSlug);
     if (endpointId === "mydramaStream") return /^[A-Za-z0-9-]{1,200}$/.test(mydramaSlug) && /^[1-9][0-9]*$/.test(episodeId);
     return true;
@@ -109,7 +118,7 @@ export function ApiPlayground() {
       if (query.trim()) params.set("q", query.trim());
     }
     if (endpointId === "genres" || endpointId === "series" || endpointId === "mydramaSeries" || endpointId === "mydramaStream") params.set("language", language);
-    if (endpointId === "recommend") {
+    if (endpointId === "foryou" || endpointId === "trending" || endpointId === "latest" || endpointId === "mydramaPopuler" || endpointId === "mydramaEksklusif" || endpointId === "mydramaRank" || endpointId === "mydramaLatest") {
       params.set("language", language);
       params.set("limit", limit);
     }
@@ -218,11 +227,11 @@ export function ApiPlayground() {
         {endpointId === "genres" && (
           <label className="playground-field"><span>Language</span><input value={language} onChange={(event) => setLanguage(event.target.value)} maxLength={16} placeholder="id or en" /></label>
         )}
-        {(endpointId === "search" || endpointId === "mydramaSearch" || endpointId === "catalog" || endpointId === "recommend" || endpointId === "mydramaCatalog") && (
+        {(endpointId === "search" || endpointId === "mydramaSearch" || endpointId === "catalog" || endpointId === "foryou" || endpointId === "trending" || endpointId === "latest" || endpointId === "mydramaPopuler" || endpointId === "mydramaEksklusif" || endpointId === "mydramaRank" || endpointId === "mydramaLatest" || endpointId === "mydramaCatalog") && (
           <div className="playground-field-grid">
-            <label className="playground-field"><span>Limit</span><input type="number" min="1" max={endpointId === "search" ? "30" : endpointId === "mydramaSearch" ? "50" : endpointId === "recommend" ? "20" : "100"} value={limit} onChange={(event) => setLimit(event.target.value)} /></label>
+            <label className="playground-field"><span>Limit</span><input type="number" min="1" max={endpointId === "search" ? "30" : endpointId === "foryou" ? "20" : (endpointId === "catalog" || endpointId === "mydramaCatalog") ? "100" : "50"} value={limit} onChange={(event) => setLimit(event.target.value)} /></label>
             {(endpointId === "search" || endpointId === "mydramaSearch" || endpointId === "mydramaCatalog") && <label className="playground-field"><span>Offset</span><input type="number" min="0" max="10000" value={offset} onChange={(event) => setOffset(event.target.value)} /></label>}
-            {endpointId === "recommend" && <label className="playground-field"><span>Language</span><input value={language} onChange={(event) => setLanguage(event.target.value)} maxLength={16} placeholder="id or en" /></label>}
+            {(endpointId === "foryou" || endpointId === "trending" || endpointId === "latest" || endpointId === "mydramaPopuler" || endpointId === "mydramaEksklusif" || endpointId === "mydramaRank" || endpointId === "mydramaLatest") && <label className="playground-field"><span>Language</span><input value={language} onChange={(event) => setLanguage(event.target.value)} maxLength={16} placeholder="id or en" /></label>}
             {endpointId === "catalog" && <label className="playground-checkbox"><input type="checkbox" checked={dubbedOnly} onChange={(event) => setDubbedOnly(event.target.checked)} /><span>Dubbed only</span></label>}
           </div>
         )}

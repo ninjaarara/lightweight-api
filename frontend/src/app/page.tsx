@@ -2,19 +2,23 @@ const services = [
   {
     name: "Melolo API",
     category: "CONTENT SERVICE",
-    description: "Search drama titles, explore trending recommendations and the catalog, retrieve series/book metadata, and relay MP4 video streams.",
+    description: "Discover For You, Trending & Latest dramas, browse 22 drama/novel genres, search by Indonesian or English title, and stream MP4 episodes via proxy.",
     href: "/docs/services/melolo/",
-    status: "Integrated",
-    code: "GET /api/v1/melolo",
+    playgroundHref: "/docs/api-reference/#playground",
+    status: "Live · 12 endpoints",
+    code: "GET /api/v1/melolo/trending",
+    tags: ["For You & Trending", "22 Genres", "MP4 Proxy"],
     mark: "M",
   },
   {
     name: "MyDrama API",
     category: "CONTENT SERVICE",
-    description: "Discover MyDrama series and genres, fetch localized Indonesian/English metadata, and inspect HLS episode streams with multi-language VTT subtitles.",
+    description: "Explore Populer, Eksklusif, Rank & Latest feeds, search 200+ dramas, and play HLS (.m3u8) episodes with 22-language VTT subtitles including Indonesian.",
     href: "/docs/services/mydrama/",
-    status: "Integrated",
-    code: "GET /api/v1/mydrama",
+    playgroundHref: "/docs/api-reference/#playground",
+    status: "Live · 9 endpoints",
+    code: "GET /api/v1/mydrama/populer",
+    tags: ["Populer & Eksklusif", "HLS .m3u8", "Sub Indo .vtt"],
     mark: "D",
   },
 ];
@@ -73,19 +77,19 @@ export default function Home() {
 
       <section className="product-facts" aria-label="Platform overview">
         <div className="container product-facts-inner">
-          <div><strong>API v1</strong><span>Versioned endpoints</span></div>
-          <div><strong>REST</strong><span>Standard HTTP interface</span></div>
-          <div><strong>JSON</strong><span>Structured responses</span></div>
-          <div><strong>Growing</strong><span>Service catalog</span></div>
+          <div><strong>2 Services</strong><span>Melolo & MyDrama</span></div>
+          <div><strong>21 Endpoints</strong><span>Feeds, search & streams</span></div>
+          <div><strong>MP4 + HLS</strong><span>Proxy & VTT subtitles</span></div>
+          <div><strong>API v1</strong><span>Versioned REST + JSON</span></div>
         </div>
       </section>
 
       <section className="section product-services-section" id="services">
         <div className="container">
           <div className="section-heading product-section-heading">
-            <div className="eyebrow">SERVICE CATALOG</div>
-            <h2>One platform. Useful services.</h2>
-            <p>Explore the integrations currently available. Each service includes its own endpoint guide and implementation details.</p>
+            <div className="eyebrow">API SERVICES</div>
+            <h2>Production-ready content APIs.</h2>
+            <p>Each service exposes a consistent REST contract with curated feeds, search, metadata, and media delivery—testable live in the API Playground.</p>
           </div>
           <div className="service-grid">
             {services.map((service) => (
@@ -94,14 +98,22 @@ export default function Home() {
                 <small>{service.category} · API V1</small>
                 <h3>{service.name}</h3>
                 <p>{service.description}</p>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginBottom: "14px" }}>
+                  {service.tags.map((tag) => (
+                    <span key={tag} style={{ fontSize: "12px", padding: "3px 10px", borderRadius: "999px", border: "1px solid var(--line)", color: "var(--muted)", background: "var(--surface-2)" }}>{tag}</span>
+                  ))}
+                </div>
                 <code>{service.code}</code>
-                <a href={service.href}>Explore service <span>→</span></a>
+                <div style={{ display: "flex", gap: "18px", alignItems: "center", flexWrap: "wrap" }}>
+                  <a href={service.href}>Read docs <span>→</span></a>
+                  <a href={service.playgroundHref} style={{ color: "var(--muted)" }}>Playground <span>↗</span></a>
+                </div>
               </article>
             ))}
             <article className="service-coming-card">
               <span className="service-coming-mark">＋</span>
-              <div><small>PLATFORM ROADMAP</small><h3>More services, one interface.</h3><p>New integrations will appear here when they are implemented and ready for use.</p></div>
-              <span className="service-coming-label">In development</span>
+              <div><small>PLATFORM ROADMAP</small><h3>Built to add more services.</h3><p>Unified Bearer auth, rate limits, OpenAPI docs and live Playground are ready for every new integration.</p></div>
+              <a href="/docs/services/" style={{ fontSize: "13px", fontWeight: 600 }}>View all services →</a>
             </article>
           </div>
         </div>

@@ -2,15 +2,16 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "Documentation",
-  description: "Learn how to use Lightweight API services, authenticate requests and integrate the Melolo API.",
+  description: "Learn how to use Lightweight API services, authenticate requests and integrate the Melolo and MyDrama APIs.",
 };
 
 const sections = [
   { href: "/docs/getting-started/", number: "01", title: "Getting started", description: "Base URL, authentication, request headers and your first API call." },
-  { href: "/docs/services/", number: "02", title: "Services", description: "Browse the API services currently available on this platform." },
-  { href: "/docs/services/melolo/", number: "03", title: "Melolo API", description: "Search catalogs, retrieve series and episodes, and stream video." },
-  { href: "/docs/api-reference/", number: "04", title: "API reference", description: "Endpoint paths, query parameters, headers and HTTP status codes." },
-  { href: "/docs/api-reference/#playground", number: "05", title: "API playground", description: "Send live requests and inspect HTTP responses directly in your browser." },
+  { href: "/docs/services/", number: "02", title: "All services", description: "Browse all integrated API services available on this platform." },
+  { href: "/docs/services/melolo/", number: "03", title: "Melolo API", description: "For You, trending, latest, genres, search, series detail and MP4 proxy streaming." },
+  { href: "/docs/services/mydrama/", number: "04", title: "MyDrama API", description: "Populer, eksklusif, rank, latest, search, HLS (.m3u8) streams and 22-language VTT subtitles." },
+  { href: "/docs/api-reference/", number: "05", title: "API reference", description: "Endpoint paths, query parameters, headers and HTTP status codes." },
+  { href: "/docs/api-reference/#playground", number: "06", title: "API playground", description: "Send live requests, play MP4/HLS streams and inspect JSON responses in your browser." },
 ];
 
 export default function DocsPage() {
@@ -24,6 +25,7 @@ export default function DocsPage() {
           <small>API SERVICES</small>
           <a href="/docs/services/">All services</a>
           <a href="/docs/services/melolo/">Melolo API</a>
+          <a href="/docs/services/mydrama/">MyDrama API</a>
           <small>REFERENCE</small>
           <a href="/docs/api-reference/">API reference</a>
           <a href="/docs/changelog/">Changelog</a>
