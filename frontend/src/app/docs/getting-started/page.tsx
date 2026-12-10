@@ -36,11 +36,11 @@ export default function GettingStartedPage() {
           <h2>3. Your first request</h2>
           <p>Check the API identity endpoint. It does not require authentication.</p>
           <pre className="code-block">{`curl -i ${baseUrl}/api/v1`}</pre>
-          <p>Then request Melolo categories using an authorized service credential:</p>
+          <p>Then request Melolo genres using an authorized service credential:</p>
           <pre className="code-block">{`curl -i \\
   -H "Authorization: Bearer YOUR_API_TOKEN" \\
   -H "Accept: application/json" \\
-  ${baseUrl}/api/v1/melolo/categories`}</pre>
+  ${baseUrl}/api/v1/melolo/genres?language=id`}</pre>
           <h2>4. Search a service catalog</h2>
           <pre className="code-block">{`curl -G "${baseUrl}/api/v1/melolo/search" \\
   -H "Authorization: Bearer YOUR_API_TOKEN" \\

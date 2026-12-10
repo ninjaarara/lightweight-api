@@ -3,11 +3,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Hls from "hls.js";
 
-type EndpointId = "identity" | "categories" | "recommend" | "search" | "catalog" | "series" | "stream" | "book" | "directory" | "appSeries" | "mydramaSearch" | "mydramaCatalog" | "mydramaGenres" | "mydramaSeries" | "mydramaStream";
+type EndpointId = "identity" | "genres" | "recommend" | "search" | "catalog" | "series" | "stream" | "book" | "directory" | "appSeries" | "mydramaSearch" | "mydramaCatalog" | "mydramaGenres" | "mydramaSeries" | "mydramaStream";
 
 const endpoints: { id: EndpointId; label: string; method: "GET"; path: string; auth: boolean; hint: string }[] = [
   { id: "identity", label: "API identity", method: "GET", path: "/api/v1", auth: false, hint: "Public endpoint. No credential required." },
-  { id: "categories", label: "Melolo · Categories", method: "GET", path: "/api/v1/melolo/categories", auth: true, hint: "Retrieve category data from the upstream service." },
+  { id: "genres", label: "Melolo · Genres", method: "GET", path: "/api/v1/melolo/genres", auth: true, hint: "Retrieve all Melolo drama & novel genres with localized names (e.g. id or en)." },
   { id: "recommend", label: "Melolo · Trending & Recommend", method: "GET", path: "/api/v1/melolo/recommend", auth: true, hint: "Retrieve trending and recommended dramas with cover, rating, genres and series_endpoint." },
   { id: "search", label: "Melolo · Search", method: "GET", path: "/api/v1/melolo/search", auth: true, hint: "Search dramas by Indonesian or English title (e.g. Guru Surgawi Penakluk Dunia)." },
   { id: "catalog", label: "Melolo · Catalog", method: "GET", path: "/api/v1/melolo/catalog", auth: true, hint: "Discover drama slugs from the public sitemap." },
@@ -108,7 +108,7 @@ export function ApiPlayground() {
       params.set("offset", offset);
       if (query.trim()) params.set("q", query.trim());
     }
-    if (endpointId === "series" || endpointId === "mydramaSeries" || endpointId === "mydramaStream") params.set("language", language);
+    if (endpointId === "genres" || endpointId === "series" || endpointId === "mydramaSeries" || endpointId === "mydramaStream") params.set("language", language);
     if (endpointId === "recommend") {
       params.set("language", language);
       params.set("limit", limit);
@@ -214,6 +214,9 @@ export function ApiPlayground() {
         )}
         {endpointId === "appSeries" && (
           <label className="playground-field"><span>Series slug or numeric ID</span><input value={appSeriesId} onChange={(event) => setAppSeriesId(event.target.value)} placeholder="married-by-fate-feared-by-all" /></label>
+        )}
+        {endpointId === "genres" && (
+          <label className="playground-field"><span>Language</span><input value={language} onChange={(event) => setLanguage(event.target.value)} maxLength={16} placeholder="id or en" /></label>
         )}
         {(endpointId === "search" || endpointId === "mydramaSearch" || endpointId === "catalog" || endpointId === "recommend" || endpointId === "mydramaCatalog") && (
           <div className="playground-field-grid">

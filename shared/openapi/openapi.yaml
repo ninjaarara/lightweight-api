@@ -95,21 +95,24 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ApiMetadata" }
               example: { name: lightweight-api, version: 0.1.0, api_version: v1 }
-  /api/v1/melolo/categories:
+  /api/v1/melolo/genres:
     get:
       tags: [Melolo]
-      operationId: getMeloloCategories
-      summary: Get Melolo app categories
-      description: Returns the upstream category-list JSON without reshaping.
+      operationId: getMeloloGenres
+      summary: Get Melolo drama and novel genres
+      description: Returns all Melolo web drama and novel genres with localized names.
       security:
         - bearerAuth: []
         - {}
+      parameters:
+        - $ref: "#/components/parameters/Language"
       responses:
         "200":
-          description: Raw upstream JSON payload
+          description: Melolo genres list
           content:
             application/json:
               schema: { $ref: "#/components/schemas/UpstreamJson" }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "500": { $ref: "#/components/responses/InternalServerError" }
         "502": { $ref: "#/components/responses/BadGateway" }

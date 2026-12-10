@@ -285,21 +285,161 @@ async fn recommend(
     })))
 }
 
-async fn categories(
+fn extract_web_genres(html: &str, href_prefix: &str) -> Vec<(String, String, String)> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let needle = format!("href=\"{href_prefix}");
+    let mut rest = html;
+    while let Some(pos) = rest.find(&needle) {
+        let after_prefix = &rest[pos + needle.len()..];
+        let Some(quote_end) = after_prefix.find('"') else {
+            break;
+        };
+        let raw_slug = &after_prefix[..quote_end];
+        let after_href = &after_prefix[quote_end + 1..];
+        rest = after_href;
+        // Skip empty, nested paths, or purely numeric pagination links (e.g. /novels/category/2)
+        if raw_slug.is_empty()
+            || raw_slug.contains('/')
+            || raw_slug.contains('?')
+            || !raw_slug.as_bytes()[0].is_ascii_alphabetic()
+            || !valid_slug(raw_slug)
+        {
+            continue;
+        }
+        let Some(tag_close) = after_href.find('>') else {
+            continue;
+        };
+        let inner = &after_href[tag_close + 1..];
+        let Some(close_anchor) = inner.find('<') else {
+            continue;
+        };
+        let raw_name = inner[..close_anchor].trim();
+        if raw_name.is_empty() || raw_name.len() > 80 {
+            continue;
+        }
+        let name = raw_name
+            .replace("&amp;", "&")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'");
+        if seen.insert(raw_slug.to_string()) {
+            out.push((
+                raw_slug.to_string(),
+                name,
+                format!("{href_prefix}{raw_slug}"),
+            ));
+        }
+    }
+    out
+}
+
+async fn fetch_web_html(s: &MeloloState, url: &str) -> Result<String, (StatusCode, Json<Value>)> {
+    let response = s
+        .http
+        .get(url)
+        .timeout(Duration::from_secs(20))
+        .send()
+        .await
+        .map_err(|_| error(StatusCode::BAD_GATEWAY, "Melolo upstream unavailable"))?;
+    if !response.status().is_success() {
+        return Err(error(
+            StatusCode::BAD_GATEWAY,
+            "Melolo upstream returned an error",
+        ));
+    }
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|_| error(StatusCode::BAD_GATEWAY, "invalid upstream response"))?;
+    if bytes.len() > 4 * 1024 * 1024 {
+        return Err(error(
+            StatusCode::BAD_GATEWAY,
+            "upstream response is too large",
+        ));
+    }
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+async fn genres(
     State(s): State<MeloloState>,
     headers: HeaderMap,
+    Query(p): Query<LanguageQuery>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     check_auth(&headers, &s).await?;
-    let q = app_params("en", "ID");
-    Ok(Json(
-        upstream_json(
-            &s,
-            &format!("{API_BASE}/i18n_novel/book/category/list/v1/"),
-            &q,
-            false,
-        )
-        .await?,
-    ))
+    let language = match p.language.as_deref().map(str::trim) {
+        Some(lang)
+            if !lang.is_empty()
+                && lang.len() <= 16
+                && lang.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') =>
+        {
+            lang
+        }
+        None | Some("") => "id",
+        _ => return Err(error(StatusCode::BAD_REQUEST, "invalid language")),
+    };
+    let lang_prefix = if language.eq_ignore_ascii_case("en") {
+        String::new()
+    } else {
+        format!("{language}/")
+    };
+    let drama_url = format!("{CATALOG_BASE}/{lang_prefix}category");
+    let novel_url = format!("{CATALOG_BASE}/{lang_prefix}novels/category");
+    let drama_prefix = format!("{CATALOG_BASE}/{lang_prefix}category/");
+    let novel_prefix = format!("{CATALOG_BASE}/{lang_prefix}novels/category/");
+
+    let (drama_res, novel_res) = tokio::join!(
+        fetch_web_html(&s, &drama_url),
+        fetch_web_html(&s, &novel_url)
+    );
+    let drama_list = drama_res
+        .map(|html| extract_web_genres(&html, &drama_prefix))
+        .unwrap_or_default();
+    let novel_list = novel_res
+        .map(|html| extract_web_genres(&html, &novel_prefix))
+        .unwrap_or_default();
+    if drama_list.is_empty() && novel_list.is_empty() {
+        return Err(error(
+            StatusCode::BAD_GATEWAY,
+            "Melolo genres upstream unavailable",
+        ));
+    }
+
+    let drama_count = drama_list.len();
+    let novel_count = novel_list.len();
+    let mut merged: Vec<(String, String, Vec<&'static str>, String)> = Vec::new();
+    for (slug, name, url) in drama_list {
+        merged.push((slug, name, vec!["drama"], url));
+    }
+    for (slug, name, url) in novel_list {
+        if let Some(existing) = merged.iter_mut().find(|item| item.0 == slug) {
+            if !existing.2.contains(&"novel") {
+                existing.2.push("novel");
+            }
+        } else {
+            merged.push((slug, name, vec!["novel"], url));
+        }
+    }
+
+    let items: Vec<Value> = merged
+        .into_iter()
+        .map(|(slug, name, types, url)| {
+            json!({
+                "slug": slug,
+                "name": name,
+                "types": types,
+                "url": url,
+            })
+        })
+        .collect();
+
+    Ok(Json(json!({
+        "language": language,
+        "total": items.len(),
+        "drama_count": drama_count,
+        "novel_count": novel_count,
+        "items": items,
+    })))
 }
 
 async fn web_search_series(
@@ -1136,7 +1276,7 @@ pub fn router(token: Arc<String>, db: PgPool, policy: ApiKeyPolicy) -> Router {
         catalog_cache: Arc::new(RwLock::new(None)),
     };
     Router::new()
-        .route("/api/v1/melolo/categories", get(categories))
+        .route("/api/v1/melolo/genres", get(genres))
         .route("/api/v1/melolo/recommend", get(recommend))
         .route("/api/v1/melolo/search", get(search))
         .route("/api/v1/melolo/catalog", get(catalog))
@@ -1153,7 +1293,25 @@ pub fn router(token: Arc<String>, db: PgPool, policy: ApiKeyPolicy) -> Router {
 
 #[cfg(test)]
 mod tests {
-    use super::{allowed_stream_url, extract_chapter_text, parse_sitemap_slugs};
+    use super::{
+        allowed_stream_url, extract_chapter_text, extract_web_genres, parse_sitemap_slugs,
+    };
+
+    #[test]
+    fn extracts_web_genres_from_category_html() {
+        let html = r#"
+            <a href="https://melolo.com/id/category/fantasy" class="btn">Fantasi</a>
+            <a href="https://melolo.com/id/category/revenge">Pembalasan</a>
+            <a href="https://melolo.com/id/category/2">2</a>
+            <a href="https://melolo.com/id/category/fantasy">Fantasi</a>
+        "#;
+        let items = extract_web_genres(html, "https://melolo.com/id/category/");
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].0, "fantasy");
+        assert_eq!(items[0].1, "Fantasi");
+        assert_eq!(items[1].0, "revenge");
+        assert_eq!(items[1].1, "Pembalasan");
+    }
 
     #[test]
     fn extracts_paragraphs_from_public_chapter_html() {

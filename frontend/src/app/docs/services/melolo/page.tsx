@@ -36,11 +36,11 @@ Accept: application/json`}</Code>
           <p><strong>Access model:</strong> managed consumer API keys can be created, disabled, rotated and revoked in Admin → API Security. The full secret is shown only once. During migration, the server-side ADMIN_API_TOKEN remains accepted as a legacy master credential; never distribute it to API clients. Per-customer quotas and tenant isolation are not implemented.</p>
           <h2 id="catalog">Catalog and search</h2>
           <div className="docs-endpoint-card">
-            <div className="docs-endpoint-heading"><span className="method-chip method-get">GET</span><code>/api/v1/melolo/categories</code></div>
-            <p>Retrieve the category list from the Melolo app-facing API. The current integration uses its configured default app language and region.</p>
-            <Code>{`curl -i \
+            <div className="docs-endpoint-heading"><span className="method-chip method-get">GET</span><code>/api/v1/melolo/genres</code></div>
+            <p>Retrieve all available Melolo drama and novel genres with localized names. Optional <code>language</code> defaults to <code>id</code>.</p>
+            <Code>{`curl -G "https://api.suraweb.tech/api/v1/melolo/genres" \
   -H "Authorization: Bearer YOUR_API_TOKEN" \
-  https://api.suraweb.tech/api/v1/melolo/categories`}</Code>
+  --data-urlencode "language=id"`}</Code>
           </div>
           <div className="docs-endpoint-card">
             <div className="docs-endpoint-heading"><span className="method-chip method-get">GET</span><code>/api/v1/melolo/recommend</code></div>
