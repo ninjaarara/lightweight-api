@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { DocsSidebar } from "../../../../components/docs-sidebar";
 
 export const metadata: Metadata = {
   title: "PineDrama API",
@@ -13,12 +14,7 @@ export default function PineDramaDocsPage() {
   return (
     <main className="docs-page">
       <div className="container docs-shell">
-        <aside className="docs-sidebar" aria-label="Documentation navigation">
-          <small>DOCUMENTATION</small><a href="/docs/">Overview</a><a href="/docs/getting-started/">Getting started</a>
-          <small>API SERVICES</small><a href="/docs/services/">All services</a><a href="/docs/services/melolo/">Melolo API</a><a href="/docs/services/mydrama/">MyDrama API</a><a className="active" href="/docs/services/pinedrama/">PineDrama API</a>
-          <small>PINEDRAMA API V1</small><a href="#feeds">Feeds & discovery</a><a href="#series">Series & episodes</a><a href="#stream">Episode stream</a>
-          <small>REFERENCE</small><a href="/docs/api-reference/">API reference</a>
-        </aside>
+        <DocsSidebar />
         <article className="docs-content">
           <div className="eyebrow">SERVICES / CONTENT / API V1</div>
           <div className="docs-title-row"><h1>PineDrama API.</h1><span className="service-status"><i />Integrated</span></div>

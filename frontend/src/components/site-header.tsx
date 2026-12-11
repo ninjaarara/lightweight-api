@@ -31,9 +31,7 @@ export function SiteHeader() {
   }
 
   const publicLinks = [
-    { href: "/docs/services/", label: "Services" },
     { href: "/docs/", label: "Documentation" },
-    { href: "/docs/api-reference/", label: "API reference" },
     { href: "/admin/", label: "Console" },
   ];
   const adminLinks = [
@@ -56,7 +54,7 @@ export function SiteHeader() {
           <nav className="nav-links" aria-label={isAdmin ? "Admin navigation" : "Main navigation"}>
             {links.map((link) => (
               <a href={link.href} key={link.href}
-                aria-current={currentPath === link.href || (link.href === "/admin/" && isAdmin) ? "page" : undefined}>
+                aria-current={currentPath === link.href || (link.href === "/docs/" && pathname.startsWith("/docs")) || (link.href === "/admin/" && isAdmin) ? "page" : undefined}>
                 {link.label}
               </a>
             ))}

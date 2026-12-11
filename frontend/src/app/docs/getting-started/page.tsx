@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { DocsSidebar } from "../../../components/docs-sidebar";
 
 export const metadata: Metadata = {
   title: "Getting started",
@@ -11,19 +12,7 @@ export default function GettingStartedPage() {
   return (
     <main className="docs-page">
       <div className="container docs-shell">
-        <aside className="docs-sidebar" aria-label="Documentation navigation">
-          <small>DOCUMENTATION</small>
-          <a href="/docs/">Overview</a>
-          <a className="active" href="/docs/getting-started/">Getting started</a>
-          <small>API SERVICES</small>
-          <a href="/docs/services/">All services</a>
-          <a href="/docs/services/melolo/">Melolo API</a>
-          <a href="/docs/services/mydrama/">MyDrama API</a>
-          <a href="/docs/services/pinedrama/">PineDrama API</a>
-          <small>REFERENCE</small>
-          <a href="/docs/api-reference/">API reference</a>
-          <a href="/docs/changelog/">Changelog</a>
-        </aside>
+        <DocsSidebar />
         <article className="docs-content">
           <div className="eyebrow">DOCUMENTATION / GETTING STARTED</div>
           <h1>Make your first request.</h1>

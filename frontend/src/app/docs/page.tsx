@@ -1,37 +1,32 @@
 import type { Metadata } from "next";
+import { DocsSidebar } from "../../components/docs-sidebar";
 
 export const metadata: Metadata = {
   title: "Documentation",
-  description: "Learn how to use Lightweight API services, authenticate requests and integrate the Melolo and MyDrama APIs.",
+  description: "Learn how to use Lightweight API services, authenticate requests and integrate all 9 drama and novel APIs.",
 };
 
 const sections = [
   { href: "/docs/getting-started/", number: "01", title: "Getting started", description: "Base URL, authentication, request headers and your first API call." },
-  { href: "/docs/services/", number: "02", title: "All services", description: "Browse all integrated API services available on this platform." },
-  { href: "/docs/services/melolo/", number: "03", title: "Melolo API", description: "For You, trending, latest, genres, search, series detail and MP4 proxy streaming." },
-  { href: "/docs/services/mydrama/", number: "04", title: "MyDrama API", description: "Populer, eksklusif, rank, latest, search, HLS (.m3u8) streams and 22-language VTT subtitles." },
-  { href: "/docs/services/pinedrama/", number: "05", title: "PineDrama API", description: "Most Popular, New Release, 440+ short drama catalog, search and public MP4 preview streams." },
-  { href: "/docs/api-reference/", number: "06", title: "API reference", description: "Endpoint paths, query parameters, headers and HTTP status codes." },
-  { href: "/docs/api-reference/#playground", number: "07", title: "API playground", description: "Send live requests, play MP4/HLS streams and inspect JSON responses in your browser." },
+  { href: "/docs/services/", number: "02", title: "All services (9)", description: "Browse all integrated drama and novel API services available on this platform." },
+  { href: "/docs/services/melolo/", number: "03", title: "Melolo API", description: "Dramas (For You, trending, search, MP4 stream) and Novels (Moonpage + GoodNovel)." },
+  { href: "/docs/services/mydrama/", number: "04", title: "MyDrama API", description: "Populer, eksklusif, rank, latest, search, HLS (.m3u8) streams and VTT subtitles." },
+  { href: "/docs/services/pinedrama/", number: "05", title: "PineDrama API", description: "Most Popular, New Release, 440+ short drama catalog, search and MP4 preview streams." },
+  { href: "/docs/services/dramabox/", number: "06", title: "DramaBox API", description: "Featured, Dub Indo, 39 genres, 1,900+ catalog dramas and unlocked 720p MP4 streams." },
+  { href: "/docs/services/reelshort/", number: "07", title: "ReelShort API", description: "Banners, curated shelves, 90+ genres, search and MultiBit HLS (.m3u8) streams." },
+  { href: "/docs/services/shortmax/", number: "08", title: "ShortMax API", description: "100+ trending dramas, 56 genres, catalog, search and 480p/720p/1080p HLS streams." },
+  { href: "/docs/services/goodshort/", number: "09", title: "GoodShort API", description: "Curated sections, 1,700+ catalog dramas, search and direct HLS (.m3u8) streams." },
+  { href: "/docs/services/netshort/", number: "10", title: "NetShort API", description: "Trending vertical microdramas, 33 plot genres, catalog, search and MP4 streams." },
+  { href: "/docs/services/flickreels/", number: "11", title: "FlickReels API", description: "Trending dramas, genre catalog, search, episode lists and HLS (.m3u8) streams." },
+  { href: "/docs/api-reference/", number: "12", title: "API reference", description: "Complete endpoint index, query parameters, headers and HTTP status codes." },
+  { href: "/docs/api-reference/#playground", number: "13", title: "API playground", description: "Send live requests, play MP4/HLS streams and inspect JSON responses in your browser." },
 ];
 
 export default function DocsPage() {
   return (
     <main className="docs-page">
       <div className="container docs-shell">
-        <aside className="docs-sidebar" aria-label="Documentation navigation">
-          <small>DOCUMENTATION</small>
-          <a className="active" href="/docs/">Overview</a>
-          <a href="/docs/getting-started/">Getting started</a>
-          <small>API SERVICES</small>
-          <a href="/docs/services/">All services</a>
-          <a href="/docs/services/melolo/">Melolo API</a>
-          <a href="/docs/services/mydrama/">MyDrama API</a>
-          <a href="/docs/services/pinedrama/">PineDrama API</a>
-          <small>REFERENCE</small>
-          <a href="/docs/api-reference/">API reference</a>
-          <a href="/docs/changelog/">Changelog</a>
-        </aside>
+        <DocsSidebar />
         <article className="docs-content docs-overview">
           <div className="eyebrow">DEVELOPER DOCUMENTATION</div>
           <h1>Build with our APIs.</h1>

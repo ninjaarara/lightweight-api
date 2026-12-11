@@ -43,18 +43,37 @@ struct CatalogQuery {
     q: Option<String>,
     offset: Option<usize>,
     limit: Option<usize>,
+    language: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct SearchQuery {
+    #[serde(alias = "query")]
     q: String,
     offset: Option<usize>,
     limit: Option<usize>,
+    #[allow(dead_code)]
+    language: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct DetailQuery {
+    #[serde(alias = "bookId", alias = "book_id", alias = "id")]
+    slug: String,
+}
+
+#[derive(Deserialize)]
+struct EpisodeQuery {
+    #[serde(alias = "bookId", alias = "book_id", alias = "id")]
+    slug: String,
+    #[serde(alias = "ep", alias = "chapter")]
+    episode: u32,
 }
 
 #[derive(Deserialize)]
 struct FeedQuery {
     limit: Option<usize>,
+    language: Option<String>,
 }
 
 fn error(status: StatusCode, message: &'static str) -> (StatusCode, Json<Value>) {
@@ -620,6 +639,22 @@ async fn episode_stream(
     })))
 }
 
+async fn detail_query(
+    State(s): State<PineDramaState>,
+    headers: HeaderMap,
+    Query(p): Query<DetailQuery>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    series(State(s), headers, Path(p.slug)).await
+}
+
+async fn get_episode_query(
+    State(s): State<PineDramaState>,
+    headers: HeaderMap,
+    Query(p): Query<EpisodeQuery>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    episode_stream(State(s), headers, Path((p.slug, p.episode))).await
+}
+
 pub fn router(token: Arc<String>, db: PgPool, policy: ApiKeyPolicy) -> Router {
     let http = Client::builder()
         .connect_timeout(Duration::from_secs(10))
@@ -636,9 +671,13 @@ pub fn router(token: Arc<String>, db: PgPool, policy: ApiKeyPolicy) -> Router {
     };
     Router::new()
         .route("/api/v1/pinedrama/populer", get(populer))
+        .route("/api/v1/pinedrama/foryou", get(populer))
+        .route("/api/v1/pinedrama/trending", get(populer))
         .route("/api/v1/pinedrama/latest", get(latest))
         .route("/api/v1/pinedrama/search", get(search))
         .route("/api/v1/pinedrama/catalog", get(catalog))
+        .route("/api/v1/pinedrama/detail", get(detail_query))
+        .route("/api/v1/pinedrama/get-episode", get(get_episode_query))
         .route("/api/v1/pinedrama/series/{slug}", get(series))
         .route(
             "/api/v1/pinedrama/series/{slug}/episodes/{episode}/stream",

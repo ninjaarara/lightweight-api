@@ -37,13 +37,34 @@ struct CatalogQuery {
     q: Option<String>,
     limit: Option<usize>,
     offset: Option<usize>,
+    language: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct SearchQuery {
+    #[serde(alias = "query")]
     q: String,
     limit: Option<usize>,
     offset: Option<usize>,
+    language: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct DetailQuery {
+    #[serde(alias = "bookId", alias = "book_id", alias = "id")]
+    slug: String,
+    language: Option<String>,
+    all_subtitles: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct EpisodeQuery {
+    #[serde(alias = "bookId", alias = "book_id", alias = "id")]
+    slug: String,
+    #[serde(alias = "ep", alias = "chapter")]
+    episode: u32,
+    language: Option<String>,
+    all_subtitles: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -253,6 +274,12 @@ async fn catalog(
     let total = all.iter().filter(matches).count();
     let offset = p.offset.unwrap_or(0).min(10_000);
     let limit = p.limit.unwrap_or(20).clamp(1, 100);
+    let lang = p
+        .language
+        .as_deref()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && l.len() <= 16 && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+        .unwrap_or("id");
     let items: Vec<Value> = all
         .iter()
         .filter(matches)
@@ -262,12 +289,13 @@ async fn catalog(
             json!({
                 "slug": slug,
                 "title": humanize_slug(slug),
-                "url": format!("{BASE_URL}/id/series/{slug}"),
-                "series_endpoint": format!("/api/v1/mydrama/series/{slug}"),
+                "url": format!("{BASE_URL}/{lang}/series/{slug}"),
+                "series_endpoint": format!("/api/v1/mydrama/series/{slug}?language={lang}"),
             })
         })
         .collect();
     Ok(Json(json!({
+        "language": lang,
         "items": items,
         "total": total,
         "offset": offset,
@@ -299,6 +327,12 @@ async fn search(
     let total = all.iter().filter(matches).count();
     let offset = p.offset.unwrap_or(0).min(10_000);
     let limit = p.limit.unwrap_or(10).clamp(1, 50);
+    let lang = p
+        .language
+        .as_deref()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && l.len() <= 16 && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+        .unwrap_or("id");
     let items: Vec<Value> = all
         .iter()
         .filter(matches)
@@ -308,13 +342,14 @@ async fn search(
             json!({
                 "slug": slug,
                 "title": humanize_slug(slug),
-                "url": format!("{BASE_URL}/id/series/{slug}"),
-                "series_endpoint": format!("/api/v1/mydrama/series/{slug}"),
+                "url": format!("{BASE_URL}/{lang}/series/{slug}"),
+                "series_endpoint": format!("/api/v1/mydrama/series/{slug}?language={lang}"),
             })
         })
         .collect();
     Ok(Json(json!({
         "query": query,
+        "language": lang,
         "total": total,
         "offset": offset,
         "limit": limit,
@@ -559,19 +594,27 @@ async fn latest(
 async fn genres(
     State(s): State<MyDramaState>,
     headers: HeaderMap,
+    Query(p): Query<LanguageQuery>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     check_auth(&headers, &s).await?;
+    let lang = p
+        .language
+        .as_deref()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && l.len() <= 16 && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+        .unwrap_or("id");
     let all = fetch_cached_sitemap(&s, &s.genres_cache, "/sitemap-genres.xml", "/genres/").await?;
     let items: Vec<Value> = all
         .iter()
         .map(|slug| {
             json!({
                 "slug": slug,
-                "url": format!("{BASE_URL}/id/genres/{slug}"),
+                "url": format!("{BASE_URL}/{lang}/genres/{slug}"),
             })
         })
         .collect();
     Ok(Json(json!({
+        "language": lang,
         "total": items.len(),
         "items": items,
     })))
@@ -809,6 +852,40 @@ async fn episode_stream(
     })))
 }
 
+async fn detail_query(
+    State(s): State<MyDramaState>,
+    headers: HeaderMap,
+    Query(p): Query<DetailQuery>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    series(
+        State(s),
+        headers,
+        Path(p.slug),
+        Query(LanguageQuery {
+            language: p.language,
+            all_subtitles: p.all_subtitles,
+        }),
+    )
+    .await
+}
+
+async fn episode_query(
+    State(s): State<MyDramaState>,
+    headers: HeaderMap,
+    Query(p): Query<EpisodeQuery>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    episode_stream(
+        State(s),
+        headers,
+        Path((p.slug, p.episode)),
+        Query(LanguageQuery {
+            language: p.language,
+            all_subtitles: p.all_subtitles,
+        }),
+    )
+    .await
+}
+
 pub fn router(token: Arc<String>, db: PgPool, policy: ApiKeyPolicy) -> Router {
     let http = Client::builder()
         .connect_timeout(Duration::from_secs(10))
@@ -832,6 +909,8 @@ pub fn router(token: Arc<String>, db: PgPool, policy: ApiKeyPolicy) -> Router {
         .route("/api/v1/mydrama/search", get(search))
         .route("/api/v1/mydrama/catalog", get(catalog))
         .route("/api/v1/mydrama/genres", get(genres))
+        .route("/api/v1/mydrama/detail", get(detail_query))
+        .route("/api/v1/mydrama/episode", get(episode_query))
         .route("/api/v1/mydrama/series/{slug}", get(series))
         .route(
             "/api/v1/mydrama/series/{slug}/episodes/{episode}/stream",

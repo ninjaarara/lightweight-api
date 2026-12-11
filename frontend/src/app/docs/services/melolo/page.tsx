@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { DocsSidebar } from "../../../../components/docs-sidebar";
 
 export const metadata: Metadata = {
   title: "Melolo API",
@@ -13,12 +14,7 @@ export default function MeloloDocsPage() {
   return (
     <main className="docs-page">
       <div className="container docs-shell">
-        <aside className="docs-sidebar" aria-label="Documentation navigation">
-          <small>DOCUMENTATION</small><a href="/docs/">Overview</a><a href="/docs/getting-started/">Getting started</a>
-          <small>API SERVICES</small><a href="/docs/services/">All services</a><a className="active" href="/docs/services/melolo/">Melolo API</a><a href="/docs/services/mydrama/">MyDrama API</a><a href="/docs/services/pinedrama/">PineDrama API</a>
-          <small>MELOLO API V1</small><a href="#authentication">Authentication</a><a href="#catalog">Catalog & search</a><a href="#series">Series & episodes</a><a href="#streaming">Video streaming</a><a href="#books">Books & app metadata</a>
-          <small>REFERENCE</small><a href="/docs/api-reference/">API reference</a>
-        </aside>
+        <DocsSidebar />
         <article className="docs-content">
           <div className="eyebrow">SERVICES / CONTENT / API V1</div>
           <div className="docs-title-row"><h1>Melolo API.</h1><span className="service-status"><i />Integrated</span></div>
@@ -115,7 +111,21 @@ curl -i \
           </div>
           <div className="docs-endpoint-card">
             <div className="docs-endpoint-heading"><span className="method-chip method-get">GET</span><code>/api/v1/melolo/books/{'{book_id}'}/directory</code></div>
-            <p>Retrieve the episode directory associated with a book ID.</p>
+            <p>Retrieve the fast chapter list (without full text) via Moonpage Scraper (<code>POST /scrape/chapters</code>). Pass a novel slug or Moonpage <code>contentId</code> with optional <code>?content_id=...&amp;p_id=...</code>.</p>
+            <Code>{`curl "https://api.suraweb.tech/api/v1/melolo/books/D27KCYROlSbJjJHO/directory?p_id=460765910682624000" \
+  -H "Authorization: Bearer YOUR_API_TOKEN"`}</Code>
+          </div>
+          <div className="docs-endpoint-card">
+            <div className="docs-endpoint-heading"><span className="method-chip method-get">GET</span><code>/api/v1/melolo/books/{'{book_id}'}/chapters</code></div>
+            <p>Retrieve full novel chapters and content via Moonpage Scraper (<code>POST /scrape</code>). Pass <code>?full=false</code> for chapter list only.</p>
+            <Code>{`curl "https://api.suraweb.tech/api/v1/melolo/books/D27KCYROlSbJjJHO/chapters?p_id=460765910682624000" \
+  -H "Authorization: Bearer YOUR_API_TOKEN"`}</Code>
+          </div>
+          <div className="docs-endpoint-card">
+            <div className="docs-endpoint-heading"><span className="method-chip method-get">GET</span><code>/api/v1/melolo/books/{'{book_id}'}/chapters/{'{chapter_id}'}</code></div>
+            <p>Retrieve a single novel chapter via Moonpage Scraper (<code>POST /scrape/chapter/{'{content_id}'}/{'{chapter_id}'}?p_id=...</code>).</p>
+            <Code>{`curl "https://api.suraweb.tech/api/v1/melolo/books/D27KCYROlSbJjJHO/chapters/CHAPTER_ID?p_id=460765910682624000" \
+  -H "Authorization: Bearer YOUR_API_TOKEN"`}</Code>
           </div>
           <div className="docs-endpoint-card">
             <div className="docs-endpoint-heading"><span className="method-chip method-get">GET</span><code>/api/v1/melolo/app/series/{'{series_id}'}</code></div>

@@ -26,12 +26,19 @@ use uuid::Uuid;
 mod api_keys;
 mod audit;
 mod auth;
+mod downloader;
+mod dramabox;
+mod flickreels;
+mod goodshort;
 mod melolo;
 mod mydrama;
+mod netshort;
 mod pinedrama;
+mod reelshort;
 mod repositories;
 mod resources;
 mod services;
+mod shortmax;
 
 #[derive(Clone)]
 struct AppMetrics {
@@ -323,15 +330,34 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let public_metrics = state.metrics.clone();
     let internal_metrics = state.metrics.clone();
 
+    let scraper_url = env::var("MOONPAGE_SCRAPER_URL")
+        .or_else(|_| env::var("SCRAPER_URL"))
+        .ok()
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
+        .or_else(|| Some(melolo::DEFAULT_MOONPAGE_SCRAPER_URL.to_owned()));
+
     let public_app = Router::new()
         .route("/health", get(resources::health))
         .route("/ready", get(resources::ready))
         .route("/metrics", get(resources::metrics))
         .route("/api/v1", get(|| async { Json(serde_json::json!({"name":"lightweight-api","version":env!("CARGO_PKG_VERSION"),"api_version":lightweight_api::API_VERSION})) }))
         .with_state(state.clone())
-        .merge(melolo::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
+        .merge(melolo::router(
+            admin_token.clone(),
+            state.db.clone(),
+            state.api_key_policy.clone(),
+            scraper_url,
+        ))
         .merge(mydrama::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
         .merge(pinedrama::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
+        .merge(dramabox::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
+        .merge(reelshort::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
+        .merge(shortmax::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
+        .merge(goodshort::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
+        .merge(netshort::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
+        .merge(flickreels::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
+        .merge(downloader::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
         .layer(RequestBodyLimitLayer::new(1024 * 1024))
         .layer(TraceLayer::new_for_http().make_span_with(|request: &Request| {
             let route = request.extensions().get::<MatchedPath>().map(|matched| matched.as_str()).unwrap_or("unmatched");
