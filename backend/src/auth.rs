@@ -72,7 +72,7 @@ async fn record_login_failure(db: &PgPool, headers: &HeaderMap, username: &str) 
         .get("user-agent")
         .and_then(|value| value.to_str().ok())
         .unwrap_or("");
-    let _ = sqlx::query("INSERT INTO app.admin_audit_events (event_type, user_agent, metadata) VALUES ('auth.login_failed', $1, $2)")
+    let _ = sqlx::query("INSERT INTO ops.admin_audit_events (event_type, user_agent, metadata) VALUES ('auth.login_failed', $1, $2)")
         .bind(agent.chars().take(512).collect::<String>())
         .bind(serde_json::json!({"username": username.chars().take(80).collect::<String>()}))
         .execute(db).await;
@@ -124,7 +124,7 @@ pub(super) async fn login(
         return Err(err(StatusCode::UNAUTHORIZED, "invalid credentials"));
     }
     let row = sqlx::query(
-        "SELECT id, username, password_hash, role FROM app.admin_users WHERE username = $1",
+        "SELECT id, username, password_hash, role FROM ops.admin_users WHERE username = $1",
     )
     .bind(&username)
     .fetch_optional(&s.db)
@@ -178,7 +178,7 @@ pub(super) async fn login(
         )
     })?;
 
-    sqlx::query("DELETE FROM app.admin_sessions WHERE expires_at <= now()")
+    sqlx::query("DELETE FROM ops.admin_sessions WHERE expires_at <= now()")
         .execute(&s.db)
         .await
         .map_err(|_| {
@@ -199,11 +199,11 @@ pub(super) async fn login(
             "database transaction failed",
         )
     })?;
-    sqlx::query("INSERT INTO app.admin_sessions (admin_id, token_hash, csrf_hash, expires_at, user_agent) VALUES ($1, $2, $3, now() + ($4 * interval '1 second'), $5)")
+    sqlx::query("INSERT INTO ops.admin_sessions (admin_id, token_hash, csrf_hash, expires_at, user_agent) VALUES ($1, $2, $3, now() + ($4 * interval '1 second'), $5)")
         .bind(id).bind(digest(&session_token)).bind(digest(&csrf_token)).bind(SESSION_TTL_SECONDS)
         .bind(agent.chars().take(512).collect::<String>())
         .execute(&mut *tx).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "could not create session"))?;
-    sqlx::query("UPDATE app.admin_users SET last_login_at = now() WHERE id = $1")
+    sqlx::query("UPDATE ops.admin_users SET last_login_at = now() WHERE id = $1")
         .bind(id)
         .execute(&mut *tx)
         .await
@@ -213,7 +213,7 @@ pub(super) async fn login(
                 "could not update login timestamp",
             )
         })?;
-    sqlx::query("INSERT INTO app.admin_audit_events (admin_id, event_type, user_agent) VALUES ($1, 'auth.login', $2)")
+    sqlx::query("INSERT INTO ops.admin_audit_events (admin_id, event_type, user_agent) VALUES ($1, 'auth.login', $2)")
         .bind(id).bind(agent.chars().take(512).collect::<String>()).execute(&mut *tx).await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "could not record audit event"))?;
     tx.commit().await.map_err(|_| {
@@ -258,9 +258,9 @@ pub(super) async fn admin_me(
     let token = cookie_value(&headers, SESSION_COOKIE)
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "unauthorized"))?;
     let token_hash = digest(&token);
-    let _ = sqlx::query("UPDATE app.admin_sessions SET last_seen_at=now() WHERE token_hash=$1 AND expires_at > now()")
+    let _ = sqlx::query("UPDATE ops.admin_sessions SET last_seen_at=now() WHERE token_hash=$1 AND expires_at > now()")
         .bind(&token_hash).execute(&s.db).await;
-    let row = sqlx::query("SELECT u.id, u.username, u.role FROM app.admin_sessions s JOIN app.admin_users u ON u.id=s.admin_id WHERE s.token_hash=$1 AND s.expires_at > now()")
+    let row = sqlx::query("SELECT u.id, u.username, u.role FROM ops.admin_sessions s JOIN ops.admin_users u ON u.id=s.admin_id WHERE s.token_hash=$1 AND s.expires_at > now()")
         .bind(token_hash).fetch_optional(&s.db).await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session lookup failed"))?
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "unauthorized"))?;
@@ -297,7 +297,7 @@ pub(super) async fn verify_csrf(
     {
         return Err(err(StatusCode::FORBIDDEN, "csrf validation failed"));
     }
-    let valid: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM app.admin_sessions WHERE token_hash=$1 AND csrf_hash=$2 AND expires_at > now())")
+    let valid: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM ops.admin_sessions WHERE token_hash=$1 AND csrf_hash=$2 AND expires_at > now())")
         .bind(digest(&token)).bind(digest(&csrf_cookie)).fetch_one(&s.db).await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "csrf validation unavailable"))?;
     if !valid {
@@ -333,7 +333,7 @@ pub(super) async fn logout(
         )
     })?;
     let session = sqlx::query(
-        "DELETE FROM app.admin_sessions WHERE token_hash=$1 AND csrf_hash=$2 RETURNING admin_id",
+        "DELETE FROM ops.admin_sessions WHERE token_hash=$1 AND csrf_hash=$2 RETURNING admin_id",
     )
     .bind(digest(&token))
     .bind(digest(&csrf_cookie))
@@ -352,7 +352,7 @@ pub(super) async fn logout(
         .try_get("admin_id")
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "audit failed"))?;
     sqlx::query(
-        "INSERT INTO app.admin_audit_events (admin_id, event_type) VALUES ($1, 'auth.logout')",
+        "INSERT INTO ops.admin_audit_events (admin_id, event_type) VALUES ($1, 'auth.logout')",
     )
     .bind(admin_id)
     .execute(&mut *tx)
@@ -410,7 +410,7 @@ pub(super) async fn change_password(
         admin_id,
         session_hash: current_session_hash,
     } = ctx;
-    let row = sqlx::query("SELECT password_hash FROM app.admin_users WHERE id=$1")
+    let row = sqlx::query("SELECT password_hash FROM ops.admin_users WHERE id=$1")
         .bind(admin_id)
         .fetch_one(&s.db)
         .await
@@ -433,13 +433,13 @@ pub(super) async fn change_password(
             "database transaction failed",
         )
     })?;
-    sqlx::query("UPDATE app.admin_users SET password_hash=$2, updated_at=now() WHERE id=$1")
+    sqlx::query("UPDATE ops.admin_users SET password_hash=$2, updated_at=now() WHERE id=$1")
         .bind(admin_id)
         .bind(password_hash)
         .execute(&mut *tx)
         .await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "password update failed"))?;
-    sqlx::query("DELETE FROM app.admin_sessions WHERE admin_id=$1 AND token_hash<>$2")
+    sqlx::query("DELETE FROM ops.admin_sessions WHERE admin_id=$1 AND token_hash<>$2")
         .bind(admin_id)
         .bind(current_session_hash)
         .execute(&mut *tx)
@@ -471,7 +471,7 @@ pub(super) async fn admin_sessions(
     State(s): State<AppState>,
     Extension(ctx): Extension<AdminContext>,
 ) -> ApiResult<Json<Vec<Value>>> {
-    let rows = sqlx::query("SELECT jsonb_build_object('id', id, 'created_at', created_at, 'expires_at', expires_at, 'last_seen_at', last_seen_at, 'user_agent', user_agent, 'current', token_hash=$2) AS item FROM app.admin_sessions WHERE admin_id=$1 AND expires_at > now() ORDER BY created_at DESC, id DESC")
+    let rows = sqlx::query("SELECT jsonb_build_object('id', id, 'created_at', created_at, 'expires_at', expires_at, 'last_seen_at', last_seen_at, 'user_agent', user_agent, 'current', token_hash=$2) AS item FROM ops.admin_sessions WHERE admin_id=$1 AND expires_at > now() ORDER BY created_at DESC, id DESC")
         .bind(ctx.admin_id).bind(ctx.session_hash).fetch_all(&s.db).await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session query failed"))?;
     Ok(Json(
@@ -497,7 +497,7 @@ pub(super) async fn revoke_admin_session(
             "database transaction failed",
         )
     })?;
-    let deleted = sqlx::query("DELETE FROM app.admin_sessions WHERE id=$1 AND admin_id=$2 AND token_hash<>$3 RETURNING id")
+    let deleted = sqlx::query("DELETE FROM ops.admin_sessions WHERE id=$1 AND admin_id=$2 AND token_hash<>$3 RETURNING id")
         .bind(session_id).bind(admin_id).bind(current_session_hash).fetch_optional(&mut *tx).await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session revocation failed"))?;
     if deleted.is_none() {
@@ -546,7 +546,7 @@ pub(super) async fn provision_bootstrap_admin(
     sqlx::query("SELECT pg_advisory_xact_lock(74829103)")
         .execute(&mut *tx)
         .await?;
-    let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM app.admin_users)")
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM ops.admin_users)")
         .fetch_one(&mut *tx)
         .await?;
     if exists {
@@ -557,7 +557,7 @@ pub(super) async fn provision_bootstrap_admin(
         return Ok(());
     }
     let password_hash = hash_password(&password)?;
-    sqlx::query("INSERT INTO app.admin_users (username, password_hash) VALUES ($1, $2) ON CONFLICT (username) DO NOTHING")
+    sqlx::query("INSERT INTO ops.admin_users (username, password_hash) VALUES ($1, $2) ON CONFLICT (username) DO NOTHING")
         .bind(username).bind(password_hash).execute(&mut *tx).await?;
     tx.commit().await?;
     tracing::info!("initial administrator provisioned");

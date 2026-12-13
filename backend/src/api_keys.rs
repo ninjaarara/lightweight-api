@@ -13,7 +13,7 @@ use std::{
 };
 use uuid::Uuid;
 
-const API_KEY_REQUIRED_SQL: &str = "SELECT COALESCE((SELECT (setting_value #>> '{}')::boolean FROM app.system_settings WHERE setting_key='api_key_required'), true)";
+const API_KEY_REQUIRED_SQL: &str = "SELECT COALESCE((SELECT (setting_value #>> '{}')::boolean FROM ops.system_settings WHERE setting_key='api_key_required'), true)";
 
 /// In-process cache of the `api_key_required` policy.
 ///
@@ -90,7 +90,7 @@ pub(crate) async fn update_security(
         .await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database unavailable"))?;
     sqlx::query(
-        "INSERT INTO app.system_settings(setting_key, setting_value, updated_at, updated_by) VALUES ('api_key_required', to_jsonb($1::boolean), now(), $2) ON CONFLICT(setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value, updated_at=now(), updated_by=EXCLUDED.updated_by"
+        "INSERT INTO ops.system_settings(setting_key, setting_value, updated_at, updated_by) VALUES ('api_key_required', to_jsonb($1::boolean), now(), $2) ON CONFLICT(setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value, updated_at=now(), updated_by=EXCLUDED.updated_by"
     ).bind(input.api_key_required).bind(
         headers.get("x-admin-actor").and_then(|v| v.to_str().ok()).and_then(|v| Uuid::parse_str(v).ok())
     ).execute(&mut *tx).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "settings update failed"))?;
@@ -111,7 +111,7 @@ pub(crate) async fn update_security(
 
 pub(crate) async fn list_keys(State(state): State<AppState>) -> ApiResult<Json<Value>> {
     let rows = sqlx::query(
-        "SELECT id, name, key_prefix, status, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, to_char(last_used_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS last_used_at FROM app.api_keys ORDER BY created_at DESC"
+        "SELECT id, name, key_prefix, status, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, to_char(last_used_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS last_used_at FROM identity.api_keys ORDER BY created_at DESC"
     ).fetch_all(&state.db).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "API keys unavailable"))?;
     let keys = rows
         .into_iter()
@@ -154,7 +154,7 @@ pub(crate) async fn create_key(
         .begin()
         .await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database unavailable"))?;
-    sqlx::query("INSERT INTO app.api_keys(id, name, key_prefix, key_hash) VALUES ($1, $2, $3, $4)")
+    sqlx::query("INSERT INTO identity.api_keys(id, name, key_prefix, key_hash) VALUES ($1, $2, $3, $4)")
         .bind(id)
         .bind(name)
         .bind(&prefix)
@@ -202,7 +202,7 @@ pub(crate) async fn update_key(
         .await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database unavailable"))?;
     let result = sqlx::query(
-        "UPDATE app.api_keys SET status=$2, updated_at=now() WHERE id=$1 AND status <> 'revoked'",
+        "UPDATE identity.api_keys SET status=$2, updated_at=now() WHERE id=$1 AND status <> 'revoked'",
     )
     .bind(id)
     .bind(status)
@@ -243,7 +243,7 @@ pub(crate) async fn rotate_key(
         .begin()
         .await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database unavailable"))?;
-    let result = sqlx::query("UPDATE app.api_keys SET key_prefix=$2, key_hash=$3, status='enabled', updated_at=now() WHERE id=$1 AND status <> 'revoked'")
+    let result = sqlx::query("UPDATE identity.api_keys SET key_prefix=$2, key_hash=$3, status='enabled', updated_at=now() WHERE id=$1 AND status <> 'revoked'")
         .bind(id).bind(&prefix).bind(&hash).execute(&mut *tx).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "API key rotation failed"))?;
     if result.rows_affected() == 0 {
         return Err(err(StatusCode::NOT_FOUND, "API key not found or revoked"));
@@ -274,7 +274,7 @@ pub(crate) async fn revoke_key(
         .begin()
         .await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database unavailable"))?;
-    let result = sqlx::query("UPDATE app.api_keys SET status='revoked', revoked_at=now(), updated_at=now() WHERE id=$1 AND status <> 'revoked'")
+    let result = sqlx::query("UPDATE identity.api_keys SET status='revoked', revoked_at=now(), updated_at=now() WHERE id=$1 AND status <> 'revoked'")
         .bind(id).execute(&mut *tx).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "API key revocation failed"))?;
     if result.rows_affected() == 0 {
         return Err(err(

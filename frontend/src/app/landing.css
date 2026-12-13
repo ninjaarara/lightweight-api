@@ -1,0 +1,259 @@
+/* ==========================================================================
+   Fumadocs Poster Landing Palette & Hardware Surface Tokens
+   Scoped strictly to pages rendering `.fuma-landing` so /docs and /admin
+   retain their own standard Fumadocs Neutral / Admin themes.
+   ========================================================================== */
+
+:root {
+  --framework-color: hsl(41, 100%, 40%);
+}
+
+.dark {
+  --framework-color: #fff383;
+}
+
+:root:has(.fuma-landing),
+:root:has(.fuma-landing) body {
+  --paper: #cfcdc6;
+  --ink: #191917;
+  --ink-muted: #4f4e4a;
+  --ink-rule: var(--ink);
+  --orange: var(--framework-color);
+  --orange-ink: color-mix(in srgb, var(--framework-color) 55%, black);
+  --on-orange: #191917;
+
+  --body: #f1f0ec;
+  --cap: #f4f3ef;
+  --seat: #e2e0da;
+  --glass: #0a0a0b;
+  --graphite: #262627;
+  --rim: rgb(255 255 255 / 0.85);
+  --lip: rgb(255 255 255 / 0.5);
+  --gap: #3f3d39;
+  --hole: #0c0c0d;
+  --legend: #3a3935;
+
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .1 0 0 0 0 .1 0 0 0 0 .09 0 0 0 .14 -.02'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  --shadow-card:
+    0 0 0 0.5px rgb(25 25 23 / 0.1),
+    1px 2px 2px rgb(25 25 23 / 0.12),
+    4px 8px 18px rgb(25 25 23 / 0.1);
+  --shadow-machine:
+    0 0 0 1px rgb(25 25 23 / 0.14),
+    inset 0 1px 0 var(--rim),
+    8px 14px 32px rgb(25 25 23 / 0.22),
+    2px 4px 8px rgb(25 25 23 / 0.14);
+
+  --color-fd-background: var(--paper);
+  --color-fd-foreground: var(--ink);
+  --color-fd-card: #d8d6cf;
+  --color-fd-card-foreground: var(--ink);
+  --color-fd-popover: #e4e2dc;
+  --color-fd-popover-foreground: var(--ink);
+  --color-fd-muted: #c5c3bc;
+  --color-fd-muted-foreground: var(--ink-muted);
+  --color-fd-secondary: #d8d6cf;
+  --color-fd-secondary-foreground: var(--ink);
+  --color-fd-accent: rgb(25 25 23 / 0.07);
+  --color-fd-accent-foreground: var(--ink);
+  --color-fd-border: rgb(25 25 23 / 0.16);
+  --color-fd-primary: var(--orange);
+  --color-fd-primary-foreground: var(--on-orange);
+  --color-fd-ring: var(--orange);
+}
+
+:root.dark:has(.fuma-landing),
+:root.dark:has(.fuma-landing) body {
+  --paper: #161615;
+  --ink: #e8e6e0;
+  --ink-muted: #9b9992;
+  --ink-rule: color-mix(in srgb, var(--ink) 55%, var(--paper));
+  --orange-ink: var(--orange);
+
+  --body: #2a2a28;
+  --cap: #31312f;
+  --seat: #1d1d1c;
+  --glass: #0c0c0b;
+  --graphite: #d9d7d0;
+  --rim: rgb(255 255 255 / 0.14);
+  --lip: rgb(255 255 255 / 0.24);
+  --gap: #0c0c0b;
+  --hole: #050505;
+  --legend: #c9c7c0;
+
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .95 0 0 0 0 .95 0 0 0 0 .92 0 0 0 .1 -.02'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  --shadow-card:
+    0 0 0 0.5px rgb(0 0 0 / 0.5),
+    1px 2px 2px rgb(0 0 0 / 0.35),
+    4px 8px 18px rgb(0 0 0 / 0.3);
+  --shadow-machine:
+    0 0 0 1px rgb(0 0 0 / 0.65),
+    inset 0 1px 0 var(--rim),
+    10px 18px 42px rgb(0 0 0 / 0.65),
+    2px 4px 10px rgb(0 0 0 / 0.45);
+
+  --color-fd-background: var(--paper);
+  --color-fd-foreground: var(--ink);
+  --color-fd-card: #1e1e1d;
+  --color-fd-card-foreground: var(--ink);
+  --color-fd-popover: #222221;
+  --color-fd-popover-foreground: var(--ink);
+  --color-fd-muted: #262625;
+  --color-fd-muted-foreground: var(--ink-muted);
+  --color-fd-secondary: #1e1e1d;
+  --color-fd-secondary-foreground: var(--ink);
+  --color-fd-accent: rgb(232 230 224 / 0.08);
+  --color-fd-accent-foreground: var(--ink);
+  --color-fd-border: rgb(232 230 224 / 0.14);
+}
+
+.fuma-landing {
+  background-color: var(--paper);
+  color: var(--ink);
+  --gutter: clamp(1rem, 2.5vw, 2.5rem);
+  --max: 1600px;
+  --col-gap: clamp(2rem, 3.5vw, 4rem);
+  --fd-nav-height: 76px;
+  --fd-layout-width: 1600px;
+}
+
+/* Larger, crisp, comfortable-to-read navbar aligned with all Home sections */
+.fuma-landing header#nd-nav {
+  height: 76px !important;
+  min-height: 76px !important;
+  background-color: color-mix(in srgb, var(--paper) 92%, transparent) !important;
+  border-bottom-color: var(--color-fd-border) !important;
+}
+
+.fuma-landing header#nd-nav > div {
+  max-width: var(--max) !important;
+  width: 100% !important;
+  height: 76px !important;
+  margin-inline: auto !important;
+}
+
+.fuma-landing header#nd-nav nav {
+  width: 100% !important;
+  height: 76px !important;
+  padding-inline: var(--gutter) !important;
+}
+
+.fuma-landing header#nd-nav nav > a {
+  font-size: 1.18rem !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.02em !important;
+}
+
+.fuma-landing header#nd-nav ul {
+  gap: 1.35rem !important;
+  padding-inline: 2.25rem !important;
+}
+
+.fuma-landing header#nd-nav ul a {
+  font-size: 1rem !important;
+  font-weight: 500 !important;
+  padding: 0.5rem 0.7rem !important;
+}
+
+.fuma-landing header#nd-nav button[data-search-full] {
+  min-width: 270px !important;
+  height: 44px !important;
+  border-radius: 0.75rem !important;
+  padding-inline: 1rem !important;
+  font-size: 0.95rem !important;
+}
+
+.fuma-landing header#nd-nav button[data-search-full] kbd {
+  font-size: 0.82rem !important;
+  padding: 0.16rem 0.45rem !important;
+}
+
+.fuma-landing header#nd-nav [data-theme-toggle] {
+  transform: scale(1.12);
+}
+
+/* Specular recessed glass screen (Fumadocs material.module.css) */
+.fuma-glass {
+  color: #f3f1ec;
+  background: linear-gradient(140deg, rgb(255 255 255 / 0.08), transparent 24%) var(--glass);
+  box-shadow:
+    0 0 0 1px var(--gap),
+    1px 1.2px 0 1px var(--lip),
+    inset 1px 1px 2px rgb(255 255 255 / 0.18),
+    inset -1px -1px 2px rgb(255 255 255 / 0.05);
+}
+
+/* Grained hardware chassis surface */
+.fuma-machine {
+  position: relative;
+  background-color: var(--body);
+  background-image: var(--grain);
+  box-shadow: var(--shadow-machine);
+}
+
+/* Tactile recessed keycap seat */
+.fuma-seat {
+  background-color: var(--seat);
+  box-shadow:
+    inset 0 1.5px 3px rgb(0 0 0 / 0.32),
+    0 1px 0 var(--rim);
+}
+
+/* Raised matte hardware keycap */
+.fuma-cap {
+  background-color: var(--cap);
+  background-image: var(--grain);
+  box-shadow:
+    0 1px 0 var(--rim) inset,
+    0 0 0 0.5px rgb(0 0 0 / 0.25),
+    1.5px 2.5px 4px rgb(0 0 0 / 0.28);
+  transition: transform 120ms ease, box-shadow 120ms ease, border-color 150ms ease;
+}
+
+.fuma-cap:hover {
+  transform: translateY(-1px);
+}
+
+.fuma-cap:active {
+  transform: translateY(1px);
+  box-shadow:
+    0 1px 0 var(--rim) inset,
+    0 0 0 0.5px rgb(0 0 0 / 0.35),
+    0.5px 1px 1.5px rgb(0 0 0 / 0.3);
+}
+
+/* Hardware range fader styling */
+.fuma-fader {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--hole);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.7), 0 1px 0 var(--rim);
+}
+
+.fuma-fader::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 22px;
+  border-radius: 3px;
+  background: var(--cap);
+  border: 1px solid rgb(0 0 0 / 0.35);
+  box-shadow:
+    inset 0 1px 0 var(--rim),
+    1px 2px 4px rgb(0 0 0 / 0.4);
+  cursor: pointer;
+}
+
+.fuma-fader::-moz-range-thumb {
+  width: 14px;
+  height: 22px;
+  border-radius: 3px;
+  background: var(--cap);
+  border: 1px solid rgb(0 0 0 / 0.35);
+  box-shadow:
+    inset 0 1px 0 var(--rim),
+    1px 2px 4px rgb(0 0 0 / 0.4);
+  cursor: pointer;
+}

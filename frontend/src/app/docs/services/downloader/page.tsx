@@ -1,91 +1,76 @@
 import type { Metadata } from "next";
-import { DocsSidebar } from "../../../../components/docs-sidebar";
+import Link from "next/link";
+import { DocsPage, DocsBody, DocsTitle, DocsDescription } from "fumadocs-ui/page";
+import { Cards, Card } from "fumadocs-ui/components/card";
+import { Callout } from "fumadocs-ui/components/callout";
+import { CodeBlock } from "../../../../components/code-block";
+import { DOWNLOADER_PLATFORMS } from "../../../../lib/downloader-docs";
 
 export const metadata: Metadata = {
   title: "Universal Downloader API",
-  description: "Download media metadata and direct links across 19 platforms including TikTok, YouTube, Instagram, Facebook, Twitter/X, Pinterest, Spotify, and Terabox.",
+  description:
+    "Resolve public media metadata and direct download links across 19 platforms via a single auto-detect endpoint or per-platform routes.",
 };
 
-const platforms = [
-  ["TikTok", "/api/v1/downloader/tiktok?url=", "No-watermark HD/SD MP4, MP3 audio, and photo slides"],
-  ["YouTube", "/api/v1/downloader/youtube?url=", "Video & audio streams with quality and file size"],
-  ["Twitter / X", "/api/v1/downloader/twitter?url=", "MP4 video variants (highest to lowest) & images"],
-  ["Instagram", "/api/v1/downloader/instagram?url=", "Reels, posts, and public media downloads"],
-  ["Facebook", "/api/v1/downloader/facebook?url=", "Public video & reel download links"],
-  ["Pinterest", "/api/v1/downloader/pinterest?url=", "Direct video and high-resolution pin images"],
-  ["Threads", "/api/v1/downloader/threads?url=", "Photos and MP4 videos from Threads posts"],
-  ["Bluesky", "/api/v1/downloader/bluesky?url=", "Photos and MP4 videos from Bluesky posts"],
-  ["Douyin", "/api/v1/downloader/douyin?url=", "Douyin video metadata and download links"],
-  ["Kuaishou", "/api/v1/downloader/kuaishou?url=", "Kuaishou video metadata and direct links"],
-  ["CapCut", "/api/v1/downloader/capcut?url=", "CapCut template and video download info"],
-  ["Dailymotion", "/api/v1/downloader/dailymotion?url=", "Dailymotion video streams"],
-  ["LinkedIn", "/api/v1/downloader/linkedin?url=", "Public LinkedIn post media"],
-  ["Reddit", "/api/v1/downloader/reddit?url=", "Direct Reddit video download link"],
-  ["Snapchat", "/api/v1/downloader/snapchat?url=", "Public Snapchat Spotlight video"],
-  ["SoundCloud", "/api/v1/downloader/soundcloud?url=", "SoundCloud audio stream info"],
-  ["Spotify", "/api/v1/downloader/spotify?url=", "Spotify track metadata and audio lookup"],
-  ["Terabox", "/api/v1/downloader/terabox?url=", "Public Terabox share link resolver"],
-  ["Tumblr", "/api/v1/downloader/tumblr?url=", "Tumblr post video/media info"],
+const toc = [
+  { title: "Auto-detect Endpoint", url: "#auto-detect", depth: 2 },
+  { title: "List Supported Platforms", url: "#list-platforms", depth: 2 },
+  { title: "All 19 Platforms", url: "#all-platforms", depth: 2 },
 ];
 
 export default function DownloaderServiceDocsPage() {
   return (
-    <main className="docs-page">
-      <div className="container docs-shell">
-        <DocsSidebar />
-        <article className="docs-content">
-          <div className="eyebrow">API SERVICES / UNIVERSAL DOWNLOADER</div>
-          <h1>Universal Downloader API.</h1>
-          <p className="docs-lead">
-            Resolve public media metadata and direct download links across <strong>19 platforms</strong> through a single
-            auto-detect endpoint (<code>/api/v1/downloader?url=...</code>) or explicit per-platform routes.
-          </p>
-
-          <div className="docs-service-summary">
-            <div><small>AUTO-DETECT ROUTE</small><strong>/api/v1/downloader?url=</strong></div>
-            <div><small>PLATFORMS</small><strong>19 Supported</strong></div>
-            <div><small>RESPONSE FORMAT</small><strong>JSON</strong></div>
+    <DocsPage toc={toc}>
+      <DocsTitle>Universal Downloader API</DocsTitle>
+      <DocsDescription>
+        Resolve public media metadata and direct download links across 19 social, video, audio, and cloud-share platforms through a single auto-detect endpoint or dedicated per-platform routes.
+      </DocsDescription>
+      <DocsBody>
+        <div className="docs-service-summary">
+          <div>
+            <small>AUTO-DETECT ROUTE</small>
+            <strong>/api/v1/downloader?url=</strong>
           </div>
-
-          <h2>Auto-detect endpoint</h2>
-          <p>Pass any supported public URL to <code>/api/v1/downloader</code> and the API automatically detects the domain and routes it to the right parser.</p>
-          <pre className="code-block">{`curl -sS "https://api.suraweb.tech/api/v1/downloader?url=https://www.youtube.com/watch?v=dQw4w9WgXcQ" \\
-  -H "Authorization: Bearer YOUR_API_TOKEN"`}</pre>
-
-          <h2>List supported platforms</h2>
-          <pre className="code-block">{`GET /api/v1/downloader/platforms`}</pre>
-
-          <h2>Per-platform endpoints</h2>
-          <div className="endpoint-table-wrap">
-            <table className="endpoint-table">
-              <thead>
-                <tr>
-                  <th>Platform</th>
-                  <th>Endpoint</th>
-                  <th>Capabilities</th>
-                </tr>
-              </thead>
-              <tbody>
-                {platforms.map(([name, path, desc]) => (
-                  <tr key={path}>
-                    <td><strong>{name}</strong></td>
-                    <td><code>{path}</code></td>
-                    <td>{desc}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div>
+            <small>PLATFORMS</small>
+            <strong>19 Supported</strong>
           </div>
-
-          <div className="docs-callout docs-callout-info">
-            <strong>Try it live</strong>
-            <span>
-              Select <strong>Downloader</strong> inside the{" "}
-              <a href="/docs/api-reference/#playground">API Playground</a> to test any URL live.
-            </span>
+          <div>
+            <small>RESPONSE FORMAT</small>
+            <strong>JSON</strong>
           </div>
-        </article>
-      </div>
-    </main>
+        </div>
+
+        <h2 id="auto-detect">Auto-detect Endpoint</h2>
+        <p>
+          Pass any supported public URL to <code>/api/v1/downloader</code> and the API automatically detects the platform and returns normalized media links.
+        </p>
+        <CodeBlock title="cURL · Auto-detect">{`curl -G "https://api.suraweb.tech/api/v1/downloader" \\
+  -H "Authorization: Bearer YOUR_API_TOKEN" \\
+  --data-urlencode "url=https://open.spotify.com/track/4e6TmHCC4PRUj75knNplNP"`}</CodeBlock>
+
+        <h2 id="list-platforms">List Supported Platforms</h2>
+        <CodeBlock title="cURL · Platforms">{`curl -sS "https://api.suraweb.tech/api/v1/downloader/platforms" \\
+  -H "Authorization: Bearer YOUR_API_TOKEN"`}</CodeBlock>
+
+        <h2 id="all-platforms">All 19 Platforms</h2>
+        <p>Select any platform below to view its dedicated endpoint documentation, parameters, and example response:</p>
+        <Cards>
+          {DOWNLOADER_PLATFORMS.map((p) => (
+            <Card
+              key={p.slug}
+              title={p.name}
+              description={`${p.endpoint} · ${p.format}`}
+              href={`/docs/services/downloader/${p.slug}`}
+            />
+          ))}
+        </Cards>
+
+        <Callout title="Try it live in API Playground">
+          Open the <Link href="/docs/playground">API Playground</Link> and choose{" "}
+          <strong>Downloader</strong> to test any of the 19 platforms directly in your browser.
+        </Callout>
+      </DocsBody>
+    </DocsPage>
   );
 }

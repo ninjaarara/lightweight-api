@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Hls from "hls.js";
+import { CodeHighlight } from "./code-highlight";
+import { IconCheck, IconCopy, IconDownload, IconPlay, IconSliders, IconXCircle } from "./icons";
 
 export type ServiceGroup =
   | "Platform"
@@ -14,6 +16,11 @@ export type ServiceGroup =
   | "GoodShort"
   | "NetShort"
   | "FlickReels"
+  | "Komiku"
+  | "KomikIndo"
+  | "Komikcast"
+  | "Mangaku"
+  | "MangaToon"
   | "Downloader";
 
 export type EndpointFormat = "JSON" | "MP4" | "HLS" | "Novel";
@@ -29,6 +36,11 @@ export type EndpointId =
   | "goodshortHome" | "goodshortGenres" | "goodshortCatalog" | "goodshortSearch" | "goodshortSeries" | "goodshortStream"
   | "netshortHome" | "netshortGenres" | "netshortCatalog" | "netshortSearch" | "netshortSeries" | "netshortStream"
   | "flickreelsHome" | "flickreelsGenres" | "flickreelsCatalog" | "flickreelsSearch" | "flickreelsSeries" | "flickreelsStream"
+  | "komikuLatest" | "komikuPopular" | "komikuGenres" | "komikuGenre" | "komikuSearch" | "komikuManga" | "komikuChapter"
+  | "komikindoLatest" | "komikindoPopular" | "komikindoGenres" | "komikindoGenre" | "komikindoSearch" | "komikindoManga" | "komikindoChapter"
+  | "komikcastLatest" | "komikcastPopular" | "komikcastSearch" | "komikcastManga" | "komikcastChapter"
+  | "mangakuLatest" | "mangakuIndex" | "mangakuGenres" | "mangakuGenre" | "mangakuSearch" | "mangakuManga" | "mangakuChapter"
+  | "mangatoonHot" | "mangatoonNew" | "mangatoonGenres" | "mangatoonGenre" | "mangatoonSearch" | "mangatoonComic" | "mangatoonEpisode"
   | "downloaderPlatforms" | "downloaderAuto" | "downloaderTiktok" | "downloaderYoutube" | "downloaderTwitter" | "downloaderInstagram" | "downloaderFacebook" | "downloaderPinterest" | "downloaderThreads" | "downloaderBluesky" | "downloaderDouyin" | "downloaderKuaishou" | "downloaderCapcut" | "downloaderDailymotion" | "downloaderLinkedin" | "downloaderReddit" | "downloaderSnapchat" | "downloaderSoundcloud" | "downloaderSpotify" | "downloaderTerabox" | "downloaderTumblr";
 
 export type PlaygroundEndpoint = {
@@ -53,6 +65,11 @@ export const SERVICE_GROUPS: ServiceGroup[] = [
   "GoodShort",
   "NetShort",
   "FlickReels",
+  "Komiku",
+  "KomikIndo",
+  "Komikcast",
+  "Mangaku",
+  "MangaToon",
   "Downloader",
 ];
 
@@ -66,12 +83,12 @@ export const PLAYGROUND_ENDPOINTS: PlaygroundEndpoint[] = [
   { id: "search", service: "Melolo", label: "Search (Drama)", method: "GET", path: "/api/v1/melolo/search", auth: true, format: "JSON", hint: "Search Melolo dramas by Indonesian or English title." },
   { id: "catalog", service: "Melolo", label: "Catalog", method: "GET", path: "/api/v1/melolo/catalog", auth: true, format: "JSON", hint: "Discover drama slugs from the public Melolo sitemap." },
   { id: "series", service: "Melolo", label: "Series detail", method: "GET", path: "/api/v1/melolo/series/{slug}", auth: true, format: "JSON", hint: "Retrieve series metadata and episode_list (with /stream proxy URLs) for a slug." },
-  { id: "stream", service: "Melolo", label: "Episode video stream", method: "GET", path: "/api/v1/melolo/series/{slug}/episodes/{episode_id}/stream", auth: true, format: "MP4", hint: "Stream MP4 video via the API proxy (attaches upstream Referer automatically)." },
+  { id: "stream", service: "Melolo", label: "Episode video stream", method: "GET", path: "/api/v1/melolo/series/{slug}/episodes/{episode_id}/stream", auth: true, format: "MP4", hint: "Stream MP4 video via the API range-enabled media proxy." },
   { id: "novelSearch", service: "Melolo", label: "Novel search & list", method: "GET", path: "/api/v1/melolo/novel", auth: true, format: "Novel", hint: "Search or browse Melolo novels by title or slug (e.g. Cinta Lima Belas Tahun)." },
-  { id: "book", service: "Melolo", label: "Novel detail", method: "GET", path: "/api/v1/melolo/novel/{book_id}", auth: true, format: "Novel", hint: "Retrieve novel metadata, supplier, GoodNovel/Moonpage IDs, and chapter endpoints." },
-  { id: "directory", service: "Melolo", label: "Novel directory", method: "GET", path: "/api/v1/melolo/novel/{book_id}/directory", auth: true, format: "Novel", hint: "Retrieve fast chapter list via Moonpage Scraper, GoodNovel, or Melolo public previews." },
-  { id: "bookChapters", service: "Melolo", label: "Novel all chapters", method: "GET", path: "/api/v1/melolo/novel/{book_id}/chapters", auth: true, format: "Novel", hint: "Retrieve all novel chapters/episodes via Moonpage Scraper, GoodNovel, or Melolo web." },
-  { id: "bookChapter", service: "Melolo", label: "Novel single chapter", method: "GET", path: "/api/v1/melolo/novel/{book_id}/chapters/{chapter_id}", auth: true, format: "Novel", hint: "Retrieve a single novel chapter full text via Moonpage Scraper or GoodNovel." },
+  { id: "book", service: "Melolo", label: "Novel detail", method: "GET", path: "/api/v1/melolo/novel/{book_id}", auth: true, format: "Novel", hint: "Retrieve novel metadata, genres, rating, and chapter endpoints." },
+  { id: "directory", service: "Melolo", label: "Novel directory", method: "GET", path: "/api/v1/melolo/novel/{book_id}/directory", auth: true, format: "Novel", hint: "Retrieve fast chapter directory list for a web novel." },
+  { id: "bookChapters", service: "Melolo", label: "Novel all chapters", method: "GET", path: "/api/v1/melolo/novel/{book_id}/chapters", auth: true, format: "Novel", hint: "Retrieve all novel chapters and readable chapter text." },
+  { id: "bookChapter", service: "Melolo", label: "Novel single chapter", method: "GET", path: "/api/v1/melolo/novel/{book_id}/chapters/{chapter_id}", auth: true, format: "Novel", hint: "Retrieve a single novel chapter full text." },
   { id: "appSeries", service: "Melolo", label: "App series metadata", method: "GET", path: "/api/v1/melolo/app/series/{series_id}", auth: true, format: "JSON", hint: "Retrieve player episode metadata using a series slug or numeric app ID." },
 
   { id: "mydramaPopuler", service: "MyDrama", label: "Populer", method: "GET", path: "/api/v1/mydrama/populer", auth: true, format: "JSON", hint: "Retrieve popular MyDrama series (Pilihan Teratas & Eksklusif)." },
@@ -84,14 +101,14 @@ export const PLAYGROUND_ENDPOINTS: PlaygroundEndpoint[] = [
   { id: "mydramaSeries", service: "MyDrama", label: "Series detail", method: "GET", path: "/api/v1/mydrama/series/{slug}", auth: true, format: "JSON", hint: "Retrieve localized series metadata, HLS (.m3u8) episodes and VTT subtitles." },
   { id: "mydramaStream", service: "MyDrama", label: "Episode HLS stream", method: "GET", path: "/api/v1/mydrama/series/{slug}/episodes/{episode}/stream", auth: true, format: "HLS", hint: "Play HLS (.m3u8) video with localized VTT subtitles directly in the Playground." },
 
-  { id: "pinedramaPopuler", service: "PineDrama", label: "Populer / For You", method: "GET", path: "/api/v1/pinedrama/populer", auth: true, format: "JSON", hint: "Retrieve Most Popular short dramas from pine-dramas.com." },
-  { id: "pinedramaLatest", service: "PineDrama", label: "Latest", method: "GET", path: "/api/v1/pinedrama/latest", auth: true, format: "JSON", hint: "Retrieve New Release short dramas from pine-dramas.com." },
+  { id: "pinedramaPopuler", service: "PineDrama", label: "Populer / For You", method: "GET", path: "/api/v1/pinedrama/populer", auth: true, format: "JSON", hint: "Retrieve Most Popular PineDrama short dramas." },
+  { id: "pinedramaLatest", service: "PineDrama", label: "Latest", method: "GET", path: "/api/v1/pinedrama/latest", auth: true, format: "JSON", hint: "Retrieve New Release PineDrama short dramas." },
   { id: "pinedramaSearch", service: "PineDrama", label: "Search", method: "GET", path: "/api/v1/pinedrama/search", auth: true, format: "JSON", hint: "Search 440+ Pine Dramas titles by keyword (e.g. billionaire, heiress)." },
   { id: "pinedramaCatalog", service: "PineDrama", label: "Catalog", method: "GET", path: "/api/v1/pinedrama/catalog", auth: true, format: "JSON", hint: "Browse all 440+ Pine Dramas entries with poster URLs." },
   { id: "pinedramaSeries", service: "PineDrama", label: "Series detail", method: "GET", path: "/api/v1/pinedrama/series/{slug}", auth: true, format: "JSON", hint: "Retrieve drama metadata, total episodes and public preview MP4 links." },
   { id: "pinedramaStream", service: "PineDrama", label: "Episode MP4 stream", method: "GET", path: "/api/v1/pinedrama/series/{slug}/episodes/{episode}/stream", auth: true, format: "MP4", hint: "Play a public MP4 preview episode directly in the Playground." },
 
-  { id: "dramaboxHome", service: "DramaBox", label: "Home / For You", method: "GET", path: "/api/v1/dramabox/home", auth: true, format: "JSON", hint: "Retrieve featured and curated DramaBox short dramas from dramaboxapp.com." },
+  { id: "dramaboxHome", service: "DramaBox", label: "Home / For You", method: "GET", path: "/api/v1/dramabox/home", auth: true, format: "JSON", hint: "Retrieve featured and curated DramaBox short dramas." },
   { id: "dramaboxDubindo", service: "DramaBox", label: "Dub Indo", method: "GET", path: "/api/v1/dramabox/dubindo", auth: true, format: "JSON", hint: "Retrieve Indonesian dubbed (Sulih Suara) dramas from DramaBox." },
   { id: "dramaboxGenres", service: "DramaBox", label: "Genres", method: "GET", path: "/api/v1/dramabox/genres", auth: true, format: "JSON", hint: "Retrieve all 39 DramaBox drama genres with localized names." },
   { id: "dramaboxCatalog", service: "DramaBox", label: "Catalog / Latest", method: "GET", path: "/api/v1/dramabox/catalog", auth: true, format: "JSON", hint: "Browse paginated DramaBox dramas (1,900+ titles) by genre_id and page." },
@@ -99,39 +116,77 @@ export const PLAYGROUND_ENDPOINTS: PlaygroundEndpoint[] = [
   { id: "dramaboxSeries", service: "DramaBox", label: "Series detail", method: "GET", path: "/api/v1/dramabox/series/{book_id}", auth: true, format: "JSON", hint: "Retrieve DramaBox metadata, all episodes, and unlocked 720p MP4 links." },
   { id: "dramaboxStream", service: "DramaBox", label: "Episode MP4 stream", method: "GET", path: "/api/v1/dramabox/series/{book_id}/episodes/{episode}/stream", auth: true, format: "MP4", hint: "Play an unlocked 720p MP4 episode from DramaBox directly in the Playground." },
 
-  { id: "reelshortHome", service: "ReelShort", label: "Home / For You", method: "GET", path: "/api/v1/reelshort/home", auth: true, format: "JSON", hint: "Retrieve banners and curated drama shelves from reelshort.com." },
+  { id: "reelshortHome", service: "ReelShort", label: "Home / For You", method: "GET", path: "/api/v1/reelshort/home", auth: true, format: "JSON", hint: "Retrieve banners and curated ReelShort drama shelves." },
   { id: "reelshortGenres", service: "ReelShort", label: "Genres", method: "GET", path: "/api/v1/reelshort/genres", auth: true, format: "JSON", hint: "Retrieve 90+ localized ReelShort drama categories and tags." },
   { id: "reelshortSearch", service: "ReelShort", label: "Search", method: "GET", path: "/api/v1/reelshort/search", auth: true, format: "JSON", hint: "Search ReelShort dramas by Indonesian or English title (e.g. Cinta)." },
   { id: "reelshortSeries", service: "ReelShort", label: "Series detail", method: "GET", path: "/api/v1/reelshort/series/{book_id}", auth: true, format: "JSON", hint: "Retrieve ReelShort metadata, all episodes, and free episode counts." },
   { id: "reelshortStream", service: "ReelShort", label: "Episode HLS stream", method: "GET", path: "/api/v1/reelshort/series/{book_id}/episodes/{episode}/stream", auth: true, format: "HLS", hint: "Play a free ReelShort HLS (.m3u8) episode directly in the Playground." },
 
-  { id: "shortmaxHome", service: "ShortMax", label: "Home / For You", method: "GET", path: "/api/v1/shortmax/home", auth: true, format: "JSON", hint: "Retrieve 100+ trending short dramas from shorttv.live (ShortMax)." },
+  { id: "shortmaxHome", service: "ShortMax", label: "Home / For You", method: "GET", path: "/api/v1/shortmax/home", auth: true, format: "JSON", hint: "Retrieve 100+ trending ShortMax short dramas." },
   { id: "shortmaxGenres", service: "ShortMax", label: "Genres", method: "GET", path: "/api/v1/shortmax/genres", auth: true, format: "JSON", hint: "Retrieve 56 localized ShortMax drama genres." },
   { id: "shortmaxCatalog", service: "ShortMax", label: "Catalog / Latest", method: "GET", path: "/api/v1/shortmax/catalog", auth: true, format: "JSON", hint: "Browse paginated ShortMax dramas by optional genre slug and page." },
   { id: "shortmaxSearch", service: "ShortMax", label: "Search", method: "GET", path: "/api/v1/shortmax/search", auth: true, format: "JSON", hint: "Search ShortMax dramas by Indonesian or English title." },
   { id: "shortmaxSeries", service: "ShortMax", label: "Series detail", method: "GET", path: "/api/v1/shortmax/series/{slug}", auth: true, format: "JSON", hint: "Retrieve ShortMax drama metadata, episodes, and unlocked HLS streams." },
   { id: "shortmaxStream", service: "ShortMax", label: "Episode HLS stream", method: "GET", path: "/api/v1/shortmax/series/{slug}/episodes/{episode}/stream", auth: true, format: "HLS", hint: "Play a free ShortMax 480p/720p/1080p HLS (.m3u8) episode with quality switcher." },
 
-  { id: "goodshortHome", service: "GoodShort", label: "Home / For You", method: "GET", path: "/api/v1/goodshort/home", auth: true, format: "JSON", hint: "Retrieve banners and curated drama sections from goodshort.com." },
+  { id: "goodshortHome", service: "GoodShort", label: "Home / For You", method: "GET", path: "/api/v1/goodshort/home", auth: true, format: "JSON", hint: "Retrieve banners and curated GoodShort drama sections." },
   { id: "goodshortGenres", service: "GoodShort", label: "Genres", method: "GET", path: "/api/v1/goodshort/genres", auth: true, format: "JSON", hint: "Retrieve localized GoodShort drama categories." },
   { id: "goodshortCatalog", service: "GoodShort", label: "Catalog / Latest", method: "GET", path: "/api/v1/goodshort/catalog", auth: true, format: "JSON", hint: "Browse 1,700+ paginated GoodShort dramas by genre and page." },
   { id: "goodshortSearch", service: "GoodShort", label: "Search", method: "GET", path: "/api/v1/goodshort/search", auth: true, format: "JSON", hint: "Search GoodShort dramas by Indonesian or English title." },
   { id: "goodshortSeries", service: "GoodShort", label: "Series detail", method: "GET", path: "/api/v1/goodshort/series/{slug}", auth: true, format: "JSON", hint: "Retrieve GoodShort drama metadata, episodes, and public HLS (.m3u8) links." },
   { id: "goodshortStream", service: "GoodShort", label: "Episode HLS stream", method: "GET", path: "/api/v1/goodshort/series/{slug}/episodes/{episode}/stream", auth: true, format: "HLS", hint: "Play a free GoodShort HLS (.m3u8) episode directly in the Playground." },
 
-  { id: "netshortHome", service: "NetShort", label: "Home / For You", method: "GET", path: "/api/v1/netshort/home", auth: true, format: "JSON", hint: "Retrieve trending vertical microdramas from netshort.com." },
+  { id: "netshortHome", service: "NetShort", label: "Home / For You", method: "GET", path: "/api/v1/netshort/home", auth: true, format: "JSON", hint: "Retrieve trending NetShort vertical microdramas." },
   { id: "netshortGenres", service: "NetShort", label: "Genres", method: "GET", path: "/api/v1/netshort/genres", auth: true, format: "JSON", hint: "Retrieve 33 localized NetShort plot genres." },
   { id: "netshortCatalog", service: "NetShort", label: "Catalog", method: "GET", path: "/api/v1/netshort/catalog", auth: true, format: "JSON", hint: "Browse NetShort dramas by optional genre slug." },
   { id: "netshortSearch", service: "NetShort", label: "Search", method: "GET", path: "/api/v1/netshort/search", auth: true, format: "JSON", hint: "Search NetShort dramas by Indonesian or English title." },
   { id: "netshortSeries", service: "NetShort", label: "Series detail", method: "GET", path: "/api/v1/netshort/series/{slug}", auth: true, format: "JSON", hint: "Retrieve NetShort drama metadata, episodes, and episode 1 MP4 stream." },
   { id: "netshortStream", service: "NetShort", label: "Episode MP4 stream", method: "GET", path: "/api/v1/netshort/series/{slug}/episodes/{episode}/stream", auth: true, format: "MP4", hint: "Play NetShort episode 1 MP4 stream directly in the Playground." },
 
-  { id: "flickreelsHome", service: "FlickReels", label: "Home / For You", method: "GET", path: "/api/v1/flickreels/home", auth: true, format: "JSON", hint: "Retrieve trending short dramas from flickreels.net." },
+  { id: "flickreelsHome", service: "FlickReels", label: "Home / For You", method: "GET", path: "/api/v1/flickreels/home", auth: true, format: "JSON", hint: "Retrieve trending FlickReels short dramas." },
   { id: "flickreelsGenres", service: "FlickReels", label: "Genres", method: "GET", path: "/api/v1/flickreels/genres", auth: true, format: "JSON", hint: "Retrieve localized FlickReels genre paths." },
   { id: "flickreelsCatalog", service: "FlickReels", label: "Catalog / Latest", method: "GET", path: "/api/v1/flickreels/catalog", auth: true, format: "JSON", hint: "Browse FlickReels dramas by optional genre path (e.g. romantis/1504) and page." },
   { id: "flickreelsSearch", service: "FlickReels", label: "Search", method: "GET", path: "/api/v1/flickreels/search", auth: true, format: "JSON", hint: "Search FlickReels dramas by title or slug." },
   { id: "flickreelsSeries", service: "FlickReels", label: "Series detail", method: "GET", path: "/api/v1/flickreels/series/{slug}", auth: true, format: "JSON", hint: "Retrieve FlickReels drama metadata and episode list." },
   { id: "flickreelsStream", service: "FlickReels", label: "Episode HLS stream", method: "GET", path: "/api/v1/flickreels/series/{slug}/episodes/{episode}/stream", auth: true, format: "HLS", hint: "Play a free FlickReels HLS (.m3u8) episode directly in the Playground." },
+
+  { id: "komikuLatest", service: "Komiku", label: "Latest comics", method: "GET", path: "/api/v1/komiku/latest", auth: true, format: "JSON", hint: "Browse latest updated Manga, Manhwa, and Manhua." },
+  { id: "komikuPopular", service: "Komiku", label: "Popular comics", method: "GET", path: "/api/v1/komiku/popular", auth: true, format: "JSON", hint: "Browse most popular comics with optional type filter." },
+  { id: "komikuGenres", service: "Komiku", label: "Genres", method: "GET", path: "/api/v1/komiku/genres", auth: true, format: "JSON", hint: "List 30 supported Komiku comic genres and slugs." },
+  { id: "komikuGenre", service: "Komiku", label: "By genre", method: "GET", path: "/api/v1/komiku/genre/{slug}", auth: true, format: "JSON", hint: "Browse comics in a specific genre (e.g. action, isekai, romance)." },
+  { id: "komikuSearch", service: "Komiku", label: "Search", method: "GET", path: "/api/v1/komiku/search", auth: true, format: "JSON", hint: "Search Manga, Manhwa, and Manhua titles." },
+  { id: "komikuManga", service: "Komiku", label: "Manga detail & chapters", method: "GET", path: "/api/v1/komiku/manga/{slug}", auth: true, format: "JSON", hint: "Retrieve full metadata, synopsis, genres, and complete chapter list." },
+  { id: "komikuChapter", service: "Komiku", label: "Chapter images", method: "GET", path: "/api/v1/komiku/chapter/{chapter_slug}", auth: true, format: "JSON", hint: "Retrieve all page image URLs for a comic chapter plus next_chapter link." },
+
+  { id: "komikindoLatest", service: "KomikIndo", label: "Latest comics", method: "GET", path: "/api/v1/komikindo/latest", auth: true, format: "JSON", hint: "Browse latest updated comics (40 per page)." },
+  { id: "komikindoPopular", service: "KomikIndo", label: "Popular comics", method: "GET", path: "/api/v1/komikindo/popular", auth: true, format: "JSON", hint: "Browse popular comics with optional type filter." },
+  { id: "komikindoGenres", service: "KomikIndo", label: "Genres", method: "GET", path: "/api/v1/komikindo/genres", auth: true, format: "JSON", hint: "List 28 supported KomikIndo comic genres and slugs." },
+  { id: "komikindoGenre", service: "KomikIndo", label: "By genre", method: "GET", path: "/api/v1/komikindo/genre/{slug}", auth: true, format: "JSON", hint: "Browse KomikIndo comics in a specific genre (e.g. action, fantasy)." },
+  { id: "komikindoSearch", service: "KomikIndo", label: "Search", method: "GET", path: "/api/v1/komikindo/search", auth: true, format: "JSON", hint: "Search Manga, Manhwa, and Manhua titles." },
+  { id: "komikindoManga", service: "KomikIndo", label: "Manga detail & chapters", method: "GET", path: "/api/v1/komikindo/manga/{slug}", auth: true, format: "JSON", hint: "Retrieve full metadata, rating, synopsis, genres, and complete chapter list." },
+  { id: "komikindoChapter", service: "KomikIndo", label: "Chapter images", method: "GET", path: "/api/v1/komikindo/chapter/{chapter_slug}", auth: true, format: "JSON", hint: "Retrieve all page image URLs plus prev_chapter and next_chapter links." },
+
+  { id: "komikcastLatest", service: "Komikcast", label: "Latest comics", method: "GET", path: "/api/v1/komikcast/latest", auth: true, format: "JSON", hint: "Browse latest updated Manga, Manhwa, and Manhua." },
+  { id: "komikcastPopular", service: "Komikcast", label: "Popular comics", method: "GET", path: "/api/v1/komikcast/popular", auth: true, format: "JSON", hint: "Browse most popular comics with type filter." },
+  { id: "komikcastSearch", service: "Komikcast", label: "Search", method: "GET", path: "/api/v1/komikcast/search", auth: true, format: "JSON", hint: "Fast JSON search across manga, anime, and novels." },
+  { id: "komikcastManga", service: "Komikcast", label: "Manga detail & chapters", method: "GET", path: "/api/v1/komikcast/manga/{slug}", auth: true, format: "JSON", hint: "Retrieve structured series metadata, genres, rating, and chapter list." },
+  { id: "komikcastChapter", service: "Komikcast", label: "Chapter images", method: "GET", path: "/api/v1/komikcast/manga/{slug}/chapter/{chapter}", auth: true, format: "JSON", hint: "Retrieve all page image URLs for a Komikcast chapter (e.g. 430.00)." },
+
+  { id: "mangakuLatest", service: "Mangaku", label: "Latest comics", method: "GET", path: "/api/v1/mangaku/latest", auth: true, format: "JSON", hint: "Browse latest updated comics." },
+  { id: "mangakuIndex", service: "Mangaku", label: "A–Z Index", method: "GET", path: "/api/v1/mangaku/index/{letter}", auth: true, format: "JSON", hint: "Browse Mangaku comic index by letter (a-z or 0)." },
+  { id: "mangakuGenres", service: "Mangaku", label: "Genres", method: "GET", path: "/api/v1/mangaku/genres", auth: true, format: "JSON", hint: "List 20 Indonesian Mangaku comic genres and slugs." },
+  { id: "mangakuGenre", service: "Mangaku", label: "By genre", method: "GET", path: "/api/v1/mangaku/genre/{slug}", auth: true, format: "JSON", hint: "Browse Mangaku comics by genre (60 per page, e.g. aksi, fantasi)." },
+  { id: "mangakuSearch", service: "Mangaku", label: "Search", method: "GET", path: "/api/v1/mangaku/search", auth: true, format: "JSON", hint: "Search Manga, Manhwa, and Manhua titles." },
+  { id: "mangakuManga", service: "Mangaku", label: "Manga detail & chapters", method: "GET", path: "/api/v1/mangaku/manga/{slug}", auth: true, format: "JSON", hint: "Retrieve metadata, author, genres, synopsis, and chapter list." },
+  { id: "mangakuChapter", service: "Mangaku", label: "Chapter images", method: "GET", path: "/api/v1/mangaku/manga/{slug}/chapter/{chapter}", auth: true, format: "JSON", hint: "Retrieve all page image URLs plus prev_chapter and next_chapter links." },
+
+  { id: "mangatoonHot", service: "MangaToon", label: "Hot comics", method: "GET", path: "/api/v1/mangatoon/hot", auth: true, format: "JSON", hint: "Browse hot trending comics (supports multi-language)." },
+  { id: "mangatoonNew", service: "MangaToon", label: "New comics", method: "GET", path: "/api/v1/mangatoon/new", auth: true, format: "JSON", hint: "Browse newest comic releases." },
+  { id: "mangatoonGenres", service: "MangaToon", label: "Genres / Tags", method: "GET", path: "/api/v1/mangatoon/genres", auth: true, format: "JSON", hint: "List MangaToon genre tag IDs (Romance, Fantasy, CEO, Action, etc.)." },
+  { id: "mangatoonGenre", service: "MangaToon", label: "By tag_id", method: "GET", path: "/api/v1/mangatoon/genre/{tag_id}", auth: true, format: "JSON", hint: "Browse MangaToon comics by numeric tag_id (e.g. 8 = Romance)." },
+  { id: "mangatoonSearch", service: "MangaToon", label: "Search", method: "GET", path: "/api/v1/mangatoon/search", auth: true, format: "JSON", hint: "Search MangaToon comics by keyword." },
+  { id: "mangatoonComic", service: "MangaToon", label: "Comic detail & episodes", method: "GET", path: "/api/v1/mangatoon/comic/{content_id}", auth: true, format: "JSON", hint: "Retrieve comic metadata, tags, synopsis, and full episode list." },
+  { id: "mangatoonEpisode", service: "MangaToon", label: "Episode images", method: "GET", path: "/api/v1/mangatoon/comic/{content_id}/episodes/{episode_id}", auth: true, format: "JSON", hint: "Retrieve all page image URLs for a public/free MangaToon episode." },
 
   { id: "downloaderPlatforms", service: "Downloader", label: "Supported platforms", method: "GET", path: "/api/v1/downloader/platforms", auth: true, format: "JSON", hint: "List all 19 supported downloader platforms and their routes." },
   { id: "downloaderAuto", service: "Downloader", label: "Auto-detect URL", method: "GET", path: "/api/v1/downloader", auth: true, format: "JSON", hint: "Automatically detect the platform from any supported public media URL." },
@@ -155,6 +210,133 @@ export const PLAYGROUND_ENDPOINTS: PlaygroundEndpoint[] = [
   { id: "downloaderTerabox", service: "Downloader", label: "Terabox", method: "GET", path: "/api/v1/downloader/terabox", auth: true, format: "JSON", hint: "Resolve public Terabox share link." },
   { id: "downloaderTumblr", service: "Downloader", label: "Tumblr", method: "GET", path: "/api/v1/downloader/tumblr", auth: true, format: "JSON", hint: "Fetch Tumblr post media info." },
 ];
+
+type CatalogPreviewItem = {
+  id: string;
+  title: string;
+  cover: string;
+  badge?: string;
+  meta?: string;
+  description?: string;
+};
+
+function pickStr(obj: Record<string, unknown>, keys: string[]): string {
+  for (const k of keys) {
+    const v = obj[k];
+    if (typeof v === "string" && v.trim()) return v.trim();
+  }
+  return "";
+}
+
+function toCatalogItem(raw: unknown, idx: number): CatalogPreviewItem | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const title = pickStr(obj, ["title", "name", "book_name", "series_title", "drama_title", "slug", "platform"]);
+  if (!title) return null;
+
+  const rawCover = pickStr(obj, [
+    "cover_url",
+    "cover",
+    "banner_url",
+    "poster",
+    "poster_url",
+    "thumbnail",
+    "thumb",
+    "image",
+    "book_cover",
+    "img",
+  ]);
+  const cover = rawCover.startsWith("http") ? rawCover : "";
+
+  const epCount = obj.episode_count ?? obj.chapter_count ?? obj.total_episodes ?? obj.total_chapters;
+  const rank = obj.rank;
+  const latestCh = pickStr(obj, ["latest_chapter", "last_chapter", "duration"]);
+  const rating = obj.rating ? String(obj.rating) : "";
+  let badge = "";
+  if (typeof epCount === "number" && epCount > 0) badge = `${epCount} eps`;
+  else if (typeof epCount === "string" && epCount.trim()) badge = epCount.trim();
+  else if (typeof rank === "number" && rank > 0) badge = `#${rank}`;
+  else if (latestCh) badge = latestCh;
+  else if (rating && rating !== "null") badge = `★ ${rating}`;
+
+  let meta = "";
+  if (Array.isArray(obj.genres) && obj.genres.length > 0) {
+    const names = obj.genres
+      .slice(0, 2)
+      .map((g) => (typeof g === "string" ? g : typeof g === "object" && g && "name" in g ? String((g as { name?: unknown }).name ?? "") : ""))
+      .filter(Boolean);
+    meta = names.join(" · ");
+  } else {
+    meta = pickStr(obj, ["artist", "type", "status", "genre", "category", "slug", "id"]);
+  }
+
+  const description = pickStr(obj, ["short_description", "description", "synopsis", "intro"]);
+  const id = String(obj.book_id ?? obj.playlet_id ?? obj.id ?? obj.slug ?? idx);
+  return { id, title, cover, badge: badge || undefined, meta: meta || undefined, description: description || undefined };
+}
+
+function extractCatalogPreview(parsed: unknown): CatalogPreviewItem[] {
+  if (!parsed || typeof parsed !== "object") return [];
+  const items: CatalogPreviewItem[] = [];
+  const seen = new Set<string>();
+
+  const pushArr = (arr: unknown) => {
+    if (!Array.isArray(arr)) return;
+    for (let i = 0; i < arr.length && items.length < 12; i++) {
+      const mapped = toCatalogItem(arr[i], items.length);
+      if (mapped && !seen.has(mapped.title)) {
+        seen.add(mapped.title);
+        items.push(mapped);
+      }
+    }
+  };
+
+  if (Array.isArray(parsed)) {
+    pushArr(parsed);
+    return items;
+  }
+
+  const root = parsed as Record<string, unknown>;
+  for (const key of [
+    "featured",
+    "items",
+    "results",
+    "dramas",
+    "books",
+    "comics",
+    "novels",
+    "list",
+    "banners",
+    "recommendations",
+    "genres",
+    "platforms",
+    "data",
+  ]) {
+    pushArr(root[key]);
+  }
+  for (const groupKey of ["sections", "shelves", "categories"]) {
+    const groups = root[groupKey];
+    if (Array.isArray(groups)) {
+      for (const sec of groups) {
+        if (sec && typeof sec === "object") {
+          const s = sec as Record<string, unknown>;
+          pushArr(s.items ?? s.dramas ?? s.books ?? s.list ?? s.records);
+        }
+      }
+    }
+  }
+  if (items.length === 0) {
+    const nested = (root.data && typeof root.data === "object" && !Array.isArray(root.data)
+      ? (root.data as Record<string, unknown>)
+      : null);
+    const track = nested?.data && typeof nested.data === "object"
+      ? (nested.data as Record<string, unknown>).track ?? (nested.data as Record<string, unknown>).metadata
+      : nested?.track ?? nested?.metadata;
+    const single = toCatalogItem(root, 0) ?? toCatalogItem(track, 0);
+    if (single && single.cover) items.push(single);
+  }
+  return items;
+}
 
 type ApiPlaygroundProps = {
   selectedEndpointId?: EndpointId;
@@ -198,16 +380,34 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
   const [language, setLanguage] = useState("id");
   const [dubbedOnly, setDubbedOnly] = useState(false);
   const [mediaUrl, setMediaUrl] = useState("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+  const [komikuType, setKomikuType] = useState("");
+  const [komikuGenre, setKomikuGenre] = useState("action");
+  const [komikuSlug, setKomikuSlug] = useState("komik-one-piece-indo");
+  const [komikuChapterSlug, setKomikuChapterSlug] = useState("one-piece-chapter-1");
+  const [komikindoSlug, setKomikindoSlug] = useState("846048-eleceed");
+  const [komikindoChapterSlug, setKomikindoChapterSlug] = useState("eleceed-chapter-1");
+  const [komikcastSlug, setKomikcastSlug] = useState("eleceed");
+  const [komikcastChapter, setKomikcastChapter] = useState("430.00");
+  const [mangakuLetter, setMangakuLetter] = useState("a");
+  const [mangakuGenre, setMangakuGenre] = useState("aksi");
+  const [mangakuSlug, setMangakuSlug] = useState("the-shamans-blade");
+  const [mangakuChapter, setMangakuChapter] = useState("01");
+  const [mangatoonTagId, setMangatoonTagId] = useState("8");
+  const [mangatoonContentId, setMangatoonContentId] = useState("599376");
+  const [mangatoonEpisodeId, setMangatoonEpisodeId] = useState("67515");
 
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState("");
-  const [responseTab, setResponseTab] = useState<"response" | "curl">("response");
-  const [copied, setCopied] = useState<"" | "json" | "curl">("");
+  const [responseTab, setResponseTab] = useState<"preview" | "json" | "curl">("preview");
+  const [copied, setCopied] = useState<"" | "json" | "curl" | "url">("");
   const [videoUrl, setVideoUrl] = useState("");
   const [hlsUrl, setHlsUrl] = useState("");
   const [hlsQualities, setHlsQualities] = useState<Record<string, string>>({});
   const [activeQuality, setActiveQuality] = useState("");
   const [subtitleUrl, setSubtitleUrl] = useState("");
+  const [comicImages, setComicImages] = useState<{ page: number; url: string }[]>([]);
+  const [downloadLinks, setDownloadLinks] = useState<{ label: string; url: string }[]>([]);
+  const [catalogItems, setCatalogItems] = useState<CatalogPreviewItem[]>([]);
   const hlsVideoRef = useRef<HTMLVideoElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const [status, setStatus] = useState<number | null>(null);
@@ -260,9 +460,8 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
   function handleServiceChange(nextService: ServiceGroup) {
     const first = PLAYGROUND_ENDPOINTS.find((item) => item.service === nextService);
     if (first) {
+      clearOutput();
       setEndpointId(first.id);
-      setResult("");
-      setError("");
     }
   }
 
@@ -311,8 +510,23 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
     if (endpoint.service === "Downloader" && endpointId !== "downloaderPlatforms") {
       return /^https?:\/\/.{4,2000}$/i.test(mediaUrl.trim());
     }
+    if (endpointId === "komikuSearch" || endpointId === "komikindoSearch" || endpointId === "komikcastSearch" || endpointId === "mangakuSearch" || endpointId === "mangatoonSearch") return query.trim().length > 0 && query.trim().length <= 120;
+    if (endpointId === "komikuGenre" || endpointId === "komikindoGenre") return /^[a-z0-9-]{1,80}$/.test(komikuGenre.trim());
+    if (endpointId === "komikuManga") return /^[A-Za-z0-9._-]{1,220}$/.test(komikuSlug.trim());
+    if (endpointId === "komikuChapter") return /^[A-Za-z0-9._-]{1,220}$/.test(komikuChapterSlug.trim());
+    if (endpointId === "komikindoManga") return /^[A-Za-z0-9._-]{1,240}$/.test(komikindoSlug.trim());
+    if (endpointId === "komikindoChapter") return /^[A-Za-z0-9._-]{1,240}$/.test(komikindoChapterSlug.trim());
+    if (endpointId === "komikcastManga") return /^[A-Za-z0-9._-]{1,240}$/.test(komikcastSlug.trim());
+    if (endpointId === "komikcastChapter") return /^[A-Za-z0-9._-]{1,240}$/.test(komikcastSlug.trim()) && /^[A-Za-z0-9._-]{1,64}$/.test(komikcastChapter.trim());
+    if (endpointId === "mangakuIndex") return /^[a-z0]$/i.test(mangakuLetter.trim());
+    if (endpointId === "mangakuGenre") return /^[a-z0-9-]{1,80}$/.test(mangakuGenre.trim());
+    if (endpointId === "mangakuManga") return /^[A-Za-z0-9._-]{1,240}$/.test(mangakuSlug.trim());
+    if (endpointId === "mangakuChapter") return /^[A-Za-z0-9._-]{1,240}$/.test(mangakuSlug.trim()) && /^[A-Za-z0-9._-]{1,64}$/.test(mangakuChapter.trim());
+    if (endpointId === "mangatoonGenre") return /^[0-9]{1,16}$/.test(mangatoonTagId.trim());
+    if (endpointId === "mangatoonComic") return /^[0-9]{1,32}$/.test(mangatoonContentId.trim());
+    if (endpointId === "mangatoonEpisode") return /^[0-9]{1,32}$/.test(mangatoonContentId.trim()) && /^[0-9]{1,32}$/.test(mangatoonEpisodeId.trim());
     return true;
-  }, [endpoint.service, endpointId, slug, episodeId, bookId, directoryPid, moonpageContentId, moonpagePid, chapterId, appSeriesId, mydramaSlug, pinedramaSlug, dramaboxBookId, reelshortBookId, shortmaxSlug, goodshortSlug, netshortSlug, flickreelsSlug, query, limit, offset, mediaUrl]);
+  }, [endpoint.service, endpointId, slug, episodeId, bookId, directoryPid, moonpageContentId, moonpagePid, chapterId, appSeriesId, mydramaSlug, pinedramaSlug, dramaboxBookId, reelshortBookId, shortmaxSlug, goodshortSlug, netshortSlug, flickreelsSlug, query, limit, offset, mediaUrl, komikuGenre, komikuSlug, komikuChapterSlug, komikindoSlug, komikindoChapterSlug, komikcastSlug, komikcastChapter, mangakuLetter, mangakuGenre, mangakuSlug, mangakuChapter, mangatoonTagId, mangatoonContentId, mangatoonEpisodeId]);
 
   const builtUrl = useMemo(() => {
     let path = endpoint.path;
@@ -333,6 +547,20 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
     if (endpointId === "bookChapters" || endpointId === "bookChapter") path = path.replace("{book_id}", encodeURIComponent(moonpageContentId.trim()));
     if (endpointId === "bookChapter") path = path.replace("{chapter_id}", encodeURIComponent(chapterId.trim()));
     if (endpointId === "appSeries") path = path.replace("{series_id}", encodeURIComponent(appSeriesId.trim()));
+    if (endpointId === "komikuGenre" || endpointId === "komikindoGenre") path = path.replace("{slug}", encodeURIComponent(komikuGenre.trim()));
+    if (endpointId === "komikuManga") path = path.replace("{slug}", encodeURIComponent(komikuSlug.trim()));
+    if (endpointId === "komikuChapter") path = path.replace("{chapter_slug}", encodeURIComponent(komikuChapterSlug.trim()));
+    if (endpointId === "komikindoManga") path = path.replace("{slug}", encodeURIComponent(komikindoSlug.trim()));
+    if (endpointId === "komikindoChapter") path = path.replace("{chapter_slug}", encodeURIComponent(komikindoChapterSlug.trim()));
+    if (endpointId === "komikcastManga" || endpointId === "komikcastChapter") path = path.replace("{slug}", encodeURIComponent(komikcastSlug.trim()));
+    if (endpointId === "komikcastChapter") path = path.replace("{chapter}", encodeURIComponent(komikcastChapter.trim()));
+    if (endpointId === "mangakuIndex") path = path.replace("{letter}", encodeURIComponent(mangakuLetter.trim().toLowerCase()));
+    if (endpointId === "mangakuGenre") path = path.replace("{slug}", encodeURIComponent(mangakuGenre.trim()));
+    if (endpointId === "mangakuManga" || endpointId === "mangakuChapter") path = path.replace("{slug}", encodeURIComponent(mangakuSlug.trim()));
+    if (endpointId === "mangakuChapter") path = path.replace("{chapter}", encodeURIComponent(mangakuChapter.trim()));
+    if (endpointId === "mangatoonGenre") path = path.replace("{tag_id}", encodeURIComponent(mangatoonTagId.trim()));
+    if (endpointId === "mangatoonComic" || endpointId === "mangatoonEpisode") path = path.replace("{content_id}", encodeURIComponent(mangatoonContentId.trim()));
+    if (endpointId === "mangatoonEpisode") path = path.replace("{episode_id}", encodeURIComponent(mangatoonEpisodeId.trim()));
 
     const params = new URLSearchParams();
     if (endpointId === "novelSearch") {
@@ -387,12 +615,23 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
     if (endpoint.service === "Downloader" && endpointId !== "downloaderPlatforms") {
       params.set("url", mediaUrl.trim());
     }
-    if (endpointId !== "identity" && endpoint.service !== "Downloader" && language.trim()) {
+    if (endpointId === "komikuLatest" || endpointId === "komikuPopular" || endpointId === "komikindoPopular" || endpointId === "komikcastLatest" || endpointId === "komikcastPopular") {
+      if (komikuType.trim()) params.set("type", komikuType.trim());
+      params.set("page", dramaboxPage || "1");
+    }
+    if (endpointId === "komikuGenre" || endpointId === "komikindoLatest" || endpointId === "komikindoGenre" || endpointId === "mangakuLatest" || endpointId === "mangakuIndex" || endpointId === "mangakuGenre" || endpointId === "mangatoonHot" || endpointId === "mangatoonNew" || endpointId === "mangatoonGenre") {
+      params.set("page", dramaboxPage || "1");
+    }
+    if (endpointId === "komikuSearch" || endpointId === "komikindoSearch" || endpointId === "komikcastSearch" || endpointId === "mangakuSearch" || endpointId === "mangatoonSearch") {
+      params.set("q", query.trim());
+      if (endpointId === "komikindoSearch") params.set("page", dramaboxPage || "1");
+    }
+    if (endpointId !== "identity" && endpoint.service !== "Downloader" && endpoint.service !== "Komiku" && endpoint.service !== "KomikIndo" && endpoint.service !== "Komikcast" && endpoint.service !== "Mangaku" && language.trim()) {
       params.set("language", language.trim());
     }
     const qs = params.toString();
     return qs ? `${path}?${qs}` : path;
-  }, [endpoint, endpointId, slug, mydramaSlug, pinedramaSlug, dramaboxBookId, reelshortBookId, shortmaxSlug, goodshortSlug, netshortSlug, flickreelsSlug, episodeId, bookId, moonpageContentId, chapterId, appSeriesId, query, limit, offset, directoryPid, moonpagePid, dubbedOnly, dramaboxGenreId, dramaboxPage, shortmaxGenre, goodshortGenre, netshortGenre, flickreelsGenre, language, mediaUrl]);
+  }, [endpoint, endpointId, slug, mydramaSlug, pinedramaSlug, dramaboxBookId, reelshortBookId, shortmaxSlug, goodshortSlug, netshortSlug, flickreelsSlug, episodeId, bookId, moonpageContentId, chapterId, appSeriesId, query, limit, offset, directoryPid, moonpagePid, dubbedOnly, dramaboxGenreId, dramaboxPage, shortmaxGenre, goodshortGenre, netshortGenre, flickreelsGenre, language, mediaUrl, komikuType, komikuGenre, komikuSlug, komikuChapterSlug, komikindoSlug, komikindoChapterSlug, komikcastSlug, komikcastChapter, mangakuLetter, mangakuGenre, mangakuSlug, mangakuChapter, mangatoonTagId, mangatoonContentId, mangatoonEpisodeId]);
 
   const curlCommand = useMemo(() => {
     const origin = typeof window !== "undefined" ? window.location.origin : "https://api.suraweb.tech";
@@ -404,12 +643,51 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
     return lines.join(" \\\n");
   }, [builtUrl, endpoint.auth, endpointId, token]);
 
-  async function copyText(kind: "json" | "curl", text: string) {
+  async function copyText(kind: "json" | "curl" | "url", text: string) {
     try {
       await navigator.clipboard.writeText(text);
       setCopied(kind);
       window.setTimeout(() => setCopied(""), 1600);
     } catch { /* ignore */ }
+  }
+
+  function clearOutput() {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setLoading(false);
+    if (videoUrl.startsWith("blob:")) URL.revokeObjectURL(videoUrl);
+    setVideoUrl("");
+    setHlsUrl("");
+    setHlsQualities({});
+    setActiveQuality("");
+    setSubtitleUrl("");
+    setComicImages([]);
+    setDownloadLinks([]);
+    setCatalogItems([]);
+    setResult("");
+    setError("");
+    setStatus(null);
+    setDuration(null);
+    setResponseBytes(null);
+    setRequestUrl("");
+  }
+
+  function applyPreset(preset: "dramabox" | "komiku" | "spotify" | "novel") {
+    clearOutput();
+    if (preset === "dramabox") {
+      setEndpointId("dramaboxStream");
+      setDramaboxBookId("41000119953");
+      setEpisodeId("1");
+    } else if (preset === "komiku") {
+      setEndpointId("komikuChapter");
+      setKomikuChapterSlug("one-piece-chapter-1");
+    } else if (preset === "spotify") {
+      setEndpointId("downloaderSpotify");
+      setMediaUrl("https://open.spotify.com/intl-id/track/4e6TmHCC4PRUj75knNplNP");
+    } else if (preset === "novel") {
+      setEndpointId("book");
+      setBookId("cinta-lima-belas-tahun");
+    }
   }
 
   function cancelRequest() {
@@ -420,7 +698,7 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
     if (!ready || loading) return;
     const path = builtUrl;
     setLoading(true);
-    setResponseTab("response");
+    setResponseTab("preview");
     setError("");
     setResult("");
     if (videoUrl.startsWith("blob:")) URL.revokeObjectURL(videoUrl);
@@ -429,6 +707,9 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
     setHlsQualities({});
     setActiveQuality("");
     setSubtitleUrl("");
+    setComicImages([]);
+    setDownloadLinks([]);
+    setCatalogItems([]);
     setStatus(null);
     setDuration(null);
     setResponseBytes(null);
@@ -476,6 +757,31 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
           if ((endpointId === "pinedramaStream" || endpointId === "dramaboxStream" || endpointId === "netshortStream") && response.ok && typeof parsed?.video_url === "string") {
             setVideoUrl(parsed.video_url);
           }
+          if (response.ok && Array.isArray(parsed?.images)) {
+            const imgs = parsed.images
+              .filter((x: unknown): x is { page?: number; url?: string } => typeof x === "object" && x !== null)
+              .map((x: { page?: number; url?: string }, i: number) => ({ page: x.page ?? i + 1, url: x.url ?? "" }))
+              .filter((x: { url: string }) => x.url.startsWith("http"));
+            if (imgs.length > 0) setComicImages(imgs);
+          }
+          if (response.ok && endpoint.service === "Downloader") {
+            const links: { label: string; url: string }[] = [];
+            if (typeof parsed?.download_url === "string" && parsed.download_url.startsWith("http")) {
+              links.push({ label: parsed?.title ? `Download ${parsed.title}` : "Direct Download", url: parsed.download_url });
+            }
+            if (Array.isArray(parsed?.downloads)) {
+              for (const d of parsed.downloads) {
+                if (typeof d?.url === "string" && d.url.startsWith("http")) {
+                  links.push({ label: String(d.text ?? d.label ?? "Download"), url: d.url });
+                }
+              }
+            }
+            if (links.length > 0) setDownloadLinks(links);
+          }
+          if (response.ok) {
+            const visualItems = extractCatalogPreview(parsed);
+            if (visualItems.length > 0) setCatalogItems(visualItems);
+          }
           setResult(JSON.stringify(parsed, null, 2).slice(0, 65536));
         } catch {
           setResult(clipped || "(empty response)");
@@ -494,44 +800,60 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
   }
 
   return (
-    <section className="api-playground" id="playground" aria-labelledby="playground-title">
-      <div className="playground-heading">
-        <div>
-          <span className="eyebrow">INTERACTIVE API EXPLORER</span>
-          <h2 id="playground-title">API Playground</h2>
+    <section className="st-studio not-prose" id="playground" aria-labelledby="playground-title">
+      <div className="st-studio-head">
+        <div className="st-studio-title-row">
+          <span className="st-studio-badge">LIVE STUDIO</span>
+          <h2 id="playground-title">Interactive API Studio</h2>
         </div>
-        <span className="playground-live"><i />Live request</span>
+        <span className="playground-live"><i />Connected · API v1</span>
       </div>
-      <p className="playground-description">Pick a service and endpoint, customize query parameters, copy the cURL snippet, or send a live request with built-in MP4/HLS playback.</p>
 
-      <div className="playground-form">
-        <div className="playground-field-grid">
-          <label className="playground-field">
-            <span>Service</span>
-            <select value={activeService} onChange={(e) => handleServiceChange(e.target.value as ServiceGroup)}>
-              {SERVICE_GROUPS.map((group) => {
-                const count = PLAYGROUND_ENDPOINTS.filter((ep) => ep.service === group).length;
-                return <option key={group} value={group}>{group} ({count})</option>;
-              })}
-            </select>
-          </label>
-          <label className="playground-field">
-            <span>Endpoint</span>
-            <select value={endpointId} onChange={(e) => { setEndpointId(e.target.value as EndpointId); setResult(""); setError(""); }}>
-              {serviceEndpoints.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-            </select>
-          </label>
-        </div>
+      <div className="st-studio-grid">
+        <div className="st-studio-builder">
+          <div className="st-pane-bar">
+            <span className="st-pane-label"><IconSliders size={14} /> Request Builder</span>
+            <span className="st-pane-tag">REST / STREAM</span>
+          </div>
 
-        <div className="playground-request-line">
-          <span className="method-chip method-get">GET</span>
-          <code>{builtUrl}</code>
-          <span className={`ref-format-badge ref-format-${endpoint.format.toLowerCase()}`}>{endpoint.format}</span>
-          <span className="playground-auth">{endpoint.auth ? "AUTH" : "PUBLIC"}</span>
-        </div>
-        <p className="playground-hint">{endpoint.hint}</p>
+          <div className="st-builder-body">
+            <div className="playground-field-grid">
+              <label className="playground-field">
+                <span>Service</span>
+                <select value={activeService} onChange={(e) => handleServiceChange(e.target.value as ServiceGroup)}>
+                  {SERVICE_GROUPS.map((group) => {
+                    const count = PLAYGROUND_ENDPOINTS.filter((ep) => ep.service === group).length;
+                    return <option key={group} value={group}>{group} ({count})</option>;
+                  })}
+                </select>
+              </label>
+              <label className="playground-field">
+                <span>Endpoint</span>
+                <select value={endpointId} onChange={(e) => { clearOutput(); setEndpointId(e.target.value as EndpointId); }}>
+                  {serviceEndpoints.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+                </select>
+              </label>
+            </div>
 
-        {endpointId !== "identity" && endpoint.service !== "Downloader" && (
+            <div className="st-resolved-wrap">
+              <div className="st-resolved-head">
+                <span>Resolved Request URL</span>
+                <div className="st-resolved-badges">
+                  <span className={`ref-format-badge ref-format-${endpoint.format.toLowerCase()}`}>{endpoint.format}</span>
+                  <span className="st-auth-pill">{endpoint.auth ? "BEARER AUTH" : "PUBLIC"}</span>
+                </div>
+              </div>
+              <div className="playground-request-line">
+                <span className="method-chip method-get">GET</span>
+                <code>{builtUrl}</code>
+                <button type="button" className="st-icon-btn" onClick={() => copyText("url", builtUrl)} title="Copy URL" aria-label="Copy URL">
+                  {copied === "url" ? <IconCheck size={13} /> : <IconCopy size={13} />}
+                </button>
+              </div>
+            </div>
+            <p className="playground-hint">{endpoint.hint}</p>
+
+        {endpointId !== "identity" && endpoint.service !== "Downloader" && endpoint.service !== "Komiku" && endpoint.service !== "KomikIndo" && endpoint.service !== "Komikcast" && endpoint.service !== "Mangaku" && (
           <label className="playground-field">
             <span>Language</span>
             <select value={language} onChange={(e) => setLanguage(e.target.value)}>
@@ -562,7 +884,85 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
           </label>
         )}
 
-        {(endpointId === "search" || endpointId === "novelSearch" || endpointId === "dramaboxSearch" || endpointId === "reelshortSearch" || endpointId === "shortmaxSearch" || endpointId === "goodshortSearch" || endpointId === "netshortSearch" || endpointId === "flickreelsSearch" || endpointId === "mydramaSearch" || endpointId === "pinedramaSearch" || endpointId === "catalog" || endpointId === "mydramaCatalog" || endpointId === "pinedramaCatalog") && (
+        {(endpointId === "komikuLatest" || endpointId === "komikuPopular" || endpointId === "komikindoPopular" || endpointId === "komikcastLatest" || endpointId === "komikcastPopular") && (
+          <div className="playground-field-grid">
+            <label className="playground-field">
+              <span>Comic type</span>
+              <select value={komikuType} onChange={(e) => setKomikuType(e.target.value)}>
+                <option value="">All (Manga, Manhwa, Manhua)</option>
+                <option value="manga">Manga</option>
+                <option value="manhwa">Manhwa</option>
+                <option value="manhua">Manhua</option>
+              </select>
+            </label>
+            <label className="playground-field"><span>Page</span><input type="number" min="1" value={dramaboxPage} onChange={(e) => setDramaboxPage(e.target.value)} /></label>
+          </div>
+        )}
+        {endpointId === "komikindoLatest" && (
+          <label className="playground-field"><span>Page</span><input type="number" min="1" value={dramaboxPage} onChange={(e) => setDramaboxPage(e.target.value)} /></label>
+        )}
+        {(endpointId === "komikuGenre" || endpointId === "komikindoGenre") && (
+          <div className="playground-field-grid">
+            <label className="playground-field"><span>Genre slug</span><input value={komikuGenre} onChange={(e) => setKomikuGenre(e.target.value)} placeholder="action" /></label>
+            <label className="playground-field"><span>Page</span><input type="number" min="1" value={dramaboxPage} onChange={(e) => setDramaboxPage(e.target.value)} /></label>
+          </div>
+        )}
+        {endpointId === "komikuManga" && (
+          <label className="playground-field"><span>Manga slug</span><input value={komikuSlug} onChange={(e) => setKomikuSlug(e.target.value)} placeholder="komik-one-piece-indo" /></label>
+        )}
+        {endpointId === "komikuChapter" && (
+          <label className="playground-field"><span>Chapter slug</span><input value={komikuChapterSlug} onChange={(e) => setKomikuChapterSlug(e.target.value)} placeholder="one-piece-chapter-1" /></label>
+        )}
+        {endpointId === "komikindoManga" && (
+          <label className="playground-field"><span>Manga slug</span><input value={komikindoSlug} onChange={(e) => setKomikindoSlug(e.target.value)} placeholder="846048-eleceed" /></label>
+        )}
+        {endpointId === "komikindoChapter" && (
+          <label className="playground-field"><span>Chapter slug</span><input value={komikindoChapterSlug} onChange={(e) => setKomikindoChapterSlug(e.target.value)} placeholder="eleceed-chapter-1" /></label>
+        )}
+        {(endpointId === "komikcastManga" || endpointId === "komikcastChapter") && (
+          <div className="playground-field-grid">
+            <label className="playground-field"><span>Manga slug</span><input value={komikcastSlug} onChange={(e) => setKomikcastSlug(e.target.value)} placeholder="eleceed" /></label>
+            {endpointId === "komikcastChapter" && <label className="playground-field"><span>Chapter</span><input value={komikcastChapter} onChange={(e) => setKomikcastChapter(e.target.value)} placeholder="430.00" /></label>}
+          </div>
+        )}
+        {endpointId === "mangakuLatest" && (
+          <label className="playground-field"><span>Page</span><input type="number" min="1" value={dramaboxPage} onChange={(e) => setDramaboxPage(e.target.value)} /></label>
+        )}
+        {endpointId === "mangakuIndex" && (
+          <div className="playground-field-grid">
+            <label className="playground-field"><span>Letter (a-z or 0)</span><input value={mangakuLetter} onChange={(e) => setMangakuLetter(e.target.value)} maxLength={1} placeholder="a" /></label>
+            <label className="playground-field"><span>Page</span><input type="number" min="1" value={dramaboxPage} onChange={(e) => setDramaboxPage(e.target.value)} /></label>
+          </div>
+        )}
+        {endpointId === "mangakuGenre" && (
+          <div className="playground-field-grid">
+            <label className="playground-field"><span>Genre slug</span><input value={mangakuGenre} onChange={(e) => setMangakuGenre(e.target.value)} placeholder="aksi" /></label>
+            <label className="playground-field"><span>Page</span><input type="number" min="1" value={dramaboxPage} onChange={(e) => setDramaboxPage(e.target.value)} /></label>
+          </div>
+        )}
+        {(endpointId === "mangakuManga" || endpointId === "mangakuChapter") && (
+          <div className="playground-field-grid">
+            <label className="playground-field"><span>Manga slug</span><input value={mangakuSlug} onChange={(e) => setMangakuSlug(e.target.value)} placeholder="the-shamans-blade" /></label>
+            {endpointId === "mangakuChapter" && <label className="playground-field"><span>Chapter</span><input value={mangakuChapter} onChange={(e) => setMangakuChapter(e.target.value)} placeholder="01" /></label>}
+          </div>
+        )}
+        {(endpointId === "mangatoonHot" || endpointId === "mangatoonNew") && (
+          <label className="playground-field"><span>Page</span><input type="number" min="1" value={dramaboxPage} onChange={(e) => setDramaboxPage(e.target.value)} /></label>
+        )}
+        {endpointId === "mangatoonGenre" && (
+          <div className="playground-field-grid">
+            <label className="playground-field"><span>Tag ID</span><input type="number" min="1" value={mangatoonTagId} onChange={(e) => setMangatoonTagId(e.target.value)} placeholder="8" /></label>
+            <label className="playground-field"><span>Page</span><input type="number" min="1" value={dramaboxPage} onChange={(e) => setDramaboxPage(e.target.value)} /></label>
+          </div>
+        )}
+        {(endpointId === "mangatoonComic" || endpointId === "mangatoonEpisode") && (
+          <div className="playground-field-grid">
+            <label className="playground-field"><span>Content ID</span><input value={mangatoonContentId} onChange={(e) => setMangatoonContentId(e.target.value)} placeholder="599376" /></label>
+            {endpointId === "mangatoonEpisode" && <label className="playground-field"><span>Episode ID</span><input value={mangatoonEpisodeId} onChange={(e) => setMangatoonEpisodeId(e.target.value)} placeholder="67515" /></label>}
+          </div>
+        )}
+
+        {(endpointId === "search" || endpointId === "komikuSearch" || endpointId === "komikindoSearch" || endpointId === "komikcastSearch" || endpointId === "mangakuSearch" || endpointId === "mangatoonSearch" || endpointId === "novelSearch" || endpointId === "dramaboxSearch" || endpointId === "reelshortSearch" || endpointId === "shortmaxSearch" || endpointId === "goodshortSearch" || endpointId === "netshortSearch" || endpointId === "flickreelsSearch" || endpointId === "mydramaSearch" || endpointId === "pinedramaSearch" || endpointId === "catalog" || endpointId === "mydramaCatalog" || endpointId === "pinedramaCatalog") && (
           <label className="playground-field">
             <span>{endpointId === "novelSearch" ? "Novel search query (q, optional)" : (endpointId === "catalog" || endpointId === "mydramaCatalog" || endpointId === "pinedramaCatalog") ? "Slug filter (q, optional)" : "Search query (q)"}</span>
             <input value={query} onChange={(e) => setQuery(e.target.value)} maxLength={120} placeholder="Enter search term" />
@@ -655,14 +1055,14 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
         )}
         {endpointId === "directory" && (
           <div className="playground-field-grid">
-            <label className="playground-field"><span>Novel slug or Moonpage contentId</span><input value={bookId} onChange={(e) => setBookId(e.target.value)} /></label>
-            <label className="playground-field"><span>Moonpage p_id (optional)</span><input value={directoryPid} onChange={(e) => setDirectoryPid(e.target.value)} placeholder="460765910682624000" /></label>
+            <label className="playground-field"><span>Novel slug or book_id</span><input value={bookId} onChange={(e) => setBookId(e.target.value)} /></label>
+            <label className="playground-field"><span>Content p_id (optional)</span><input value={directoryPid} onChange={(e) => setDirectoryPid(e.target.value)} placeholder="460765910682624000" /></label>
           </div>
         )}
         {(endpointId === "bookChapters" || endpointId === "bookChapter") && (
           <div className="playground-field-grid">
-            <label className="playground-field"><span>Novel slug or Moonpage contentId</span><input value={moonpageContentId} onChange={(e) => setMoonpageContentId(e.target.value)} /></label>
-            <label className="playground-field"><span>Moonpage p_id (optional for Melolo/GoodNovel)</span><input value={moonpagePid} onChange={(e) => setMoonpagePid(e.target.value)} /></label>
+            <label className="playground-field"><span>Novel slug or book_id</span><input value={moonpageContentId} onChange={(e) => setMoonpageContentId(e.target.value)} /></label>
+            <label className="playground-field"><span>Content p_id (optional)</span><input value={moonpagePid} onChange={(e) => setMoonpagePid(e.target.value)} /></label>
             {endpointId === "bookChapter" && <label className="playground-field"><span>Chapter ID</span><input value={chapterId} onChange={(e) => setChapterId(e.target.value)} /></label>}
           </div>
         )}
@@ -679,96 +1079,213 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
 
         {endpoint.auth && (
           <label className="playground-field">
-            <span>Bearer token <small>Saved for this browser session only</small></span>
+            <span>Bearer Token <small className="st-saved-note"><IconCheck size={11} /> Saved for session</small></span>
             <input type="password" autoComplete="off" spellCheck={false} value={token} onChange={(e) => updateToken(e.target.value)} placeholder="Paste your API credential" />
           </label>
         )}
-
-        <div className="playground-actions">
-          <button type="button" className="button button-primary" onClick={sendRequest} disabled={!ready || loading}>
-            {loading ? "Sending request…" : "Send request"} <span aria-hidden="true">↗</span>
-          </button>
-          {loading && (
-            <button type="button" className="button button-quiet" onClick={cancelRequest}>Cancel</button>
-          )}
-          <button type="button" className="button button-quiet" onClick={() => copyText("curl", curlCommand)}>
-            {copied === "curl" ? "Copied cURL ✓" : "Copy cURL"}
-          </button>
-          <button type="button" className="button button-quiet" onClick={() => { if (videoUrl.startsWith("blob:")) URL.revokeObjectURL(videoUrl); setVideoUrl(""); setHlsUrl(""); setHlsQualities({}); setSubtitleUrl(""); setResult(""); setError(""); setStatus(null); setDuration(null); setResponseBytes(null); setRequestUrl(""); }}>
-            Clear output
-          </button>
-          {!ready && <span className="playground-validation">Enter valid parameters to continue.</span>}
-        </div>
-      </div>
-
-      <div className="playground-response" aria-live="polite">
-        <div className="playground-response-head">
-          <div className="ref-tabs">
-            <button type="button" className={responseTab === "response" ? "active" : undefined} onClick={() => setResponseTab("response")}>
-              Response
-            </button>
-            <button type="button" className={responseTab === "curl" ? "active" : undefined} onClick={() => setResponseTab("curl")}>
-              cURL
-            </button>
           </div>
-          <div className="ref-response-meta">
-            {status !== null && <span className={status >= 200 && status < 300 ? "response-success" : "response-error"}>{status}</span>}
-            {duration !== null && <span>{duration} ms</span>}
-            {responseBytes !== null && <span>{(responseBytes / 1024).toFixed(1)} KB</span>}
-            {responseTab === "response" && result && (
-              <button type="button" className="ref-mini-btn" onClick={() => copyText("json", result)}>
-                {copied === "json" ? "Copied ✓" : "Copy JSON"}
+
+          <div className="st-builder-foot">
+            <div className="playground-actions">
+              <button type="button" className="button button-primary" onClick={sendRequest} disabled={!ready || loading}>
+                <IconPlay size={12} /> {loading ? "Sending…" : "Send Request"}
               </button>
-            )}
-            {responseTab === "curl" && (
-              <button type="button" className="ref-mini-btn" onClick={() => copyText("curl", curlCommand)}>
-                {copied === "curl" ? "Copied ✓" : "Copy cURL"}
+              {loading && (
+                <button type="button" className="button button-quiet" onClick={cancelRequest}>
+                  <IconXCircle size={14} /> Cancel
+                </button>
+              )}
+              <button type="button" className="button button-quiet" onClick={() => copyText("curl", curlCommand)}>
+                {copied === "curl" ? <><IconCheck size={13} /> Copied cURL</> : <><IconCopy size={13} /> Copy cURL</>}
               </button>
-            )}
+              <button type="button" className="st-clear-btn" onClick={clearOutput}>Clear</button>
+            </div>
+            {!ready && <span className="playground-validation">Enter valid parameters to continue.</span>}
           </div>
         </div>
 
-        {responseTab === "curl" ? (
-          <pre className="code-block" style={{ margin: 0, borderRadius: 0, border: "none" }}>{curlCommand}</pre>
-        ) : (
-          <>
-            {requestUrl && <code className="playground-response-url">{requestUrl}</code>}
-            {videoUrl && (
-              <div className="ref-video-wrap">
-                <video controls autoPlay playsInline src={videoUrl} style={{ maxHeight: "460px", maxWidth: "100%", borderRadius: "8px" }} />
+        <div className="st-studio-response" aria-live="polite">
+          <div className="playground-response-head">
+            <div className="ref-response-meta">
+              {status !== null ? (
+                <span className={status >= 200 && status < 300 ? "st-status-ok" : "st-status-err"}>{status} {status >= 200 && status < 300 ? "OK" : "ERR"}</span>
+              ) : (
+                <span className="st-status-idle">READY</span>
+              )}
+              {duration !== null && <span>{duration} ms</span>}
+              {duration !== null && responseBytes !== null && <span aria-hidden="true" style={{ opacity: 0.45 }}>·</span>}
+              {responseBytes !== null && <span>{(responseBytes / 1024).toFixed(1)} KB</span>}
+            </div>
+            <div className="st-resp-controls">
+              <div className="ref-tabs">
+                <button type="button" className={responseTab === "preview" ? "active" : undefined} onClick={() => setResponseTab("preview")}>Preview</button>
+                <button type="button" className={responseTab === "json" ? "active" : undefined} onClick={() => setResponseTab("json")}>JSON</button>
+                <button type="button" className={responseTab === "curl" ? "active" : undefined} onClick={() => setResponseTab("curl")}>cURL</button>
               </div>
-            )}
-            {hlsUrl && (
-              <div className="ref-video-wrap">
-                {Object.keys(hlsQualities).length > 1 && (
-                  <div className="ref-quality-bar">
-                    <span>Quality:</span>
-                    {Object.entries(hlsQualities).map(([label, url]) => (
-                      <button
-                        key={label}
-                        type="button"
-                        className={activeQuality === label ? "active" : undefined}
-                        onClick={() => { setActiveQuality(label); setHlsUrl(url); }}
-                      >
-                        {label}
-                      </button>
-                    ))}
+              {responseTab === "curl" ? (
+                <button type="button" className="ref-mini-btn" onClick={() => copyText("curl", curlCommand)}>
+                  {copied === "curl" ? <><IconCheck size={12} /> Copied</> : <><IconCopy size={12} /> Copy cURL</>}
+                </button>
+              ) : result ? (
+                <button type="button" className="ref-mini-btn" onClick={() => copyText("json", result)}>
+                  {copied === "json" ? <><IconCheck size={12} /> Copied</> : <><IconCopy size={12} /> Copy JSON</>}
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="st-response-body">
+            {responseTab === "curl" ? (
+              <CodeHighlight code={curlCommand} language="curl" />
+            ) : (
+              <>
+                {requestUrl && <code className="playground-response-url">{requestUrl}</code>}
+                {loading && <div className="ref-loading-bar">Fetching live response from API…</div>}
+                {error && <div className="playground-error">{error}</div>}
+
+                {responseTab === "preview" && videoUrl && (
+                  <div className="ref-video-wrap">
+                    <video controls autoPlay playsInline src={videoUrl} style={{ maxHeight: "360px", maxWidth: "100%", borderRadius: "8px" }} />
                   </div>
                 )}
-                <video ref={hlsVideoRef} controls autoPlay playsInline crossOrigin="anonymous" style={{ maxHeight: "460px", maxWidth: "100%", borderRadius: "8px" }}>
-                  {subtitleUrl && <track kind="subtitles" src={subtitleUrl} srcLang={language} label={language.toUpperCase()} default />}
-                </video>
-              </div>
+
+                {responseTab === "preview" && hlsUrl && (
+                  <div className="ref-video-wrap">
+                    {Object.keys(hlsQualities).length > 1 && (
+                      <div className="ref-quality-bar">
+                        <span>Quality:</span>
+                        {Object.entries(hlsQualities).map(([label, url]) => (
+                          <button
+                            key={label}
+                            type="button"
+                            className={activeQuality === label ? "active" : undefined}
+                            onClick={() => { setActiveQuality(label); setHlsUrl(url); }}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <video ref={hlsVideoRef} controls autoPlay playsInline crossOrigin="anonymous" style={{ maxHeight: "360px", maxWidth: "100%", borderRadius: "8px" }}>
+                      {subtitleUrl && <track kind="subtitles" src={subtitleUrl} srcLang={language} label={language.toUpperCase()} default />}
+                    </video>
+                  </div>
+                )}
+
+                {responseTab === "preview" && downloadLinks.length > 0 && (
+                  <div className="st-dl-preview">
+                    <div className="st-preview-subhead">Direct Download Links ({downloadLinks.length})</div>
+                    <div className="st-dl-buttons">
+                      {downloadLinks.slice(0, 6).map((dl, i) => (
+                        <a key={`${dl.url}-${i}`} className="st-dl-btn" href={dl.url} target="_blank" rel="noreferrer">
+                          <IconDownload size={13} /> {dl.label}
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {responseTab === "preview" && comicImages.length > 0 && (
+                  <div className="st-comic-preview">
+                    <div className="st-preview-subhead">Chapter Gallery Preview (showing {Math.min(8, comicImages.length)} of {comicImages.length} pages)</div>
+                    <div className="st-comic-strip">
+                      {comicImages.slice(0, 8).map((img) => (
+                        <a key={img.page} href={img.url} target="_blank" rel="noreferrer" className="st-comic-thumb">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={img.url} alt={`Page ${img.page}`} loading="lazy" />
+                          <span>P.{img.page}</span>
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {responseTab === "preview" && catalogItems.length > 0 && comicImages.length === 0 && !videoUrl && !hlsUrl && (
+                  <div className="st-catalog-preview">
+                    <div className="st-preview-head-row">
+                      <span className="st-preview-subhead">
+                        {catalogItems.length === 1 ? "Item Preview" : `Visual Catalog Preview (${catalogItems.length} items)`}
+                      </span>
+                      <button type="button" className="ref-mini-btn" onClick={() => setResponseTab("json")}>
+                        View Raw JSON
+                      </button>
+                    </div>
+                    {catalogItems.length === 1 ? (
+                      <div className="st-detail-card">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={catalogItems[0].cover} alt={catalogItems[0].title} />
+                        <div className="st-detail-info">
+                          <div className="st-detail-title">{catalogItems[0].title}</div>
+                          <div className="st-detail-badges">
+                            {catalogItems[0].badge && <span className="st-poster-badge">{catalogItems[0].badge}</span>}
+                            {catalogItems[0].meta && <span className="st-poster-meta">{catalogItems[0].meta}</span>}
+                          </div>
+                          {catalogItems[0].description && (
+                            <p className="st-detail-desc">{catalogItems[0].description}</p>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="st-catalog-grid">
+                        {catalogItems.map((item) => (
+                          <div key={`${item.id}-${item.title}`} className="st-poster-card">
+                            <div className="st-poster-img-wrap">
+                              {item.cover ? (
+                                /* eslint-disable-next-line @next/next/no-img-element */
+                                <img src={item.cover} alt={item.title} loading="lazy" />
+                              ) : (
+                                <div className="st-poster-fallback" aria-hidden="true">
+                                  <span>{item.title.slice(0, 2).toUpperCase()}</span>
+                                </div>
+                              )}
+                              {item.badge && <span className="st-poster-corner">{item.badge}</span>}
+                            </div>
+                            <div className="st-poster-body">
+                              <div className="st-poster-title" title={item.title}>{item.title}</div>
+                              {item.meta && <div className="st-poster-sub">{item.meta}</div>}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {result ? (
+                  (responseTab === "json" || (!videoUrl && !hlsUrl && comicImages.length === 0 && downloadLinks.length === 0 && catalogItems.length === 0)) && (
+                    <CodeHighlight code={result} language="json" maxHeight={responseTab === "json" ? "520px" : "420px"} />
+                  )
+                ) : !loading && !error && (
+                  <div className="ref-empty-response">
+                    <div className="st-empty-icon" aria-hidden="true">
+                      <IconPlay size={18} />
+                    </div>
+                    <div className="st-empty-title">Ready to send</div>
+                    <p className="st-empty-sub">
+                      Execute the request or pick a preset below to inspect live JSON, video streams, or comic galleries.
+                    </p>
+                    <button
+                      type="button"
+                      className="button button-primary"
+                      onClick={sendRequest}
+                      disabled={!ready || loading}
+                    >
+                      <IconPlay size={12} /> Run Request
+                    </button>
+                  </div>
+                )}
+              </>
             )}
-            {loading && <div className="ref-loading-bar">Fetching live response from API…</div>}
-            {error && <div className="playground-error">{error}</div>}
-            {result ? (
-              <pre className="code-block" style={{ margin: 0, borderRadius: 0, border: "none", maxHeight: "460px", overflow: "auto" }}>{result}</pre>
-            ) : !loading && !error && (
-              <div className="ref-empty-response">Click <strong>Send request</strong> above to inspect the live response, or switch to the <strong>cURL</strong> tab to copy the command.</div>
-            )}
-          </>
-        )}
+          </div>
+
+          <div className="st-preset-bar">
+            <span className="st-preset-label">Presets:</span>
+            <button type="button" className={endpointId === "dramaboxStream" ? "active" : undefined} onClick={() => applyPreset("dramabox")}>DramaBox MP4</button>
+            <button type="button" className={endpointId === "komikuChapter" ? "active" : undefined} onClick={() => applyPreset("komiku")}>Komiku Gallery</button>
+            <button type="button" className={endpointId === "downloaderSpotify" ? "active" : undefined} onClick={() => applyPreset("spotify")}>Spotify MP3</button>
+            <button type="button" className={endpointId === "book" ? "active" : undefined} onClick={() => applyPreset("novel")}>Melolo Novel</button>
+          </div>
+        </div>
       </div>
     </section>
   );

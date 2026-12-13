@@ -1,18 +1,17 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import {
-  ApiPlayground,
   PLAYGROUND_ENDPOINTS,
   SERVICE_GROUPS,
-  type EndpointId,
   type ServiceGroup,
 } from "./api-playground";
+import { IconArrowRight, IconCheck, IconCopy, IconSearch } from "./icons";
 
 const BASE_URL = "https://api.suraweb.tech";
 
 export function ApiReferenceExplorer() {
-  const [selectedEndpointId, setSelectedEndpointId] = useState<EndpointId>("dramaboxHome");
   const [serviceFilter, setServiceFilter] = useState<"All" | ServiceGroup>("All");
   const [searchTerm, setSearchTerm] = useState("");
   const [copiedKey, setCopiedKey] = useState("");
@@ -36,13 +35,9 @@ export function ApiReferenceExplorer() {
       await navigator.clipboard.writeText(text);
       setCopiedKey(key);
       window.setTimeout(() => setCopiedKey(""), 1500);
-    } catch { /* ignore */ }
-  }
-
-  function handleTry(id: EndpointId) {
-    setSelectedEndpointId(id);
-    const el = document.getElementById("playground");
-    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch {
+      /* ignore */
+    }
   }
 
   return (
@@ -61,30 +56,31 @@ export function ApiReferenceExplorer() {
           <div className="ref-stat-url-row">
             <code>{BASE_URL}</code>
             <button type="button" className="ref-mini-btn" onClick={() => handleCopy("base", BASE_URL)}>
-              {copiedKey === "base" ? "Copied ✓" : "Copy"}
+              {copiedKey === "base" ? <><IconCheck size={12} /> Copied</> : <><IconCopy size={12} /> Copy</>}
             </button>
           </div>
         </div>
       </div>
 
-      <ApiPlayground
-        selectedEndpointId={selectedEndpointId}
-        onSelectEndpointId={setSelectedEndpointId}
-      />
-
       <div className="ref-index-head">
         <div>
           <h2>Endpoint index</h2>
-          <p className="ref-index-sub">Showing <strong>{filteredEndpoints.length}</strong> of {PLAYGROUND_ENDPOINTS.length} endpoints. Click <strong>Try →</strong> on any row to load it directly into the Playground.</p>
+          <p className="ref-index-sub">
+            Showing <strong>{filteredEndpoints.length}</strong> of {PLAYGROUND_ENDPOINTS.length} endpoints. Click{" "}
+            <strong>Try →</strong> on any row to open it directly in the dedicated{" "}
+            <Link href="/docs/playground">API Playground</Link>.
+          </p>
         </div>
-        <input
-          className="ref-search-input"
-          type="search"
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          placeholder="Filter by path, service, or description…"
-          aria-label="Filter endpoints"
-        />
+        <div className="st-search-box">
+          <IconSearch size={14} />
+          <input
+            type="search"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Filter by path, service, or description…"
+            aria-label="Filter endpoints"
+          />
+        </div>
       </div>
 
       <div className="ref-filter-pills" role="tablist" aria-label="Filter by service">
@@ -124,15 +120,15 @@ export function ApiReferenceExplorer() {
                   aria-label={`Copy ${ep.path}`}
                   onClick={() => handleCopy(ep.id, ep.path)}
                 >
-                  {copiedKey === ep.id ? "✓" : "Copy"}
+                  {copiedKey === ep.id ? <><IconCheck size={12} /> Copied</> : <><IconCopy size={12} /> Copy</>}
                 </button>
               </div>
               <div className="ref-endpoint-actions">
                 <span className="ref-service-tag">{ep.service}</span>
                 <span className={`ref-format-badge ref-format-${ep.format.toLowerCase()}`}>{ep.format}</span>
-                <button type="button" className="ref-try-btn" onClick={() => handleTry(ep.id)}>
-                  Try →
-                </button>
+                <Link className="ref-try-btn" href={`/docs/playground?endpoint=${encodeURIComponent(ep.id)}`}>
+                  Try <IconArrowRight size={12} />
+                </Link>
               </div>
             </div>
             <p className="ref-endpoint-desc">{ep.hint}</p>

@@ -1,57 +1,89 @@
 import type { Metadata } from "next";
-import { DocsSidebar } from "../../../components/docs-sidebar";
+import { DocsPage, DocsBody, DocsTitle, DocsDescription } from "fumadocs-ui/page";
+import { Callout } from "fumadocs-ui/components/callout";
+import { Cards, Card } from "fumadocs-ui/components/card";
+import { CodeBlock } from "../../../components/code-block";
 
 export const metadata: Metadata = {
-  title: "Getting started",
+  title: "Getting Started",
   description: "Make your first authenticated request to Lightweight API.",
 };
 
 const baseUrl = "https://api.suraweb.tech";
 
+const toc = [
+  { title: "1. API Base URL", url: "#base-url", depth: 2 },
+  { title: "2. Authentication", url: "#authentication", depth: 2 },
+  { title: "3. Your First Request", url: "#first-request", depth: 2 },
+  { title: "4. Search a Service Catalog", url: "#search", depth: 2 },
+  { title: "5. Status Codes", url: "#status-codes", depth: 2 },
+];
+
 export default function GettingStartedPage() {
   return (
-    <main className="docs-page">
-      <div className="container docs-shell">
-        <DocsSidebar />
-        <article className="docs-content">
-          <div className="eyebrow">DOCUMENTATION / GETTING STARTED</div>
-          <h1>Make your first request.</h1>
-          <p className="docs-lead">Use the API base URL, include your Bearer credential, and call a service endpoint. This guide is written for API consumers—not for deploying the platform source code.</p>
-          <h2>1. API base URL</h2>
-          <div className="docs-inline-value"><span>Production</span><code>{baseUrl}</code></div>
-          <p>All service endpoints are versioned under <code>/api/v1</code>. For example, the Melolo search endpoint is <code>/api/v1/melolo/search</code>.</p>
-          <h2>2. Authentication</h2>
-          <p>Protected endpoints expect a Bearer credential in the HTTP Authorization header.</p>
-          <pre className="code-block">{`Authorization: Bearer YOUR_API_TOKEN`}</pre>
-          <div className="docs-callout docs-callout-info"><strong>Get a consumer API key</strong><span>When API-key enforcement is enabled, request a managed key from the administrator through Admin → API Security. The key secret is shown only once after creation or rotation. Never use or share the private administrator bootstrap token with API consumers.</span></div>
-          <h2>3. Your first request</h2>
-          <p>Check the API identity endpoint. It does not require authentication.</p>
-          <pre className="code-block">{`curl -i ${baseUrl}/api/v1`}</pre>
-          <p>Then request Melolo genres using an authorized service credential:</p>
-          <pre className="code-block">{`curl -i \\
+    <DocsPage toc={toc}>
+      <DocsTitle>Getting Started</DocsTitle>
+      <DocsDescription>
+        Use the API base URL, include your Bearer credential, and call any v1 service endpoint in under a minute.
+      </DocsDescription>
+      <DocsBody>
+        <h2 id="base-url">1. API Base URL</h2>
+        <div className="docs-inline-value">
+          <span>Production</span>
+          <code>{baseUrl}</code>
+        </div>
+        <p>
+          All service endpoints are versioned under <code>/api/v1</code>. For example, the Melolo search endpoint is{" "}
+          <code>/api/v1/melolo/search</code>.
+        </p>
+
+        <h2 id="authentication">2. Authentication</h2>
+        <p>Protected endpoints expect a Bearer credential in the HTTP Authorization header.</p>
+        <CodeBlock title="HTTP Header">{`Authorization: Bearer YOUR_API_TOKEN`}</CodeBlock>
+        <Callout title="Keep your API key private">
+          Store your Bearer key in server-side environment variables and never expose live tokens in client-side browser bundles or public repositories.
+        </Callout>
+
+        <h2 id="first-request">3. Your First Request</h2>
+        <p>Check the public API identity endpoint (no authentication required):</p>
+        <CodeBlock title="cURL · Health / Identity">{`curl -i ${baseUrl}/api/v1`}</CodeBlock>
+        <p>Then request Melolo genres using an authorized Bearer token:</p>
+        <CodeBlock title="cURL · Authenticated Request">{`curl -i \\
   -H "Authorization: Bearer YOUR_API_TOKEN" \\
   -H "Accept: application/json" \\
-  ${baseUrl}/api/v1/melolo/genres?language=id`}</pre>
-          <h2>4. Search a service catalog</h2>
-          <pre className="code-block">{`curl -G "${baseUrl}/api/v1/melolo/search" \\
+  "${baseUrl}/api/v1/melolo/genres?language=id"`}</CodeBlock>
+
+        <h2 id="search">4. Search a Service Catalog</h2>
+        <CodeBlock title="cURL · Search Catalog">{`curl -G "${baseUrl}/api/v1/melolo/search" \\
   -H "Authorization: Bearer YOUR_API_TOKEN" \\
   -H "Accept: application/json" \\
   --data-urlencode "q=drama" \\
   --data-urlencode "limit=10" \\
-  --data-urlencode "offset=0"`}</pre>
-          <h2>5. Handle responses</h2>
-          <div className="docs-status-list">
-            <div><code>200</code><span>Request succeeded.</span></div>
-            <div><code>400</code><span>Invalid query, identifier or request parameter.</span></div>
-            <div><code>401</code><span>Missing or invalid Bearer credential.</span></div>
-            <div><code>404</code><span>Requested series, episode or content was not found.</span></div>
-            <div><code>416</code><span>Requested video byte range is not satisfiable.</span></div>
-            <div><code>502</code><span>Upstream content service failed or returned an invalid response.</span></div>
-          </div>
-          <h2>Next step</h2>
-          <a className="docs-next-link" href="/docs/services/melolo/"><span><small>SERVICE GUIDE</small><strong>Explore the Melolo API</strong><span>Endpoints, parameters, streaming and examples.</span></span><b>→</b></a>
-        </article>
-      </div>
-    </main>
+  --data-urlencode "offset=0"`}</CodeBlock>
+
+        <h2 id="status-codes">5. Status Codes</h2>
+        <div className="docs-status-list">
+          <div><code>200</code><span>Request succeeded.</span></div>
+          <div><code>400</code><span>Invalid query, identifier, or request parameter.</span></div>
+          <div><code>401</code><span>Missing or invalid Bearer credential.</span></div>
+          <div><code>404</code><span>Requested series, episode, or content was not found.</span></div>
+          <div><code>416</code><span>Requested video byte range is not satisfiable.</span></div>
+          <div><code>502</code><span>Content gateway returned an invalid or unavailable response.</span></div>
+        </div>
+
+        <Cards>
+          <Card
+            title="Explore Drama & Novel Services"
+            description="Browse endpoints, language options, and streaming formats across all 9 Drama services."
+            href="/docs/services/melolo"
+          />
+          <Card
+            title="Open API Playground"
+            description="Send live requests and inspect JSON, video streams, and comic galleries directly in your browser."
+            href="/docs/playground"
+          />
+        </Cards>
+      </DocsBody>
+    </DocsPage>
   );
 }

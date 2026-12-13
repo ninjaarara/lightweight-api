@@ -1,68 +1,80 @@
 import type { Metadata } from "next";
-import { DocsSidebar } from "../../../../components/docs-sidebar";
+import { DocsPage, DocsBody, DocsTitle, DocsDescription } from "fumadocs-ui/page";
+import { Cards, Card } from "fumadocs-ui/components/card";
+import { CodeBlock } from "../../../../components/code-block";
 
 export const metadata: Metadata = {
   title: "PineDrama API",
-  description: "PineDrama API documentation for popular & latest feeds, catalog search, series metadata and public MP4 streams.",
+  description: "PineDrama API documentation for popular & latest feeds, catalog search, series metadata, and MP4 streams.",
 };
 
-function Code({ children }: { children: string }) {
-  return <pre className="code-block">{children}</pre>;
-}
+const toc = [
+  { title: "Feeds, Catalog & Search", url: "#feeds", depth: 2 },
+  { title: "Series & Episode Streams", url: "#series", depth: 2 },
+  { title: "Example Response", url: "#example-response", depth: 2 },
+];
 
 export default function PineDramaDocsPage() {
   return (
-    <main className="docs-page">
-      <div className="container docs-shell">
-        <DocsSidebar />
-        <article className="docs-content">
-          <div className="eyebrow">SERVICES / CONTENT / API V1</div>
-          <div className="docs-title-row"><h1>PineDrama API.</h1><span className="service-status"><i />Integrated</span></div>
-          <p className="docs-lead">A content integration for discovering Pine Dramas (pine-dramas.com) short dramas, browsing Most Popular and New Release feeds, searching 440+ titles, and playing public MP4 preview episodes.</p>
-          <div className="docs-service-summary">
-            <div><small>BASE URL</small><strong>https://api.suraweb.tech</strong></div>
-            <div><small>API PREFIX</small><strong>/api/v1/pinedrama</strong></div>
-            <div><small>FORMAT</small><strong>JSON + MP4</strong></div>
-          </div>
-          <div className="docs-callout docs-callout-warning"><strong>Unofficial integration</strong><span>This service reads public sitemap and SSR pages from pine-dramas.com. It only exposes publicly available preview MP4 streams and does not bypass subscriptions, login or paywalls.</span></div>
-          <h2 id="feeds">Feeds, catalog & search</h2>
-          <div className="docs-endpoint-card">
-            <div className="docs-endpoint-heading"><span className="method-chip method-get">GET</span><code>/api/v1/pinedrama/populer</code></div>
-            <p>Retrieve Most Popular short dramas from the Pine Dramas homepage with poster and <code>series_endpoint</code>.</p>
-            <Code>{`curl -G "https://api.suraweb.tech/api/v1/pinedrama/populer" \\
+    <DocsPage toc={toc}>
+      <DocsTitle>PineDrama API</DocsTitle>
+      <DocsDescription>
+        Browse Most Popular and New Release PineDrama feeds, search 440+ titles, inspect episode lists, and play direct MP4 streams.
+      </DocsDescription>
+      <DocsBody>
+        <div className="docs-service-summary">
+          <div><small>CATEGORY</small><strong>Short Drama</strong></div>
+          <div><small>API PREFIX</small><strong>/api/v1/pinedrama</strong></div>
+          <div><small>FORMAT</small><strong>JSON + MP4</strong></div>
+        </div>
+
+        <h2 id="feeds">Feeds, Catalog &amp; Search</h2>
+        <div className="docs-endpoint-card">
+          <div className="docs-endpoint-heading"><span className="method-chip method-get">GET</span><code>/api/v1/pinedrama/populer</code></div>
+          <p>Retrieve Most Popular short dramas with poster and <code>series_endpoint</code> (alias: <code>/trending</code>, <code>/foryou</code>).</p>
+          <CodeBlock title="cURL">{`curl -G "https://api.suraweb.tech/api/v1/pinedrama/populer" \\
   -H "Authorization: Bearer YOUR_API_TOKEN" \\
-  --data-urlencode "limit=20"`}</Code>
-          </div>
-          <div className="docs-endpoint-card">
-            <div className="docs-endpoint-heading"><span className="method-chip method-get">GET</span><code>/api/v1/pinedrama/latest</code></div>
-            <p>Retrieve New Release short dramas from the Pine Dramas homepage.</p>
-          </div>
-          <div className="docs-endpoint-card">
-            <div className="docs-endpoint-heading"><span className="method-chip method-get">GET</span><code>/api/v1/pinedrama/search</code></div>
-            <p>Search 440+ Pine Dramas titles and slugs by keyword (<code>q</code> required, <code>offset</code>, <code>limit</code>).</p>
-            <Code>{`curl -G "https://api.suraweb.tech/api/v1/pinedrama/search" \\
+  --data-urlencode "limit=20"`}</CodeBlock>
+        </div>
+
+        <div className="docs-endpoint-card">
+          <div className="docs-endpoint-heading"><span className="method-chip method-get">GET</span><code>/api/v1/pinedrama/latest</code></div>
+          <p>Retrieve newest short drama releases.</p>
+        </div>
+
+        <div className="docs-endpoint-card">
+          <div className="docs-endpoint-heading"><span className="method-chip method-get">GET</span><code>/api/v1/pinedrama/search</code></div>
+          <p>Search 440+ titles by keyword (<code>q</code> required, optional <code>offset</code>, <code>limit</code>).</p>
+          <CodeBlock title="cURL">{`curl -G "https://api.suraweb.tech/api/v1/pinedrama/search" \\
   -H "Authorization: Bearer YOUR_API_TOKEN" \\
   --data-urlencode "q=billionaire" \\
-  --data-urlencode "limit=10"`}</Code>
-          </div>
-          <div className="docs-endpoint-card">
-            <div className="docs-endpoint-heading"><span className="method-chip method-get">GET</span><code>/api/v1/pinedrama/catalog</code></div>
-            <p>Browse all 440+ Pine Dramas entries from the public sitemap with poster URLs and pagination.</p>
-          </div>
-          <h2 id="series">Series & episodes</h2>
-          <div className="docs-endpoint-card">
-            <div className="docs-endpoint-heading"><span className="method-chip method-get">GET</span><code>/api/v1/pinedrama/series/{'{slug}'}</code></div>
-            <p>Retrieve drama title, synopsis, poster, total episode count, and episode list with direct <code>video_url</code> for public preview episodes.</p>
-            <Code>{`curl -H "Authorization: Bearer YOUR_API_TOKEN" \\
-  "https://api.suraweb.tech/api/v1/pinedrama/series/from-cast-off-heiress-to-the-billionaire-s-bride-31001906135"`}</Code>
-          </div>
-          <h2 id="stream">Episode stream</h2>
-          <div className="docs-endpoint-card">
-            <div className="docs-endpoint-heading"><span className="method-chip method-get">GET</span><code>/api/v1/pinedrama/series/{'{slug}'}/episodes/{'{episode}'}/stream</code></div>
-            <p>Returns the direct public MP4 <code>video_url</code> for a playable preview episode. Plays directly inside the API Playground.</p>
-          </div>
-        </article>
-      </div>
-    </main>
+  --data-urlencode "limit=10"`}</CodeBlock>
+        </div>
+
+        <h2 id="series">Series &amp; Episode Streams</h2>
+        <div className="docs-endpoint-card">
+          <div className="docs-endpoint-heading"><span className="method-chip method-get">GET</span><code>/api/v1/pinedrama/series/&#123;slug&#125;</code></div>
+          <p>Retrieve drama title, synopsis, poster, total episode count, and episode list with direct <code>video_url</code>.</p>
+        </div>
+
+        <div className="docs-endpoint-card">
+          <div className="docs-endpoint-heading"><span className="method-chip method-get">GET</span><code>/api/v1/pinedrama/series/&#123;slug&#125;/episodes/&#123;episode&#125;/stream</code></div>
+          <p>Returns the direct MP4 <code>video_url</code> for a playable episode.</p>
+        </div>
+
+        <h2 id="example-response">Example Response</h2>
+        <CodeBlock title="JSON · 200 OK" lang="json">{`{
+  "service": "pinedrama",
+  "title": "The Billionaire's Bride",
+  "episode_count": 75,
+  "video_url": "https://cdn.suraweb.tech/pinedrama/ep1.mp4"
+}`}</CodeBlock>
+
+        <Cards>
+          <Card title="Open API Playground" description="Test PineDrama search and MP4 playback live." href="/docs/playground" />
+          <Card title="API Reference" description="Browse all public /api/v1/* endpoints." href="/docs/api-reference" />
+        </Cards>
+      </DocsBody>
+    </DocsPage>
   );
 }

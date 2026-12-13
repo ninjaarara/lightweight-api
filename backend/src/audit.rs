@@ -17,7 +17,7 @@ pub(crate) async fn record_audit_tx(
     metadata: Value,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "INSERT INTO app.admin_audit_events (admin_id, event_type, metadata) VALUES ($1, $2, $3)",
+        "INSERT INTO ops.admin_audit_events (admin_id, event_type, metadata) VALUES ($1, $2, $3)",
     )
     .bind(audit_actor(headers))
     .bind(event_type)

@@ -19,7 +19,7 @@ use std::{
     time::{Duration, Instant},
 };
 use subtle::ConstantTimeEq;
-use tower_http::{limit::RequestBodyLimitLayer, trace::TraceLayer};
+use tower_http::{cors::{CorsLayer, Any}, limit::RequestBodyLimitLayer, trace::TraceLayer};
 use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
@@ -30,10 +30,16 @@ mod downloader;
 mod dramabox;
 mod flickreels;
 mod goodshort;
+mod komikcast;
+mod komikindo;
+mod komiku;
+mod mangaku;
+mod mangatoon;
 mod melolo;
 mod mydrama;
 mod netshort;
 mod pinedrama;
+mod portal;
 mod reelshort;
 mod repositories;
 mod resources;
@@ -197,7 +203,7 @@ async fn require_internal_admin(
         || request.method() == Method::OPTIONS
     {
         sqlx::query_scalar::<_, Uuid>(
-            "SELECT admin_id FROM app.admin_sessions WHERE token_hash=$1 AND expires_at > now()",
+            "SELECT admin_id FROM ops.admin_sessions WHERE token_hash=$1 AND expires_at > now()",
         )
         .bind(&session_hash)
         .fetch_optional(&state.db)
@@ -227,7 +233,7 @@ async fn require_internal_admin(
             return err(StatusCode::FORBIDDEN, "csrf validation failed").into_response();
         }
         let csrf_hash = auth::digest(&csrf_cookie);
-        sqlx::query_scalar::<_, Uuid>("SELECT admin_id FROM app.admin_sessions WHERE token_hash=$1 AND csrf_hash=$2 AND expires_at > now()")
+        sqlx::query_scalar::<_, Uuid>("SELECT admin_id FROM ops.admin_sessions WHERE token_hash=$1 AND csrf_hash=$2 AND expires_at > now()")
             .bind(&session_hash).bind(&csrf_hash).fetch_optional(&state.db).await
     };
     match admin_id {
@@ -312,6 +318,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
     sqlx::migrate!("../database/migrations").run(&db).await?;
     auth::provision_bootstrap_admin(&db).await?;
+    portal::provision_bootstrap_portal_admin(&db).await?;
     let admin_token = Arc::new(admin_token);
     let app_metrics = AppMetrics::new()?;
     let state = AppState {
@@ -337,6 +344,33 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .filter(|v| !v.is_empty())
         .or_else(|| Some(melolo::DEFAULT_MOONPAGE_SCRAPER_URL.to_owned()));
 
+    let portal_state = portal::PortalState {
+        db: state.db.clone(),
+        cookie_secure: state.cookie_secure,
+        limiter: portal::UsageLimiter::new(),
+    };
+
+    let cors = CorsLayer::new()
+        .allow_origin([
+            "http://localhost:3000".parse::<axum::http::HeaderValue>().unwrap(),
+            "http://localhost:3001".parse::<axum::http::HeaderValue>().unwrap(),
+        ])
+        .allow_methods([
+            axum::http::Method::GET,
+            axum::http::Method::POST,
+            axum::http::Method::PUT,
+            axum::http::Method::PATCH,
+            axum::http::Method::DELETE,
+            axum::http::Method::OPTIONS,
+        ])
+        .allow_headers([
+            axum::http::HeaderName::from_static("content-type"),
+            axum::http::HeaderName::from_static("authorization"),
+            axum::http::HeaderName::from_static("x-csrf-token"),
+            axum::http::HeaderName::from_static("x-request-id"),
+        ])
+        .allow_credentials(true);
+
     let public_app = Router::new()
         .route("/health", get(resources::health))
         .route("/ready", get(resources::ready))
@@ -358,6 +392,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .merge(netshort::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
         .merge(flickreels::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
         .merge(downloader::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
+        .merge(komiku::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
+        .merge(komikindo::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
+        .merge(komikcast::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
+        .merge(mangaku::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
+        .merge(mangatoon::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
+        .merge(portal::router(portal_state.clone()))
+        .layer(middleware::from_fn_with_state(
+            portal_state,
+            portal::enforce_user_rate_limit,
+        ))
         .layer(RequestBodyLimitLayer::new(1024 * 1024))
         .layer(TraceLayer::new_for_http().make_span_with(|request: &Request| {
             let route = request.extensions().get::<MatchedPath>().map(|matched| matched.as_str()).unwrap_or("unmatched");
@@ -367,7 +411,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
           .on_response(|response: &Response, latency: Duration, _span: &tracing::Span| {
               tracing::info!(status = %response.status(), latency_ms = latency.as_millis(), "request completed");
           }))
-        .layer(middleware::from_fn_with_state(public_metrics, track_http_metrics));
+        .layer(middleware::from_fn_with_state(public_metrics, track_http_metrics))
+        .layer(cors);
 
     let internal_auth = Router::new()
         .route("/internal/admin/v1/auth/login", post(auth::login))

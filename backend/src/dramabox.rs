@@ -98,8 +98,8 @@ async fn check_auth(
     }
     let hash = crate::auth::digest(token);
     let valid = sqlx::query_scalar::<_, bool>(
-        "WITH k AS (SELECT id, last_used_at FROM app.api_keys WHERE key_hash=$1 AND status='enabled'), \
-         touched AS (UPDATE app.api_keys a SET last_used_at=now() FROM k \
+        "WITH k AS (SELECT id, last_used_at FROM identity.api_keys WHERE key_hash=$1 AND status='enabled'), \
+         touched AS (UPDATE identity.api_keys a SET last_used_at=now() FROM k \
                      WHERE a.id=k.id AND a.status='enabled' \
                        AND (k.last_used_at IS NULL OR k.last_used_at < now() - interval '60 seconds') \
                      RETURNING a.id) \

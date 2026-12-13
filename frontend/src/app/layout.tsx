@@ -1,18 +1,26 @@
 import type { Metadata } from "next";
-import { Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
+import { Geist, Geist_Mono, Noto_Serif_Display } from "next/font/google";
+import { RootProvider } from "fumadocs-ui/provider";
 import "./globals.css";
-import { SiteHeader } from "../components/site-header";
-import { SiteFooter } from "../components/site-footer";
+import { AppShell } from "../components/app-shell";
 
-const fontSans = Plus_Jakarta_Sans({
+const fontSans = Geist({
   subsets: ["latin"],
   variable: "--font-sans",
   display: "swap",
 });
 
-const fontMono = JetBrains_Mono({
+const fontMono = Geist_Mono({
   subsets: ["latin"],
   variable: "--font-mono",
+  display: "swap",
+});
+
+const fontSerif = Noto_Serif_Display({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  style: ["normal", "italic"],
+  variable: "--font-serif",
   display: "swap",
 });
 
@@ -22,7 +30,7 @@ export const metadata: Metadata = {
     template: "%s · Lightweight API",
   },
   description:
-    "Explore and integrate Lightweight API services through a unified, versioned REST API. Start with the Melolo content API.",
+    "One unified, versioned REST API for 9 short-drama platforms, 5 Indonesian comic & manga catalogs, web novels, and a 19-platform universal downloader.",
   applicationName: "Lightweight API",
 };
 
@@ -30,13 +38,15 @@ export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${fontSans.variable} ${fontMono.variable}`} suppressHydrationWarning>
-      <body>
-        <div className="site-shell">
-          <SiteHeader />
-          {children}
-          <SiteFooter />
-        </div>
+    <html
+      lang="en"
+      className={`${fontSans.variable} ${fontMono.variable} ${fontSerif.variable}`}
+      suppressHydrationWarning
+    >
+      <body className="flex min-h-screen flex-col">
+        <RootProvider>
+          <AppShell>{children}</AppShell>
+        </RootProvider>
       </body>
     </html>
   );

@@ -202,7 +202,7 @@ pub(super) async fn admin_overview(
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
     require_admin(&headers, &s)?;
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM app.resources")
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM ops.resources")
         .fetch_one(&s.db)
         .await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
@@ -428,7 +428,7 @@ pub(super) async fn admin_audit(
 ) -> ApiResult<Json<Vec<Value>>> {
     require_admin(&headers, &s)?;
     let limit = p.limit.unwrap_or(50).clamp(1, 100);
-    let rows = sqlx::query("SELECT jsonb_build_object('id', e.id, 'event_type', e.event_type, 'created_at', e.created_at, 'username', u.username, 'metadata', e.metadata) AS item FROM app.admin_audit_events e LEFT JOIN app.admin_users u ON u.id=e.admin_id ORDER BY e.created_at DESC, e.id DESC LIMIT $1")
+    let rows = sqlx::query("SELECT jsonb_build_object('id', e.id, 'event_type', e.event_type, 'created_at', e.created_at, 'username', u.username, 'metadata', e.metadata) AS item FROM ops.admin_audit_events e LEFT JOIN ops.admin_users u ON u.id=e.admin_id ORDER BY e.created_at DESC, e.id DESC LIMIT $1")
         .bind(limit).fetch_all(&s.db).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "audit query failed"))?;
     Ok(Json(
         rows.into_iter()
