@@ -44,7 +44,7 @@ export default function Home() {
               {/* Left Editorial Print */}
               <div className="flex flex-col items-start">
                 <h1
-                  className="font-serif text-[2.85rem] font-semibold leading-[1.06] tracking-[-0.02em] sm:text-[3.35rem] lg:text-[3.6rem]"
+                  className="font-serif text-[2.4rem] font-semibold leading-[1.06] tracking-[-0.02em] sm:text-[3rem] lg:text-[3.25rem]"
                   style={{ color: "var(--ink)" }}
                 >
                   Build better

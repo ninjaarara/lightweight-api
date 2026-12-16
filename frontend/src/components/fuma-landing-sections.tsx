@@ -100,7 +100,7 @@ Cache-Control: public, max-age=3600`,
     latency: "12ms",
     summary:
       "Managed PostgreSQL API key issuance, instant token rotation, per-route rate limits, and administrator audit logs inside the Console.",
-    href: "/admin",
+    href: "/dashboard/admin",
     payload: `{
   "key_prefix": "lw_live_9a4f...",
   "status": "active",

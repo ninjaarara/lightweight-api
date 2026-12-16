@@ -93,7 +93,10 @@ export async function backendAdminRequest(
   path: string,
   method: string,
 ): Promise<NextResponse> {
-  if (!cookieValue(request, SESSION_COOKIE)) return unauthorized();
+  // Control-plane session OR dashboard (portal) session for admins.
+  if (!cookieValue(request, SESSION_COOKIE) && !cookieValue(request, "lapi_user_session")) {
+    return unauthorized();
+  }
 
   const isRead = method === "GET" || method === "HEAD";
   if (!isRead) {

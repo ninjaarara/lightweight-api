@@ -35,6 +35,8 @@ mod komikindo;
 mod komiku;
 mod mangaku;
 mod mangatoon;
+mod media;
+mod mailer;
 mod melolo;
 mod mydrama;
 mod netshort;
@@ -46,12 +48,137 @@ mod resources;
 mod services;
 mod shortmax;
 
+/// Lightweight in-process traffic accounting: unique visitors (rolling 24h),
+/// total requests and bytes served since process start. Opsi A — realtime,
+/// tanpa Cloudflare API.
+#[derive(Default)]
+pub(crate) struct TrafficStats {
+    inner: std::sync::Mutex<TrafficInner>,
+    bytes_since_start: std::sync::atomic::AtomicU64,
+}
+
+#[derive(Default)]
+struct TrafficInner {
+    /// client IP → last-seen instant (rolling 24h unique visitors)
+    visitors: std::collections::HashMap<String, std::time::Instant>,
+    /// hourly unique-visitor buckets, newest last (rolling 24h, 24 buckets)
+    hourly: std::collections::VecDeque<(u64 /*hour epoch*/, std::collections::HashSet<String>)>,
+    /// hourly series (oldest first, max 24): hour-epoch → counter
+    hourly_requests: std::collections::VecDeque<(u64, u64)>,
+    hourly_bytes: std::collections::VecDeque<(u64, u64)>,
+    requests_since_start: u64,
+    last_prune: Option<std::time::Instant>,
+}
+
+/// Append `add` to the bucket for `hour`, filling gaps with zeros, capping len.
+fn hourly_bump(vdq: &mut std::collections::VecDeque<(u64, u64)>, hour: u64, add: u64) {
+    match vdq.back_mut() {
+        Some((h, _)) if *h == hour => {
+            vdq.back_mut().unwrap().1 += add;
+        }
+        _ => {
+            if let Some((last_h, _)) = vdq.back().copied() {
+                for missing in (last_h + 1)..hour {
+                    vdq.push_back((missing, 0));
+                }
+            }
+            vdq.push_back((hour, add));
+        }
+    }
+    while vdq.len() > 24 {
+        vdq.pop_front();
+    }
+}
+
+impl TrafficStats {
+    fn new() -> Self {
+        Self::default()
+    }
+
+    pub(crate) fn record(&self, ip: Option<&str>) {
+        let mut inner = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        inner.requests_since_start += 1;
+        let hour = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs()
+            / 3600;
+        hourly_bump(&mut inner.hourly_requests, hour, 1);
+        if let Some(ip) = ip.filter(|v| !v.is_empty()) {
+            let now = std::time::Instant::now();
+            inner.visitors.entry(ip.to_string()).or_insert(now);
+            let hourly = &mut inner.hourly;
+            match hourly.back() {
+                Some((h, _)) if *h == hour => {}
+                _ => hourly.push_back((hour, std::collections::HashSet::new())),
+            }
+            if hourly.len() > 24 {
+                hourly.pop_front();
+            }
+            if let Some((_, set)) = hourly.back_mut() {
+                set.insert(ip.to_string());
+            }
+            // Prune at most every 5 minutes.
+            let prune = match inner.last_prune {
+                Some(t) => now.duration_since(t).as_secs() >= 300,
+                None => true,
+            };
+            if prune {
+                inner.last_prune = Some(now);
+                inner
+                    .visitors
+                    .retain(|_, seen| now.duration_since(*seen).as_secs() < 86_400);
+            }
+        }
+    }
+
+    pub(crate) fn count_bytes(&self, n: u64) {
+        if n > 0 {
+            self.bytes_since_start
+                .fetch_add(n, std::sync::atomic::Ordering::Relaxed);
+            let hour = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs()
+                / 3600;
+            let mut inner = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+            hourly_bump(&mut inner.hourly_bytes, hour, n);
+        }
+    }
+
+    pub(crate) fn snapshot(&self) -> serde_json::Value {
+        let inner = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        let now = std::time::Instant::now();
+        let unique_24h = inner
+            .visitors
+            .values()
+            .filter(|seen| now.duration_since(**seen).as_secs() < 86_400)
+            .count();
+        let hourly: Vec<u64> = inner
+            .hourly
+            .iter()
+            .map(|(_, set)| set.len() as u64)
+            .collect();
+        let hourly_requests: Vec<u64> = inner.hourly_requests.iter().map(|(_, v)| *v).collect();
+        let hourly_bytes: Vec<u64> = inner.hourly_bytes.iter().map(|(_, v)| *v).collect();
+        serde_json::json!({
+            "unique_visitors_24h": unique_24h,
+            "requests_since_start": inner.requests_since_start,
+            "bytes_since_start": self.bytes_since_start.load(std::sync::atomic::Ordering::Relaxed),
+            "visitors_hourly": hourly,
+            "requests_hourly": hourly_requests,
+            "bytes_hourly": hourly_bytes,
+        })
+    }
+}
+
 #[derive(Clone)]
 struct AppMetrics {
     registry: Registry,
     requests: IntCounterVec,
     duration: HistogramVec,
     in_flight: IntGauge,
+    traffic: std::sync::Arc<TrafficStats>,
 }
 
 impl AppMetrics {
@@ -89,6 +216,7 @@ impl AppMetrics {
             requests,
             duration,
             in_flight,
+            traffic: std::sync::Arc::new(TrafficStats::new()),
         })
     }
 }
@@ -117,11 +245,44 @@ async fn track_http_metrics(
         .get::<MatchedPath>()
         .map(|matched| matched.as_str().to_owned())
         .unwrap_or_else(|| "unmatched".to_owned());
+    let client_ip = request
+        .headers()
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(',').next())
+        .map(|v| v.trim().to_owned());
     metrics.in_flight.inc();
     let _in_flight = InFlightGuard(metrics.in_flight.clone());
     let started = Instant::now();
     let response = next.run(request).await;
     let status = response.status().as_u16().to_string();
+    let bytes = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let counter = bytes.clone();
+    let traffic = metrics.traffic.clone();
+    let (mut parts, body) = response.into_parts();
+    let body = {
+        use http_body_util::BodyExt;
+        let counted = body.map_frame(move |frame| {
+            if frame.data_ref().is_some() {
+                let n = frame.data_ref().map(|d| d.len()).unwrap_or(0) as u64;
+                counter.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
+                traffic.count_bytes(n);
+            }
+            frame
+        });
+        axum::body::Body::new(counted)
+    };
+    let response = http::Response::from_parts(parts, body);
+    // Only count external API traffic: skip loopback/internal callers
+    // (Prometheus health checks, frontend BFF localhost calls) so the
+    // dashboard reflects real user requests.
+    let is_internal = client_ip
+        .as_deref()
+        .map(|ip| ip.is_empty() || ip == "127.0.0.1" || ip == "::1")
+        .unwrap_or(true);
+    if !is_internal {
+        metrics.traffic.record(client_ip.as_deref());
+    }
     metrics
         .requests
         .with_label_values(&[&method, &route, &status])
@@ -194,9 +355,27 @@ async fn require_internal_admin(
                 (name == "lapi_session").then(|| value.to_owned())
             })
         });
-    let Some(session) = session else {
+    if session.is_none() {
+        // No control-plane cookie — try the portal-session admin fallback.
+        if let Some((admin_id, portal_hash)) =
+            portal_admin_identity(&state, request.method(), headers).await
+        {
+            request.headers_mut().insert(
+                "x-admin-actor",
+                admin_id
+                    .to_string()
+                    .parse()
+                    .expect("UUID is a valid header value"),
+            );
+            request.extensions_mut().insert(AdminContext {
+                admin_id,
+                session_hash: portal_hash,
+            });
+            return next.run(request).await;
+        }
         return err(StatusCode::UNAUTHORIZED, "unauthorized").into_response();
-    };
+    }
+    let session = session.unwrap();
     let session_hash = auth::digest(&session);
     let admin_id = if request.method() == Method::GET
         || request.method() == Method::HEAD
@@ -253,7 +432,26 @@ async fn require_internal_admin(
             });
             next.run(request).await
         }
-        Ok(None) => err(StatusCode::UNAUTHORIZED, "unauthorized").into_response(),
+        Ok(None) => {
+            let fallback = portal_admin_identity(&state, request.method(), request.headers()).await;
+            match fallback {
+                Some((admin_id, portal_hash)) => {
+                    request.headers_mut().insert(
+                        "x-admin-actor",
+                        admin_id
+                            .to_string()
+                            .parse()
+                            .expect("UUID is a valid header value"),
+                    );
+                    request.extensions_mut().insert(AdminContext {
+                        admin_id,
+                        session_hash: portal_hash,
+                    });
+                    next.run(request).await
+                }
+                None => err(StatusCode::UNAUTHORIZED, "unauthorized").into_response(),
+            }
+        }
         Err(_) => err(
             StatusCode::INTERNAL_SERVER_ERROR,
             "session validation unavailable",
@@ -261,6 +459,51 @@ async fn require_internal_admin(
         .into_response(),
     }
 }
+/// Fallback identity check: allow dashboard users with role 'admin' to use the
+/// admin console without a separate control-plane sign-in. Portal session
+/// cookies are validated server-side; mutating requests additionally require
+/// the portal CSRF cookie to match the X-CSRF-Token header.
+async fn portal_admin_identity(
+    state: &AppState,
+    method: &Method,
+    headers: &HeaderMap,
+) -> Option<(Uuid, String)> {
+    use axum::http::header::COOKIE;
+    use subtle::ConstantTimeEq;
+
+    let cookie = |name: &str| -> Option<String> {
+        headers.get(COOKIE).and_then(|v| v.to_str().ok()).and_then(|cookies| {
+            cookies.split(';').find_map(|part| {
+                let (n, val) = part.trim().split_once('=')?;
+                (n == name).then(|| val.to_owned())
+            })
+        })
+    };
+    let raw_session = cookie("lapi_user_session")?;
+    let portal_hash = auth::digest(&raw_session);
+
+    if method != &Method::GET && method != &Method::HEAD && method != &Method::OPTIONS {
+        let csrf_cookie = cookie("lapi_user_csrf")?;
+        let csrf_header = headers.get("x-csrf-token").and_then(|v| v.to_str().ok())?;
+        if csrf_cookie.as_bytes().ct_eq(csrf_header.as_bytes()).unwrap_u8() != 1 {
+            return None;
+        }
+    }
+
+    sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT u.id, u.username FROM identity.user_sessions s \
+         JOIN identity.users u ON u.id = s.user_id \
+         WHERE s.token_hash = $1 AND s.expires_at > now() \
+           AND s.revoked_at IS NULL AND u.status = 'active' AND u.role = 'admin' \
+         LIMIT 1",
+    )
+    .bind(&portal_hash)
+    .fetch_optional(&state.db)
+    .await
+    .ok()
+    .flatten()
+}
+
 fn require_admin(headers: &HeaderMap, state: &AppState) -> ApiResult<()> {
     if authorized(headers, state.admin_token.as_str()) {
         Ok(())
@@ -376,6 +619,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/ready", get(resources::ready))
         .route("/metrics", get(resources::metrics))
         .route("/api/v1", get(|| async { Json(serde_json::json!({"name":"lightweight-api","version":env!("CARGO_PKG_VERSION"),"api_version":lightweight_api::API_VERSION})) }))
+        .route("/media", get(media::media_proxy))
         .with_state(state.clone())
         .merge(melolo::router(
             admin_token.clone(),
@@ -412,6 +656,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
               tracing::info!(status = %response.status(), latency_ms = latency.as_millis(), "request completed");
           }))
         .layer(middleware::from_fn_with_state(public_metrics, track_http_metrics))
+        .layer(middleware::from_fn(media::rewrite_middleware))
         .layer(cors);
 
     let internal_auth = Router::new()

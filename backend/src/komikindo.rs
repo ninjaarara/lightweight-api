@@ -1,6 +1,7 @@
 use crate::api_keys::ApiKeyPolicy;
 use axum::{
     Json, Router,
+    response::IntoResponse,
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode, header::AUTHORIZATION},
     routing::get,
@@ -16,8 +17,8 @@ const BASE_URL: &str = "https://komikindo.ch";
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 #[derive(Clone)]
-struct KomikIndoState {
-    http: Client,
+pub struct KomikIndoState {
+    pub http: Client,
     token: Arc<String>,
     db: PgPool,
     policy: ApiKeyPolicy,
@@ -66,6 +67,7 @@ pub fn router(token: Arc<String>, db: PgPool, policy: ApiKeyPolicy) -> Router {
         .route("/api/v1/komikindo/search", get(search))
         .route("/api/v1/komikindo/manga/{slug}", get(manga_detail))
         .route("/api/v1/komikindo/chapter/{chapter_slug}", get(chapter_pages))
+        .route("/api/v1/komikindo/image-proxy", get(image_proxy))
         .with_state(state)
 }
 
@@ -704,7 +706,7 @@ async fn chapter_pages(
                 let page_num = images.len() + 1;
                 images.push(json!({
                     "page": page_num,
-                    "url": img_url,
+                    "url": format!("https://cdn.suraweb.tech/komikindo/image?url={}", urlencode(&img_url)),
                 }));
             }
         }
@@ -725,4 +727,98 @@ async fn chapter_pages(
         })),
         "images": images,
     })))
+}
+
+#[derive(Deserialize)]
+struct ImageProxyQuery {
+    url: String,
+}
+
+fn urlencode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    out
+}
+
+const ALLOWED_IMAGE_HOSTS: &[&str] = &[
+    "bukansiapasiapa.lol",
+    "amatipolanyatirudesainnya.lol",
+    "guatauaslinyalusiapa.asia",
+    "ss.guatauaslinyalusiapa.asia",
+    "ss.menjadimanusiaikan.asia",
+    "ss.rasainginberak.asia",
+    "menjadimanusiaikan.asia",
+    "rasainginberak.asia",
+    "komikindo.ch",
+    "www.komikindo.ch",
+];
+
+pub fn proxy_client() -> &'static Client {
+    static CLIENT: std::sync::OnceLock<Client> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| {
+        Client::builder()
+            .timeout(Duration::from_secs(20))
+            .redirect(Policy::limited(5))
+            .user_agent(UA)
+            .local_address(Some(std::net::IpAddr::from(std::net::Ipv4Addr::UNSPECIFIED)))
+            .build()
+            .expect("komikindo image proxy client")
+    })
+}
+
+async fn image_proxy(
+    State(state): State<KomikIndoState>,
+    Query(params): Query<ImageProxyQuery>,
+) -> Result<axum::response::Response, (StatusCode, Json<Value>)> {
+    let parsed = url::Url::parse(&params.url).map_err(|_| err(StatusCode::BAD_REQUEST, "invalid url"))?;
+    let host = parsed.host_str().unwrap_or("").to_string();
+    if !ALLOWED_IMAGE_HOSTS.iter().any(|h| host == *h || host.ends_with(&format!(".{h}"))) {
+        return Err(err(StatusCode::FORBIDDEN, "host not allowed"));
+    }
+    let _ = &state;
+    // Upstream image host rate-limits bursts with transient 403 — retry.
+    let mut fetched = None;
+    for attempt in 0..3u64 {
+        let r = proxy_client().get(parsed.clone()).send().await;
+        match r {
+            Ok(resp) if resp.status().is_success() => { fetched = Some(resp); break; }
+            Ok(resp) if resp.status() == 403 || resp.status() == 429 => {
+                if attempt == 2 {
+                    return Err(err(StatusCode::BAD_GATEWAY, "upstream rate limited"));
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(400 * (attempt + 1))).await;
+            }
+            Ok(_) => return Err(err(StatusCode::BAD_GATEWAY, "upstream image unavailable")),
+            Err(_) => {
+                if attempt == 2 {
+                    return Err(err(StatusCode::BAD_GATEWAY, "upstream image fetch failed"));
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+            }
+        }
+    }
+    let response = fetched.unwrap();
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("image/jpeg")
+        .to_string();
+    if !content_type.starts_with("image/") {
+        return Err(err(StatusCode::BAD_GATEWAY, "not an image"));
+    }
+    let bytes = response.bytes().await.map_err(|_| err(StatusCode::BAD_GATEWAY, "image read failed"))?;
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, content_type),
+            (axum::http::header::CACHE_CONTROL, "public, max-age=86400".to_string()),
+        ],
+        bytes,
+    )
+        .into_response())
 }

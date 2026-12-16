@@ -535,6 +535,10 @@ pub(crate) fn router(state: PortalState) -> Router {
     Router::new()
         .route("/api/v1/auth/register", post(register))
         .route("/api/v1/auth/login", post(login))
+        .route("/api/v1/auth/verify-email", post(verify_email))
+        .route("/api/v1/auth/resend-code", post(resend_code))
+        .route("/api/v1/auth/forgot-password", post(forgot_password))
+        .route("/api/v1/auth/reset-password", post(reset_password))
         .route("/api/v1/auth/me", get(me))
         .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/portal/keys", get(list_my_keys).post(create_my_key))
@@ -548,11 +552,65 @@ pub(crate) fn router(state: PortalState) -> Router {
         .with_state(state)
 }
 
+
+/// Verify a Cloudflare Turnstile token. Skipped when no secret is configured.
+async fn verify_turnstile(
+    token: &Option<String>,
+    ip: &str,
+) -> Result<(), (StatusCode, Json<crate::ApiError>)> {
+    let secret = std::env::var("TURNSTILE_SECRET_KEY").unwrap_or_default();
+    if secret.trim().is_empty() {
+        return Ok(()); // not configured — do not block
+    }
+    let Some(token) = token.as_deref().map(str::trim).filter(|t| !t.is_empty()) else {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "human verification required (turnstile)",
+        ));
+    };
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "turnstile client"))?;
+    let resp = client
+        .post("https://challenges.cloudflare.com/turnstile/v0/siteverify")
+        .form(&[
+            ("secret", secret.as_str()),
+            ("response", token),
+            ("remoteip", ip),
+        ])
+        .send()
+        .await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "turnstile check failed"))?;
+    let body: Value = resp
+        .json()
+        .await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "turnstile response"))?;
+    if !body.get("success").and_then(Value::as_bool).unwrap_or(false) {
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            "human verification failed — please try again",
+        ));
+    }
+    Ok(())
+}
+
+fn client_ip(headers: &HeaderMap) -> String {
+    headers
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(',').next())
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default()
+}
+
 #[derive(Deserialize)]
 struct RegisterInput {
     email: String,
     username: String,
     password: String,
+    #[serde(default)]
+    turnstile_token: Option<String>,
 }
 
 async fn register(
@@ -560,6 +618,7 @@ async fn register(
     headers: HeaderMap,
     Json(input): Json<RegisterInput>,
 ) -> ApiResult<(StatusCode, HeaderMap, Json<Value>)> {
+    verify_turnstile(&input.turnstile_token, &client_ip(&headers)).await?;
     let email = input.email.trim().to_ascii_lowercase();
     let username = input.username.trim().to_ascii_lowercase();
     if email.len() < 5 || email.len() > 160 || !email.contains('@') || !email.contains('.') {
@@ -597,8 +656,8 @@ async fn register(
     let (rpm, daily) = default_limits_for_role(role);
 
     let insert_res = sqlx::query(
-        "INSERT INTO identity.users (id, email, username, password_hash, role, status, max_keys, rate_limit_per_min, daily_quota, last_login_at)
-         VALUES ($1, $2, $3, $4, $5, 'active', 1, $6, $7, now())",
+        "INSERT INTO identity.users (id, email, username, password_hash, role, status, max_keys, rate_limit_per_min, daily_quota, last_login_at, email_verified)
+         VALUES ($1, $2, $3, $4, $5, 'active', 1, $6, $7, now(), false)",
     )
     .bind(user_id)
     .bind(&email)
@@ -634,54 +693,168 @@ async fn register(
     .execute(&state.db)
     .await;
 
-    let session_secret = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
-    let csrf_token = Uuid::new_v4().simple().to_string();
-    let ua = headers
-        .get("user-agent")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("")
-        .chars()
-        .take(512)
-        .collect::<String>();
+    crate::mailer::issue_and_send_code(&state.db, &email)
+        .await
+        .map_err(|e| {
+            if e.starts_with("resend_throttled") {
+                err(StatusCode::TOO_MANY_REQUESTS, "verification code already sent — wait a minute")
+            } else {
+                err(StatusCode::INTERNAL_SERVER_ERROR, "failed to send verification email")
+            }
+        })?;
 
-    sqlx::query(
-        "INSERT INTO identity.user_sessions (user_id, token_hash, csrf_token_hash, user_agent, expires_at)
-         VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5))",
-    )
-    .bind(user_id)
-    .bind(auth::digest(&session_secret))
-    .bind(auth::digest(&csrf_token))
-    .bind(&ua)
-    .bind(USER_SESSION_TTL_SECONDS as f64)
-    .execute(&state.db)
-    .await
-    .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session creation failed"))?;
-
-    let out_headers = build_session_headers(&session_secret, &csrf_token, state.cookie_secure)?;
-    let usage = state.limiter.snapshot(user_id, rpm as u32, daily as u32);
-    let user = UserIdentity {
-        id: user_id,
-        email,
-        username,
-        role: role.to_owned(),
-        status: "active".to_owned(),
-        max_keys: MAX_KEYS_PER_USER,
-        rate_limit_per_min: rpm,
-        daily_quota: daily,
-        usage,
-        permissions: role_permissions(role),
-    };
     Ok((
-        StatusCode::CREATED,
-        out_headers,
-        Json(json!({ "user": user, "csrf_token": csrf_token })),
+        StatusCode::ACCEPTED,
+        HeaderMap::new(),
+        Json(json!({
+            "status": "unverified",
+            "email": email,
+            "message": "account created — a 6-digit verification code was sent to your email"
+        })),
     ))
+}
+
+
+#[derive(Deserialize)]
+struct ForgotPasswordInput {
+    email: String,
+    #[serde(default)]
+    turnstile_token: Option<String>,
+}
+
+/// Request a password-reset code. Always answers the same way (no user
+/// enumeration); the email is only sent when the account exists.
+async fn forgot_password(
+    State(state): State<PortalState>,
+    headers: HeaderMap,
+    Json(input): Json<ForgotPasswordInput>,
+) -> ApiResult<Json<Value>> {
+    verify_turnstile(&input.turnstile_token, &client_ip(&headers)).await?;
+    let email = input.email.trim().to_ascii_lowercase();
+    let exists: Option<i32> = sqlx::query_scalar("SELECT 1 FROM identity.users WHERE email = $1")
+        .bind(&email)
+        .fetch_optional(&state.db)
+        .await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "lookup failed"))?;
+    if exists.is_some() {
+        crate::mailer::issue_and_send_reset_code(&state.db, &email)
+            .await
+            .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "failed to send reset email"))?;
+    }
+    Ok(Json(json!({ "status": "sent" })))
+}
+
+#[derive(Deserialize)]
+struct ResetPasswordInput {
+    email: String,
+    code: String,
+    new_password: String,
+    #[serde(default)]
+    turnstile_token: Option<String>,
+}
+
+/// Consume the reset code and set the new password.
+async fn reset_password(
+    State(state): State<PortalState>,
+    headers: HeaderMap,
+    Json(input): Json<ResetPasswordInput>,
+) -> ApiResult<Json<Value>> {
+    verify_turnstile(&input.turnstile_token, &client_ip(&headers)).await?;
+    let email = input.email.trim().to_ascii_lowercase();
+    if input.new_password.len() < 12 || input.new_password.len() > 128 {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "new password must be 12-128 characters",
+        ));
+    }
+    let password_plain = input.new_password;
+    let password_hash = tokio::task::spawn_blocking(move || auth::hash_password(&password_plain))
+        .await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "password hashing failed"))?
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "password hashing failed"))?;
+    crate::mailer::consume_reset_code(&state.db, &email, input.code.trim(), &password_hash).await?;
+    Ok(Json(json!({ "status": "reset", "message": "password updated — you can sign in now" })))
+}
+
+#[derive(Deserialize)]
+struct VerifyEmailInput {
+    email: String,
+    code: String,
+    #[serde(default)]
+    password: String,
+}
+
+/// Verify the emailed OTP; on success mark verified. If `password` matches the
+/// account, respond with a session (auto-login) just like a normal login.
+async fn verify_email(
+    State(state): State<PortalState>,
+    headers: HeaderMap,
+    Json(input): Json<VerifyEmailInput>,
+) -> ApiResult<(StatusCode, HeaderMap, Json<Value>)> {
+    let email = input.email.trim().to_ascii_lowercase();
+    crate::mailer::verify_code(&state.db, &email, input.code.trim()).await?;
+
+    // Optional auto-login: only when the caller still knows the password.
+    if !input.password.is_empty() {
+        return login(
+            State(state),
+            headers,
+            Json(LoginInput {
+                identifier: email,
+                password: input.password,
+                turnstile_token: None, // Turnstile was already solved during register
+            }),
+        )
+        .await;
+    }
+
+    Ok((
+        StatusCode::OK,
+        HeaderMap::new(),
+        Json(json!({ "status": "verified" })),
+    ))
+}
+
+#[derive(Deserialize)]
+struct ResendCodeInput {
+    email: String,
+}
+
+/// Resend the verification code (throttled server-side to 1/minute).
+async fn resend_code(
+    State(state): State<PortalState>,
+    Json(input): Json<ResendCodeInput>,
+) -> ApiResult<Json<Value>> {
+    let email = input.email.trim().to_ascii_lowercase();
+    let exists: Option<i32> = sqlx::query_scalar(
+        "SELECT 1 FROM identity.users WHERE email = $1",
+    )
+    .bind(&email)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "lookup failed"))?;
+    if exists.is_none() {
+        // Do not leak account existence.
+        return Ok(Json(json!({ "status": "sent" })));
+    }
+    crate::mailer::issue_and_send_code(&state.db, &email)
+        .await
+        .map_err(|e| {
+            if e.starts_with("resend_throttled") {
+                err(StatusCode::TOO_MANY_REQUESTS, "please wait a minute before requesting again")
+            } else {
+                err(StatusCode::INTERNAL_SERVER_ERROR, "failed to send verification email")
+            }
+        })?;
+    Ok(Json(json!({ "status": "sent" })))
 }
 
 #[derive(Deserialize)]
 struct LoginInput {
     identifier: String,
     password: String,
+    #[serde(default)]
+    turnstile_token: Option<String>,
 }
 
 async fn login(
@@ -689,6 +862,7 @@ async fn login(
     headers: HeaderMap,
     Json(input): Json<LoginInput>,
 ) -> ApiResult<(StatusCode, HeaderMap, Json<Value>)> {
+    verify_turnstile(&input.turnstile_token, &client_ip(&headers)).await?;
     let identifier = input.identifier.trim().to_ascii_lowercase();
     if identifier.is_empty()
         || identifier.len() > 160
@@ -699,7 +873,7 @@ async fn login(
     }
 
     let row = sqlx::query(
-        "SELECT id, email, username, password_hash, role, status, rate_limit_per_min, daily_quota
+        "SELECT id, email, username, password_hash, role, status, rate_limit_per_min, daily_quota, email_verified
          FROM identity.users
          WHERE email = $1 OR username = $1",
     )
@@ -736,6 +910,13 @@ async fn login(
     let status: String = row.get("status");
     if status != "active" {
         return Err(err(StatusCode::FORBIDDEN, "account is suspended"));
+    }
+    let email_verified: bool = row.get("email_verified");
+    if !email_verified {
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            "email not verified — check your inbox or request a new code",
+        ));
     }
 
     let user_id: Uuid = row.get("id");

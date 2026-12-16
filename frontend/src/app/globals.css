@@ -915,7 +915,18 @@
     font-family: var(--font-mono), monospace;
     font-size: 0.78rem;
     color: var(--color-fd-muted-foreground);
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    min-width: 0;
   }
+  .st-status-ok, .st-status-err, .st-status-idle { white-space: nowrap; flex-shrink: 0; }
+
+  .playground-response-head { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .playground-response-head::-webkit-scrollbar { display: none; }
+  .st-resp-controls { margin-left: auto; flex-wrap: nowrap; flex-shrink: 0; }
+  .ref-mini-btn { white-space: nowrap; }
+  .ref-tabs button { white-space: nowrap; }
+
   .st-status-ok { padding: 0.18rem 0.5rem; border-radius: 0.375rem; background: rgba(34, 197, 94, 0.14); color: #22c55e; font-weight: 700; }
   .st-status-err { padding: 0.18rem 0.5rem; border-radius: 0.375rem; background: rgba(239, 68, 68, 0.14); color: #ef4444; font-weight: 700; }
   .st-status-idle { padding: 0.18rem 0.5rem; border-radius: 0.375rem; background: var(--color-fd-card); border: 1px solid var(--color-fd-border); color: var(--color-fd-muted-foreground); font-weight: 700; }
@@ -941,6 +952,22 @@
     background: var(--color-fd-primary);
     color: var(--color-fd-primary-foreground);
   }
+  @container (max-width: 640px) {
+    .ref-response-meta { gap: 0.35rem; font-size: 0.7rem; }
+    .st-status-ok, .st-status-err, .st-status-idle { padding: 0.12rem 0.4rem; font-size: 0.7rem; }
+    .ref-tabs { gap: 0.1rem; padding: 0.15rem; }
+    .ref-tabs button { padding: 0.22rem 0.5rem; font-size: 0.72rem; }
+    .ref-mini-btn { padding: 0.28rem 0.55rem; font-size: 0.72rem; gap: 0.25rem; }
+    .playground-response-head { gap: 0.5rem; padding: 0.5rem 0.7rem; }
+  }  @container (max-width: 430px) {
+    .ref-response-meta { gap: 0.15rem; font-size: 0.62rem; }
+    .ref-response-meta > span[aria-hidden="true"] { display: none; }
+    .st-status-ok, .st-status-err, .st-status-idle { padding: 0.08rem 0.3rem; font-size: 0.62rem; }
+    .ref-tabs { gap: 0.04rem; padding: 0.1rem; }
+    .ref-tabs button { padding: 0.15rem 0.28rem; font-size: 0.62rem; }
+    .ref-mini-btn { padding: 0.18rem 0.3rem; }
+    .playground-response-head { gap: 0.35rem; padding: 0.45rem 0.6rem; }
+  }  .st-studio-response, .st-pane { container-type: inline-size; }
   .st-response-body {
     flex: 1;
     display: flex;

@@ -9,8 +9,8 @@ import { IconArrowRight, IconArrowUpRight, IconBolt, IconClose, IconMenu, IconMo
 export function SiteHeader() {
   const pathname = usePathname();
   const currentPath = pathname.endsWith("/") ? pathname : `${pathname}/`;
-  const isAdmin = pathname.startsWith("/admin");
-  const isLogin = pathname.startsWith("/admin/login");
+  const isAdmin = pathname.startsWith("/dashboard/admin");
+  const isLogin = pathname.startsWith("/dashboard/admin/login");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -36,10 +36,10 @@ export function SiteHeader() {
     { href: "/docs/", label: "Docs" },
     { href: "/docs/api-reference/", label: "API Reference" },
     { href: "/docs/services/", label: "Catalog" },
-    { href: "/admin/", label: "Console" },
+    { href: "/dashboard/admin/", label: "Console" },
   ];
   const adminLinks = [
-    { href: "/admin/", label: "Overview" },
+    { href: "/dashboard/admin/", label: "Overview" },
     { href: "/docs/", label: "Documentation" },
     { href: "/", label: "Public website" },
   ];
@@ -50,7 +50,7 @@ export function SiteHeader() {
       <div className="container header-inner fuma-header-inner">
         <div className="fuma-header-left">
           {isLogin ? <span className="header-spacer" /> : (
-            <a className="brand fuma-brand" href={isAdmin ? "/admin/" : "/"} aria-label="Lightweight API home">
+            <a className="brand fuma-brand" href={isAdmin ? "/dashboard/admin/" : "/"} aria-label="Lightweight API home">
               <span className="brand-mark fuma-brand-mark"><IconBolt size={14} /></span>
               <span className="brand-wordmark">Lightweight API</span>
             </a>
@@ -65,7 +65,7 @@ export function SiteHeader() {
                     (link.href === "/docs/" && pathname === "/docs") ||
                     (link.href === "/docs/services/" && pathname.startsWith("/docs/services")) ||
                     (link.href === "/docs/api-reference/" && pathname.startsWith("/docs/api-reference")) ||
-                    (link.href === "/admin/" && isAdmin);
+                    (link.href === "/dashboard/admin/" && isAdmin);
                   return (
                     <a href={link.href} key={link.href} aria-current={active ? "page" : undefined}>
                       {link.label}

@@ -10,7 +10,7 @@ export function SiteFooter() {
           <Link href="/docs/services">Services</Link>
           <Link href="/docs/api-reference">API reference</Link>
           <Link href="/docs/playground">Playground</Link>
-          <Link href="/admin">Admin console</Link>
+          <Link href="/dashboard/admin">Admin console</Link>
           <a href="https://github.com/ninjaarara/lightweight-api" target="_blank" rel="noreferrer">
             GitHub ↗
           </a>

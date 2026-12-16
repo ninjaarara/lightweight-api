@@ -113,51 +113,52 @@
   --gutter: clamp(1rem, 2.5vw, 2.5rem);
   --max: 1600px;
   --col-gap: clamp(2rem, 3.5vw, 4rem);
-  --fd-nav-height: 76px;
+  --fd-nav-height: 56px;
   --fd-layout-width: 1600px;
 }
 
 /* Larger, crisp, comfortable-to-read navbar aligned with all Home sections */
 .fuma-landing header#nd-nav {
-  height: 76px !important;
-  min-height: 76px !important;
-  background-color: color-mix(in srgb, var(--paper) 92%, transparent) !important;
+  height: 56px !important;
+  min-height: 56px !important;
+  background-color: var(--paper) !important;
+  backdrop-filter: none !important;
   border-bottom-color: var(--color-fd-border) !important;
 }
 
 .fuma-landing header#nd-nav > div {
   max-width: var(--max) !important;
   width: 100% !important;
-  height: 76px !important;
+  height: 56px !important;
   margin-inline: auto !important;
 }
 
 .fuma-landing header#nd-nav nav {
   width: 100% !important;
-  height: 76px !important;
+  height: 56px !important;
   padding-inline: var(--gutter) !important;
 }
 
 .fuma-landing header#nd-nav nav > a {
-  font-size: 1.18rem !important;
+  font-size: 0.95rem !important;
   font-weight: 700 !important;
   letter-spacing: -0.02em !important;
 }
 
 .fuma-landing header#nd-nav ul {
-  gap: 1.35rem !important;
-  padding-inline: 2.25rem !important;
+  gap: 1.1rem !important;
+  padding-inline: 1.5rem !important;
 }
 
 .fuma-landing header#nd-nav ul a {
-  font-size: 1rem !important;
+  font-size: 0.9rem !important;
   font-weight: 500 !important;
   padding: 0.5rem 0.7rem !important;
 }
 
 .fuma-landing header#nd-nav button[data-search-full] {
-  min-width: 270px !important;
-  height: 44px !important;
+  min-width: 230px !important;
+  height: 38px !important;
   border-radius: 0.75rem !important;
   padding-inline: 1rem !important;
   font-size: 0.95rem !important;
@@ -256,4 +257,11 @@
     inset 0 1px 0 var(--rim),
     1px 2px 4px rgb(0 0 0 / 0.4);
   cursor: pointer;
+}
+
+/* Mobile nav popup (radix navigation menu) must be opaque, not transparent */
+.fuma-landing header#nd-nav [class*="radix-navigation-menu-viewport-height"] {
+  background-color: var(--fd-background, var(--paper)) !important;
+  border-radius: 0 0 12px 12px !important;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.25) !important;
 }

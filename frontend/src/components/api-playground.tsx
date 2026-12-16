@@ -1124,11 +1124,11 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
               </div>
               {responseTab === "curl" ? (
                 <button type="button" className="ref-mini-btn" onClick={() => copyText("curl", curlCommand)}>
-                  {copied === "curl" ? <><IconCheck size={12} /> Copied</> : <><IconCopy size={12} /> Copy cURL</>}
+                  {copied === "curl" ? <><IconCheck size={12} /> <span className="ref-copy-label">Copied</span></> : <><IconCopy size={12} /> <span className="ref-copy-label">Copy cURL</span></>}
                 </button>
               ) : result ? (
                 <button type="button" className="ref-mini-btn" onClick={() => copyText("json", result)}>
-                  {copied === "json" ? <><IconCheck size={12} /> Copied</> : <><IconCopy size={12} /> Copy JSON</>}
+                  {copied === "json" ? <><IconCheck size={12} /> <span className="ref-copy-label">Copied</span></> : <><IconCopy size={12} /> <span className="ref-copy-label">Copy JSON</span></>}
                 </button>
               ) : null}
             </div>

@@ -255,26 +255,39 @@ pub(super) async fn admin_me(
     State(s): State<AppState>,
     headers: HeaderMap,
 ) -> ApiResult<Json<AdminIdentity>> {
-    let token = cookie_value(&headers, SESSION_COOKIE)
+    let mut ops_row: Option<sqlx::postgres::PgRow> = None;
+    if let Some(token) = cookie_value(&headers, SESSION_COOKIE) {
+        let token_hash = digest(&token);
+        let _ = sqlx::query("UPDATE ops.admin_sessions SET last_seen_at=now() WHERE token_hash=$1 AND expires_at > now()")
+            .bind(&token_hash).execute(&s.db).await;
+        ops_row = sqlx::query("SELECT u.id, u.username, u.role FROM ops.admin_sessions s JOIN ops.admin_users u ON u.id=s.admin_id WHERE s.token_hash=$1 AND s.expires_at > now()")
+            .bind(token_hash).fetch_optional(&s.db).await
+            .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session lookup failed"))?;
+    }
+    if let Some(row) = ops_row {
+        return Ok(Json(AdminIdentity {
+            id: row.try_get("id").map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session lookup failed"))?,
+            username: row.try_get("username").map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session lookup failed"))?,
+            role: row.try_get("role").map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session lookup failed"))?,
+        }));
+    }
+    // Fallback: dashboard users with role 'admin' (portal session) are also
+    // administrators — no separate control-plane sign-in required.
+    let portal_raw = cookie_value(&headers, "lapi_user_session")
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "unauthorized"))?;
-    let token_hash = digest(&token);
-    let _ = sqlx::query("UPDATE ops.admin_sessions SET last_seen_at=now() WHERE token_hash=$1 AND expires_at > now()")
-        .bind(&token_hash).execute(&s.db).await;
-    let row = sqlx::query("SELECT u.id, u.username, u.role FROM ops.admin_sessions s JOIN ops.admin_users u ON u.id=s.admin_id WHERE s.token_hash=$1 AND s.expires_at > now()")
-        .bind(token_hash).fetch_optional(&s.db).await
-        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session lookup failed"))?
-        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "unauthorized"))?;
-    Ok(Json(AdminIdentity {
-        id: row
-            .try_get("id")
-            .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session lookup failed"))?,
-        username: row
-            .try_get("username")
-            .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session lookup failed"))?,
-        role: row
-            .try_get("role")
-            .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session lookup failed"))?,
-    }))
+    let prow: Option<(Uuid, String)> = sqlx::query_as(
+        "SELECT u.id, u.username FROM identity.user_sessions s \
+         JOIN identity.users u ON u.id = s.user_id \
+         WHERE s.token_hash = $1 AND s.expires_at > now() \
+           AND s.revoked_at IS NULL AND u.status = 'active' AND u.role = 'admin' LIMIT 1",
+    )
+    .bind(digest(&portal_raw))
+    .fetch_optional(&s.db)
+    .await
+    .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session lookup failed"))?;
+    let (id, username) =
+        prow.ok_or_else(|| err(StatusCode::UNAUTHORIZED, "unauthorized"))?;
+    Ok(Json(AdminIdentity { id, username, role: "admin".to_string() }))
 }
 
 pub(super) async fn verify_csrf(

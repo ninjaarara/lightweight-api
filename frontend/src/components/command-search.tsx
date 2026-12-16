@@ -19,7 +19,7 @@ const STATIC_ENTRIES: SearchEntry[] = [
   { id: "p-start", group: "Pages", title: "Getting Started", subtitle: "Authentication, base URL, and first request", href: "/docs/getting-started/" },
   { id: "p-ref", group: "Pages", title: "API Reference & Playground", subtitle: "Interactive studio for all 100+ public routes", href: "/docs/api-reference/" },
   { id: "p-services", group: "Pages", title: "Unified Content Catalog", subtitle: "Browse all Drama, Comic, Novel & Downloader services", href: "/docs/services/" },
-  { id: "p-console", group: "Pages", title: "Admin Console", subtitle: "Manage API keys, security policy & audit logs", href: "/admin/" },
+  { id: "p-console", group: "Pages", title: "Admin Console", subtitle: "Manage API keys, security policy & audit logs", href: "/dashboard/admin/" },
   { id: "s-dramabox", group: "Services", title: "DramaBox API", subtitle: "39 genres & unlocked 720p MP4 streams", href: "/docs/services/dramabox/", badge: "Drama" },
   { id: "s-melolo", group: "Services", title: "Melolo API", subtitle: "Short dramas (MP4) + Web Novels", href: "/docs/services/melolo", badge: "Drama & Novel" },
   { id: "s-reelshort", group: "Services", title: "ReelShort API", subtitle: "90+ genres & multi-bitrate HLS streams", href: "/docs/services/reelshort/", badge: "Drama" },

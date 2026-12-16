@@ -1,7 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import TurnstileWidget, { type TurnstileHandle } from "./turnstile-widget";
 import Link from "next/link";
+import dynamic from "next/dynamic";
+
+const AdminWorkspace = dynamic(() => import("../components/admin-workspace"), { ssr: false });
 import {
   Activity,
   ArrowRight,
@@ -129,6 +134,11 @@ export function DeveloperDashboard() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [authSubmitting, setAuthSubmitting] = useState(false);
+  const TURNSTILE_SITE_KEY = "0x4AAAAAAGvlDx_hLYpzLTms";
+  const loginTsRef = useRef<TurnstileHandle | null>(null);
+  const registerTsRef = useRef<TurnstileHandle | null>(null);
+  const [loginTsToken, setLoginTsToken] = useState("");
+  const [registerTsToken, setRegisterTsToken] = useState("");
 
   // Single API key generation state
   const [newKeyName, setNewKeyName] = useState("Primary API Key");
@@ -222,7 +232,11 @@ export function DeveloperDashboard() {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ identifier: identifier.trim(), password }),
+        body: JSON.stringify({
+          identifier: identifier.trim(),
+          password,
+          turnstile_token: loginTsToken,
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -231,10 +245,22 @@ export function DeveloperDashboard() {
       }
       setPassword("");
       if (data.csrf_token) setCsrfToken(data.csrf_token);
+      // Silent admin-session bootstrap: reuse the credentials just entered so
+      // admins never face a second prompt for the embedded console.
+      try {
+        await fetch("/api/admin/login", {
+          method: "POST",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: identifier.trim(), password }),
+        });
+      } catch { /* console will fall back to the inline admin prompt */ }
       await loadPortal();
     } catch {
       setError("Unable to reach authentication server.");
     } finally {
+      loginTsRef.current?.reset();
       setAuthSubmitting(false);
     }
   }
@@ -253,6 +279,7 @@ export function DeveloperDashboard() {
           email: regEmail.trim(),
           username: regUsername.trim(),
           password,
+          turnstile_token: registerTsToken,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -267,6 +294,7 @@ export function DeveloperDashboard() {
     } catch {
       setError("Unable to reach authentication server.");
     } finally {
+      registerTsRef.current?.reset();
       setAuthSubmitting(false);
     }
   }
@@ -470,309 +498,17 @@ export function DeveloperDashboard() {
   }
 
   // ============================================================================
-  // UNAUTHENTICATED VIEW — Editorial Split-Screen Auth + Live API Showcase
+  // UNAUTHENTICATED → redirect to /login (auth lives on dedicated pages now)
   // ============================================================================
+  const router = useRouter();
+  useEffect(() => {
+    if (!loading && !user) router.replace("/login");
+  }, [loading, user, router]);
+
   if (!user) {
     return (
-      <div className="relative flex flex-1 items-center overflow-x-clip py-12 md:py-16">
-        {/* Subtle ambient warm-gold backdrop */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-60 dark:opacity-100"
-          style={{
-            background:
-              "radial-gradient(45% 50% at 72% 48%, color-mix(in oklab, var(--color-fd-primary) 11%, transparent), transparent 70%)",
-          }}
-        />
-
-        <div className="relative mx-auto grid w-full max-w-[1280px] grid-cols-1 gap-7 px-6 md:px-10 lg:grid-cols-12 lg:items-stretch">
-          {/* Left: Clean Auth Card */}
-          <div className="flex flex-col justify-between rounded-2xl border border-fd-border bg-fd-card p-8 shadow-sm sm:p-11 lg:col-span-6">
-            <div>
-              <h1 className="font-serif text-4xl font-semibold tracking-tight text-fd-foreground sm:text-[42px] sm:leading-[1.1]">
-                {authTab === "login" ? "Welcome back" : "Create your account"}
-              </h1>
-              <p className="mt-2.5 text-[15px] leading-relaxed text-fd-muted-foreground">
-                {authTab === "login"
-                  ? "Sign in to manage your API key and monitor live request usage."
-                  : "Get instant access with 1 personal API key and 60 requests/min on Free."}
-              </p>
-
-              {/* Pill Segmented Tabs */}
-              <div className="mt-7 grid grid-cols-2 rounded-full border border-fd-border bg-fd-background p-1 text-sm font-semibold">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthTab("login");
-                    setError("");
-                  }}
-                  className={`inline-flex h-10 items-center justify-center rounded-full transition-all ${
-                    authTab === "login"
-                      ? "bg-fd-primary text-fd-primary-foreground shadow-xs"
-                      : "text-fd-muted-foreground hover:text-fd-foreground"
-                  }`}
-                >
-                  Sign in
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthTab("register");
-                    setError("");
-                  }}
-                  className={`inline-flex h-10 items-center justify-center rounded-full transition-all ${
-                    authTab === "register"
-                      ? "bg-fd-primary text-fd-primary-foreground shadow-xs"
-                      : "text-fd-muted-foreground hover:text-fd-foreground"
-                  }`}
-                >
-                  Create account
-                </button>
-              </div>
-
-              {error && (
-                <div className="mt-5 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-500">
-                  {error}
-                </div>
-              )}
-              {notice && (
-                <div className="mt-5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-400">
-                  {notice}
-                </div>
-              )}
-
-              {authTab === "login" ? (
-                <form onSubmit={handleLogin} className="mt-7 space-y-5">
-                  <div>
-                    <label className="mb-2 block text-sm font-medium text-fd-foreground">
-                      Email or Username
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      autoComplete="username"
-                      value={identifier}
-                      onChange={(e) => setIdentifier(e.target.value)}
-                      placeholder="you@example.com"
-                      className="h-12 w-full rounded-xl border border-fd-border bg-fd-background px-4 text-[15px] text-fd-foreground outline-none transition-colors focus:border-fd-primary"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-2 block text-sm font-medium text-fd-foreground">
-                      Password
-                    </label>
-                    <div className="relative">
-                      <input
-                        type={showPassword ? "text" : "password"}
-                        required
-                        autoComplete="current-password"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="••••••••••••"
-                        className="h-12 w-full rounded-xl border border-fd-border bg-fd-background pl-4 pr-11 text-[15px] text-fd-foreground outline-none transition-colors focus:border-fd-primary"
-                      />
-                      <button
-                        type="button"
-                        aria-label={showPassword ? "Hide password" : "Show password"}
-                        onClick={() => setShowPassword((v) => !v)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-fd-muted-foreground transition-colors hover:text-fd-foreground"
-                      >
-                        {showPassword ? (
-                          <EyeOff className="h-4 w-4" />
-                        ) : (
-                          <Eye className="h-4 w-4" />
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={authSubmitting}
-                    className="mt-2 inline-flex h-12 w-full items-center justify-center rounded-xl bg-fd-primary px-5 text-[15px] font-semibold text-fd-primary-foreground shadow-xs transition-opacity hover:opacity-90 disabled:opacity-60"
-                  >
-                    {authSubmitting ? "Signing in…" : "Sign in to Dashboard"}
-                  </button>
-                </form>
-              ) : (
-                <form onSubmit={handleRegister} className="mt-7 space-y-5">
-                  <div>
-                    <label className="mb-2 block text-sm font-medium text-fd-foreground">
-                      Email Address
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      autoComplete="email"
-                      value={regEmail}
-                      onChange={(e) => setRegEmail(e.target.value)}
-                      placeholder="dev@company.com"
-                      className="h-12 w-full rounded-xl border border-fd-border bg-fd-background px-4 text-[15px] text-fd-foreground outline-none transition-colors focus:border-fd-primary"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-2 block text-sm font-medium text-fd-foreground">
-                      Username
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      minLength={3}
-                      maxLength={40}
-                      pattern="[a-zA-Z0-9_-]+"
-                      autoComplete="username"
-                      value={regUsername}
-                      onChange={(e) => setRegUsername(e.target.value)}
-                      placeholder="yourname"
-                      className="h-12 w-full rounded-xl border border-fd-border bg-fd-background px-4 text-[15px] text-fd-foreground outline-none transition-colors focus:border-fd-primary"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-2 block text-sm font-medium text-fd-foreground">
-                      Password
-                    </label>
-                    <div className="relative">
-                      <input
-                        type={showPassword ? "text" : "password"}
-                        required
-                        minLength={8}
-                        autoComplete="new-password"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Minimum 8 characters"
-                        className="h-12 w-full rounded-xl border border-fd-border bg-fd-background pl-4 pr-11 text-[15px] text-fd-foreground outline-none transition-colors focus:border-fd-primary"
-                      />
-                      <button
-                        type="button"
-                        aria-label={showPassword ? "Hide password" : "Show password"}
-                        onClick={() => setShowPassword((v) => !v)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-fd-muted-foreground transition-colors hover:text-fd-foreground"
-                      >
-                        {showPassword ? (
-                          <EyeOff className="h-4 w-4" />
-                        ) : (
-                          <Eye className="h-4 w-4" />
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={authSubmitting}
-                    className="mt-2 inline-flex h-12 w-full items-center justify-center rounded-xl bg-fd-primary px-5 text-[15px] font-semibold text-fd-primary-foreground shadow-xs transition-opacity hover:opacity-90 disabled:opacity-60"
-                  >
-                    {authSubmitting ? "Creating account…" : "Create Free Account"}
-                  </button>
-                </form>
-              )}
-            </div>
-
-            <div className="mt-9 border-t border-fd-border pt-6 text-center text-sm text-fd-muted-foreground">
-              Looking for higher request limits?{" "}
-              <Link
-                href="/pricing"
-                className="inline-flex items-center gap-1 font-semibold text-fd-primary hover:underline"
-              >
-                View Pricing <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-            </div>
-          </div>
-
-          {/* Right: Architectural Developer Showcase Panel */}
-          <div className="relative flex flex-col justify-between overflow-hidden rounded-2xl border border-fd-border bg-fd-card p-8 sm:p-11 lg:col-span-6">
-            {/* Subtle dot-grid surface texture */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 opacity-35 dark:opacity-25"
-              style={{
-                backgroundImage:
-                  "radial-gradient(circle, currentColor 0.8px, transparent 0.8px)",
-                backgroundSize: "18px 18px",
-              }}
-            />
-
-            <div className="relative">
-              <div className="font-mono text-xs font-semibold uppercase tracking-[0.2em] text-fd-primary">
-                Lightweight API · v1
-              </div>
-              <h2 className="mt-3 font-serif text-4xl font-semibold leading-[1.08] tracking-tight text-fd-foreground sm:text-[42px]">
-                One key.
-                <br />
-                33+ live providers.
-              </h2>
-              <p className="mt-3.5 max-w-lg text-[15px] leading-relaxed text-fd-muted-foreground">
-                Authenticate once with your personal Bearer token and monitor real-time rate-limit
-                headers across Drama, Komik, and Media Downloader routes.
-              </p>
-            </div>
-
-            {/* Live Response Terminal Showcase */}
-            <div className="relative my-8 overflow-hidden rounded-xl border border-fd-border bg-[#0d0d0e] text-[#e5e5e7] shadow-lg">
-              <div className="flex items-center justify-between border-b border-white/10 bg-white/[0.03] px-4 py-3">
-                <div className="flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-white/20" />
-                  <span className="h-2.5 w-2.5 rounded-full bg-white/20" />
-                  <span className="h-2.5 w-2.5 rounded-full bg-white/20" />
-                </div>
-                <span className="inline-flex items-center gap-1.5 font-mono text-xs text-white/75">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                  Response
-                </span>
-                <span className="font-mono text-[11px] text-white/45">Rust / Axum</span>
-              </div>
-              <div className="space-y-2 p-5 font-mono text-[13px] leading-relaxed">
-                <div>
-                  <span className="font-semibold text-[#f5d96b]">GET</span>{" "}
-                  <span className="text-white/90">/api/v1/dramabox/home?language=id</span>
-                </div>
-                <div className="text-white/60">
-                  HTTP/1.1 <span className="font-semibold text-emerald-400">200 OK</span> · 84ms
-                </div>
-                <div className="my-3 h-px bg-white/10" />
-                <div>
-                  <span className="text-white/55">X-RateLimit-Limit:</span>{" "}
-                  <span className="text-[#f5d96b]">300</span>
-                </div>
-                <div>
-                  <span className="text-white/55">X-RateLimit-Remaining:</span>{" "}
-                  <span className="text-emerald-400">299</span>
-                </div>
-                <div>
-                  <span className="text-white/55">X-Quota-Daily-Remaining:</span>{" "}
-                  <span className="text-sky-300">24,999</span>
-                </div>
-                <div>
-                  <span className="text-white/55">Content-Type:</span>{" "}
-                  <span className="text-amber-200/90">application/json</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Clean Symmetrical 3-Column Platform Metrics Bar */}
-            <div className="relative grid grid-cols-3 divide-x divide-fd-border overflow-hidden rounded-xl border border-fd-border bg-fd-background/85 backdrop-blur-xs">
-              <div className="px-4 py-3.5 text-center">
-                <div className="inline-flex items-center justify-center gap-1.5 font-mono text-base font-bold text-fd-foreground sm:text-lg">
-                  <Layers className="h-4 w-4 text-fd-primary" />
-                  <span>33+</span>
-                </div>
-                <div className="mt-0.5 text-xs text-fd-muted-foreground">Live Services</div>
-              </div>
-              <div className="px-4 py-3.5 text-center">
-                <div className="inline-flex items-center justify-center gap-1.5 font-mono text-base font-bold text-fd-foreground sm:text-lg">
-                  <Zap className="h-4 w-4 text-fd-primary" />
-                  <span>&lt; 90ms</span>
-                </div>
-                <div className="mt-0.5 text-xs text-fd-muted-foreground">Avg Latency</div>
-              </div>
-              <div className="px-4 py-3.5 text-center">
-                <div className="inline-flex items-center justify-center gap-1.5 font-mono text-base font-bold text-fd-foreground sm:text-lg">
-                  <Activity className="h-4 w-4 text-fd-primary" />
-                  <span>99.9%</span>
-                </div>
-                <div className="mt-0.5 text-xs text-fd-muted-foreground">API Uptime</div>
-              </div>
-            </div>
-          </div>
-        </div>
+      <div className="flex flex-1 items-center justify-center py-16 text-sm text-fd-muted-foreground">
+        Redirecting to sign in…
       </div>
     );
   }
@@ -821,14 +557,6 @@ export function DeveloperDashboard() {
           >
             Open Playground <ExternalLink className="h-3.5 w-3.5" />
           </Link>
-          {user.role === "admin" && (
-            <Link
-              href="/admin"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-fd-primary/40 bg-fd-primary/15 px-3.5 text-xs font-semibold text-fd-primary transition-colors hover:bg-fd-primary/25"
-            >
-              <Shield className="h-3.5 w-3.5" /> Internal Console
-            </Link>
-          )}
           <button
             type="button"
             onClick={handleLogout}
@@ -838,6 +566,13 @@ export function DeveloperDashboard() {
           </button>
         </div>
       </div>
+
+      {/* Admin console (embedded, admins only) */}
+      {user.role === "admin" && (
+        <div className="rounded-2xl border border-fd-border bg-fd-card p-6">
+          <AdminWorkspace />
+        </div>
+      )}
 
       {/* Live Quota & Plan KPI Strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">

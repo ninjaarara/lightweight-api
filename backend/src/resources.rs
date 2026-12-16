@@ -308,6 +308,7 @@ pub(super) async fn admin_monitoring(
             "observations": duration_count
         },
         "status_counts": status_counts,
+        "traffic": s.metrics.traffic.snapshot(),
         "database_pool": {
             "size": s.db.size(),
             "idle": s.db.num_idle()

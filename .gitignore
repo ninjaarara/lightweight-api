@@ -9,3 +9,4 @@ target/
 !.env.example
 *.log
 .DS_Store
+cookies.txt
