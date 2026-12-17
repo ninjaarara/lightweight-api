@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { CommandSearch } from "./command-search";
-import { IconArrowRight, IconArrowUpRight, IconBolt, IconClose, IconMenu, IconMoon, IconSun } from "./icons";
+import { IconArrowRight, IconArrowUpRight, IconClose, IconMenu, IconMoon, IconSun } from "./icons";
+import { BrandLogo } from "./brand-logo";
 
 export function SiteHeader() {
   const pathname = usePathname();
@@ -51,8 +52,7 @@ export function SiteHeader() {
         <div className="fuma-header-left">
           {isLogin ? <span className="header-spacer" /> : (
             <a className="brand fuma-brand" href={isAdmin ? "/dashboard/admin/" : "/"} aria-label="Lightweight API home">
-              <span className="brand-mark fuma-brand-mark"><IconBolt size={14} /></span>
-              <span className="brand-wordmark">Lightweight API</span>
+              <span className="brand-mark fuma-brand-mark"><BrandLogo /></span>
             </a>
           )}
           {!isLogin && (

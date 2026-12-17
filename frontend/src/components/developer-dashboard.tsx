@@ -134,7 +134,8 @@ export function DeveloperDashboard() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [authSubmitting, setAuthSubmitting] = useState(false);
-  const TURNSTILE_SITE_KEY = "0x4AAAAAAGvlDx_hLYpzLTms";
+  const TURNSTILE_SITE_KEY =
+    process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "0x4AAAAAAGvlDx_hLYpzLTms";
   const loginTsRef = useRef<TurnstileHandle | null>(null);
   const registerTsRef = useRef<TurnstileHandle | null>(null);
   const [loginTsToken, setLoginTsToken] = useState("");
@@ -513,6 +514,11 @@ export function DeveloperDashboard() {
     );
   }
 
+  // Administrators get the full-bleed Sidebar + Topbar Control Plane directly
+  if (user.role === "admin") {
+    return <AdminWorkspace />;
+  }
+
   // ============================================================================
   // AUTHENTICATED VIEW — Single API Key + Live Request Quotas + Admin RBAC Table
   // ============================================================================
@@ -566,13 +572,6 @@ export function DeveloperDashboard() {
           </button>
         </div>
       </div>
-
-      {/* Admin console (embedded, admins only) */}
-      {user.role === "admin" && (
-        <div className="rounded-2xl border border-fd-border bg-fd-card p-6">
-          <AdminWorkspace />
-        </div>
-      )}
 
       {/* Live Quota & Plan KPI Strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">

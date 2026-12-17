@@ -12,7 +12,8 @@ import { useRouter } from "next/navigation";
 import { Eye, EyeOff } from "lucide-react";
 import TurnstileWidget, { type TurnstileHandle } from "./turnstile-widget";
 
-const TURNSTILE_SITE_KEY = "0x4AAAAAAGvlDx_hLYpzLTms";
+const TURNSTILE_SITE_KEY =
+  process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "0x4AAAAAAGvlDx_hLYpzLTms";
 
 export interface AuthPanelProps {
   mode: "login" | "register";

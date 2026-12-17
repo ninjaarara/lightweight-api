@@ -19,7 +19,7 @@ use std::{
     time::{Duration, Instant},
 };
 use subtle::ConstantTimeEq;
-use tower_http::{cors::{CorsLayer, Any}, limit::RequestBodyLimitLayer, trace::TraceLayer};
+use tower_http::{cors::CorsLayer, limit::RequestBodyLimitLayer, trace::TraceLayer};
 use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
@@ -259,7 +259,7 @@ async fn track_http_metrics(
     let bytes = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
     let counter = bytes.clone();
     let traffic = metrics.traffic.clone();
-    let (mut parts, body) = response.into_parts();
+    let (parts, body) = response.into_parts();
     let body = {
         use http_body_util::BodyExt;
         let counted = body.map_frame(move |frame| {
@@ -591,6 +591,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         db: state.db.clone(),
         cookie_secure: state.cookie_secure,
         limiter: portal::UsageLimiter::new(),
+        disabled_services: portal::DisabledServices::new(),
     };
 
     let cors = CorsLayer::new()

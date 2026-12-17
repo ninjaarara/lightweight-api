@@ -13,7 +13,7 @@ use sqlx::PgPool;
 use std::{collections::HashSet, sync::Arc, time::Duration};
 use subtle::ConstantTimeEq;
 
-const BASE_URL: &str = "https://komikindo.ch";
+const BASE_URL: &str = "https://komikindo.sh";
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 #[derive(Clone)]
@@ -73,6 +73,14 @@ pub fn router(token: Arc<String>, db: PgPool, policy: ApiKeyPolicy) -> Router {
 
 fn err(status: StatusCode, message: impl Into<String>) -> (StatusCode, Json<Value>) {
     (status, Json(json!({ "error": message.into() })))
+}
+
+fn upstream_err(context: &'static str, error: impl std::fmt::Display) -> (StatusCode, Json<Value>) {
+    tracing::warn!(context, error = %error, "komikindo upstream request failed");
+    err(
+        StatusCode::BAD_GATEWAY,
+        format!("komikindo {context} temporarily unavailable"),
+    )
 }
 
 async fn authorize(headers: &HeaderMap, state: &KomikIndoState) -> ApiResult<()> {
@@ -185,12 +193,23 @@ fn extract_between<'a>(haystack: &'a str, start_marker: &str, end_marker: &str) 
     Some(&haystack[s..e])
 }
 
+fn strip_origin(href: &str) -> &str {
+    let trimmed = href.trim();
+    if let Some(after_scheme) = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+    {
+        after_scheme
+            .split_once('/')
+            .map(|(_, rest)| rest)
+            .unwrap_or("")
+    } else {
+        trimmed
+    }
+}
+
 fn clean_slug(href: &str) -> String {
-    let path = href
-        .trim()
-        .trim_start_matches("https://komikindo.ch")
-        .trim_start_matches("http://komikindo.ch")
-        .trim_matches('/');
+    let path = strip_origin(href).trim_matches('/');
     if let Some(rest) = path.strip_prefix("komik/") {
         rest.trim_matches('/').to_string()
     } else {
@@ -289,10 +308,10 @@ async fn latest(
         .header("Referer", format!("{BASE_URL}/"))
         .send()
         .await
-        .map_err(|e| err(StatusCode::BAD_GATEWAY, format!("komikindo upstream error: {e}")))?
+        .map_err(|e| upstream_err("upstream", e))?
         .text()
         .await
-        .map_err(|e| err(StatusCode::BAD_GATEWAY, format!("komikindo read error: {e}")))?;
+        .map_err(|e| upstream_err("response", e))?;
 
     let items = parse_animepost_cards(&html);
     Ok(Json(json!({
@@ -327,10 +346,10 @@ async fn popular(
         .header("Referer", format!("{BASE_URL}/"))
         .send()
         .await
-        .map_err(|e| err(StatusCode::BAD_GATEWAY, format!("komikindo upstream error: {e}")))?
+        .map_err(|e| upstream_err("upstream", e))?
         .text()
         .await
-        .map_err(|e| err(StatusCode::BAD_GATEWAY, format!("komikindo read error: {e}")))?;
+        .map_err(|e| upstream_err("response", e))?;
 
     let items = parse_animepost_cards(&html);
     Ok(Json(json!({
@@ -419,10 +438,10 @@ async fn by_genre(
         .header("Referer", format!("{BASE_URL}/"))
         .send()
         .await
-        .map_err(|e| err(StatusCode::BAD_GATEWAY, format!("komikindo upstream error: {e}")))?
+        .map_err(|e| upstream_err("upstream", e))?
         .text()
         .await
-        .map_err(|e| err(StatusCode::BAD_GATEWAY, format!("komikindo read error: {e}")))?;
+        .map_err(|e| upstream_err("response", e))?;
 
     let items = parse_animepost_cards(&html);
     Ok(Json(json!({
@@ -458,10 +477,10 @@ async fn search(
         .header("Referer", format!("{BASE_URL}/"))
         .send()
         .await
-        .map_err(|e| err(StatusCode::BAD_GATEWAY, format!("komikindo search error: {e}")))?
+        .map_err(|e| upstream_err("search", e))?
         .text()
         .await
-        .map_err(|e| err(StatusCode::BAD_GATEWAY, format!("komikindo read error: {e}")))?;
+        .map_err(|e| upstream_err("response", e))?;
 
     let items = parse_animepost_cards(&html);
     Ok(Json(json!({
@@ -491,7 +510,7 @@ async fn manga_detail(
         .header("Referer", format!("{BASE_URL}/"))
         .send()
         .await
-        .map_err(|e| err(StatusCode::BAD_GATEWAY, format!("komikindo detail error: {e}")))?;
+        .map_err(|e| upstream_err("detail", e))?;
 
     if resp.status() == StatusCode::NOT_FOUND {
         return Err(err(StatusCode::NOT_FOUND, "manga not found"));
@@ -500,7 +519,7 @@ async fn manga_detail(
     let html = resp
         .text()
         .await
-        .map_err(|e| err(StatusCode::BAD_GATEWAY, format!("komikindo read error: {e}")))?;
+        .map_err(|e| upstream_err("response", e))?;
 
     let title = extract_between(&html, "<h1 class=\"entry-title\"", "</h1>")
         .and_then(|s| s.split_once('>').map(|(_, r)| strip_tags(r)))
@@ -560,8 +579,7 @@ async fn manga_detail(
     if let Some(genre_block) = extract_between(&html, "class=\"genre-info", "</div>") {
         for a in genre_block.split("<a ").skip(1) {
             let g_href = extract_between(a, "href=\"", "\"").unwrap_or("");
-            let g_slug = g_href
-                .trim_start_matches("https://komikindo.ch")
+            let g_slug = strip_origin(g_href)
                 .trim_matches('/')
                 .strip_prefix("genres/")
                 .unwrap_or("")
@@ -642,7 +660,7 @@ async fn chapter_pages(
         .header("Referer", format!("{BASE_URL}/"))
         .send()
         .await
-        .map_err(|e| err(StatusCode::BAD_GATEWAY, format!("komikindo chapter error: {e}")))?;
+        .map_err(|e| upstream_err("chapter", e))?;
 
     if resp.status() == StatusCode::NOT_FOUND {
         return Err(err(StatusCode::NOT_FOUND, "chapter not found"));
@@ -651,7 +669,7 @@ async fn chapter_pages(
     let html = resp
         .text()
         .await
-        .map_err(|e| err(StatusCode::BAD_GATEWAY, format!("komikindo read error: {e}")))?;
+        .map_err(|e| upstream_err("response", e))?;
 
     let title = extract_between(&html, "property=\"og:title\" content=\"", "\"")
         .map(html_decode)
@@ -754,6 +772,8 @@ const ALLOWED_IMAGE_HOSTS: &[&str] = &[
     "ss.rasainginberak.asia",
     "menjadimanusiaikan.asia",
     "rasainginberak.asia",
+    "komikindo.sh",
+    "www.komikindo.sh",
     "komikindo.ch",
     "www.komikindo.ch",
 ];

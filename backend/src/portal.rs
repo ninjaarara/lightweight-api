@@ -14,9 +14,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, RwLock},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
@@ -193,11 +193,61 @@ impl UsageLimiter {
     }
 }
 
+/// Cached set of disabled public API service slugs (`ops.system_settings.disabled_services`).
+#[derive(Clone, Default)]
+pub(crate) struct DisabledServices {
+    inner: Arc<RwLock<Option<(HashSet<String>, Instant)>>>,
+}
+
+impl DisabledServices {
+    const TTL: Duration = Duration::from_secs(15);
+
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    pub(crate) async fn get_set(&self, db: &PgPool) -> HashSet<String> {
+        if let Some((ref set, loaded)) = *self
+            .inner
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            && loaded.elapsed() < Self::TTL
+        {
+            return set.clone();
+        }
+        let raw: Option<Value> = sqlx::query_scalar(
+            "SELECT setting_value FROM ops.system_settings WHERE setting_key = 'disabled_services'",
+        )
+        .fetch_optional(db)
+        .await
+        .ok()
+        .flatten();
+        let set: HashSet<String> = raw
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|item| item.as_str().map(|s| s.trim().to_ascii_lowercase()))
+            .filter(|s| !s.is_empty())
+            .collect();
+        self.set(set.clone());
+        set
+    }
+
+    pub(crate) fn set(&self, next: HashSet<String>) {
+        let mut guard = self
+            .inner
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *guard = Some((next, Instant::now()));
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct PortalState {
     pub(crate) db: PgPool,
     pub(crate) cookie_secure: bool,
     pub(crate) limiter: UsageLimiter,
+    pub(crate) disabled_services: DisabledServices,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -270,6 +320,32 @@ pub(crate) async fn enforce_user_rate_limit(
         && !path.starts_with("/api/v1/portal/");
     if !is_public_service {
         return next.run(request).await;
+    }
+
+    // Check per-service kill-switch before serving any public service route.
+    if let Some(rest) = path.strip_prefix("/api/v1/") {
+        let mut segs = rest.split('/');
+        let first = segs.next().unwrap_or("").to_ascii_lowercase();
+        let second = segs.next().unwrap_or("").to_ascii_lowercase();
+        if !first.is_empty() {
+            let disabled = state.disabled_services.get_set(&state.db).await;
+            let specific = if first == "downloader" && !second.is_empty() {
+                Some(format!("downloader/{second}"))
+            } else {
+                None
+            };
+            let blocked = disabled.contains("all")
+                || disabled.contains(&first)
+                || specific.as_ref().is_some_and(|s| disabled.contains(s));
+            if blocked {
+                let target_name = specific.unwrap_or(first);
+                return err(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    format!("service '{target_name}' is temporarily disabled for maintenance"),
+                )
+                .into_response();
+            }
+        }
     }
 
     let bearer = request
@@ -549,6 +625,17 @@ pub(crate) fn router(state: PortalState) -> Router {
         .route("/api/v1/portal/keys/{id}/rotate", post(rotate_my_key))
         .route("/api/v1/portal/users", get(list_users))
         .route("/api/v1/portal/users/{id}/role", patch(update_user_role))
+        .route("/api/v1/portal/admin/analytics", get(admin_analytics))
+        .route("/api/v1/portal/admin/plans/{code}", patch(admin_update_plan))
+        .route(
+            "/api/v1/portal/admin/users/{id}/revoke-sessions",
+            post(admin_revoke_user_sessions),
+        )
+        .route(
+            "/api/v1/portal/admin/users/{id}/key",
+            post(admin_manage_user_key),
+        )
+        .route("/api/v1/portal/admin/services", patch(admin_toggle_service))
         .with_state(state)
 }
 
@@ -1209,14 +1296,51 @@ async fn list_users(
                 u.rate_limit_per_min, u.daily_quota,
                 to_char(u.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at,
                 to_char(u.last_login_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS last_login_at,
-                (SELECT COUNT(*) FROM identity.api_keys k WHERE k.owner_user_id = u.id AND k.status <> 'revoked') AS active_keys
+                (SELECT COUNT(*) FROM identity.api_keys k WHERE k.owner_user_id = u.id AND k.status <> 'revoked') AS active_keys,
+                (SELECT k.id FROM identity.api_keys k WHERE k.owner_user_id = u.id AND k.status <> 'revoked' ORDER BY k.created_at DESC LIMIT 1) AS active_key_id,
+                (SELECT k.key_prefix FROM identity.api_keys k WHERE k.owner_user_id = u.id AND k.status <> 'revoked' ORDER BY k.created_at DESC LIMIT 1) AS active_key_prefix,
+                (SELECT k.status FROM identity.api_keys k WHERE k.owner_user_id = u.id AND k.status <> 'revoked' ORDER BY k.created_at DESC LIMIT 1) AS active_key_status
          FROM identity.users u
          ORDER BY u.created_at DESC
-         LIMIT 200",
+         LIMIT 250",
     )
     .fetch_all(&state.db)
     .await
     .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "users unavailable"))?;
+
+    // Fetch last 7 days per-user request totals in one query
+    let history_rows = sqlx::query(
+        "SELECT user_id,
+                to_char(usage_date, 'YYYY-MM-DD') AS day,
+                COALESCE(SUM(request_count), 0)::bigint AS reqs
+         FROM telemetry.api_usage_daily
+         WHERE usage_date >= (now() AT TIME ZONE 'UTC')::date - 6
+         GROUP BY user_id, usage_date
+         ORDER BY usage_date ASC",
+    )
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    let mut history_map: HashMap<Uuid, HashMap<String, i64>> = HashMap::new();
+    for hr in history_rows {
+        let uid: Uuid = hr.get("user_id");
+        let day: String = hr.get("day");
+        let reqs: i64 = hr.get("reqs");
+        history_map.entry(uid).or_default().insert(day, reqs);
+    }
+
+    let day_labels: Vec<String> = sqlx::query_scalar(
+        "SELECT to_char(d::date, 'YYYY-MM-DD')
+         FROM generate_series(
+             (now() AT TIME ZONE 'UTC')::date - 6,
+             (now() AT TIME ZONE 'UTC')::date,
+             interval '1 day'
+         ) AS d",
+    )
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
 
     let users: Vec<Value> = rows
         .into_iter()
@@ -1224,9 +1348,24 @@ async fn list_users(
             let uid: Uuid = row.get("id");
             let rpm: i32 = row.get("rate_limit_per_min");
             let daily: i32 = row.get("daily_quota");
-            let usage = state
+            let mut usage = state
                 .limiter
                 .snapshot(uid, rpm.max(1) as u32, daily.max(1) as u32);
+            let user_days = history_map.get(&uid);
+            if let Some(today_key) = day_labels.last()
+                && let Some(db_today) = user_days.and_then(|m| m.get(today_key)).copied()
+                && (db_today as u32) > usage.used_today
+            {
+                usage.used_today = db_today as u32;
+                usage.remaining_today = (daily.max(1) as u32).saturating_sub(usage.used_today);
+            }
+            let daily_history: Vec<Value> = day_labels
+                .iter()
+                .map(|d| {
+                    let count = user_days.and_then(|m| m.get(d)).copied().unwrap_or(0);
+                    json!({ "date": d, "requests": count })
+                })
+                .collect();
             json!({
                 "id": uid,
                 "email": row.get::<String, _>("email"),
@@ -1237,6 +1376,10 @@ async fn list_users(
                 "daily_quota": daily,
                 "usage": usage,
                 "active_keys": row.get::<i64, _>("active_keys"),
+                "active_key_id": row.get::<Option<Uuid>, _>("active_key_id"),
+                "active_key_prefix": row.get::<Option<String>, _>("active_key_prefix"),
+                "active_key_status": row.get::<Option<String>, _>("active_key_status"),
+                "daily_history": daily_history,
                 "created_at": row.get::<Option<String>, _>("created_at"),
                 "last_login_at": row.get::<Option<String>, _>("last_login_at")
             })
@@ -1401,4 +1544,438 @@ async fn update_user_role(
             permissions: role_permissions(&role),
         }
     })))
+}
+
+// ============================================================================
+// ADMIN ANALYTICS, PLANS, USER SESSION/KEY ACTIONS, AND SERVICE KILL-SWITCHES
+// ============================================================================
+
+async fn admin_analytics(
+    State(state): State<PortalState>,
+    headers: HeaderMap,
+) -> ApiResult<Json<Value>> {
+    let (actor, _) = authenticate_user(&state, &headers, false).await?;
+    if !actor.permissions.contains(&"users:manage") {
+        return Err(err(StatusCode::FORBIDDEN, "admin role required"));
+    }
+
+    let counts_row = sqlx::query(
+        "SELECT
+            (SELECT COUNT(*) FROM identity.users) AS total_users,
+            (SELECT COUNT(*) FROM identity.users WHERE status = 'active') AS active_users,
+            (SELECT COUNT(*) FROM identity.users WHERE status = 'suspended') AS suspended_users,
+            (SELECT COUNT(*) FROM identity.api_keys WHERE status = 'enabled') AS active_keys,
+            COALESCE((SELECT SUM(request_count)::bigint FROM telemetry.api_usage_daily WHERE usage_date = (now() AT TIME ZONE 'UTC')::date), 0) AS requests_today,
+            COALESCE((SELECT SUM(error_count)::bigint FROM telemetry.api_usage_daily WHERE usage_date = (now() AT TIME ZONE 'UTC')::date), 0) AS errors_today,
+            COALESCE((SELECT SUM(request_count)::bigint FROM telemetry.api_usage_daily WHERE usage_date >= (now() AT TIME ZONE 'UTC')::date - 6), 0) AS requests_7d,
+            COALESCE((SELECT SUM(error_count)::bigint FROM telemetry.api_usage_daily WHERE usage_date >= (now() AT TIME ZONE 'UTC')::date - 6), 0) AS errors_7d",
+    )
+    .fetch_one(&state.db)
+    .await
+    .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "analytics counts failed"))?;
+
+    let top_services_rows = sqlx::query(
+        "SELECT service,
+                COALESCE(SUM(request_count), 0)::bigint AS requests,
+                COALESCE(SUM(error_count), 0)::bigint AS errors
+         FROM telemetry.api_usage_daily
+         WHERE usage_date >= (now() AT TIME ZONE 'UTC')::date - 6
+         GROUP BY service
+         ORDER BY requests DESC
+         LIMIT 15",
+    )
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    let top_services: Vec<Value> = top_services_rows
+        .into_iter()
+        .map(|r| {
+            json!({
+                "service": r.get::<String, _>("service"),
+                "requests": r.get::<i64, _>("requests"),
+                "errors": r.get::<i64, _>("errors"),
+            })
+        })
+        .collect();
+
+    let top_users_rows = sqlx::query(
+        "SELECT u.id, u.username, u.email, u.role,
+                COALESCE(SUM(t.request_count), 0)::bigint AS requests,
+                COALESCE(SUM(t.error_count), 0)::bigint AS errors
+         FROM identity.users u
+         LEFT JOIN telemetry.api_usage_daily t
+           ON t.user_id = u.id AND t.usage_date >= (now() AT TIME ZONE 'UTC')::date - 6
+         GROUP BY u.id, u.username, u.email, u.role
+         ORDER BY requests DESC, u.created_at DESC
+         LIMIT 10",
+    )
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    let top_users: Vec<Value> = top_users_rows
+        .into_iter()
+        .map(|r| {
+            json!({
+                "id": r.get::<Uuid, _>("id"),
+                "username": r.get::<String, _>("username"),
+                "email": r.get::<String, _>("email"),
+                "role": r.get::<String, _>("role"),
+                "requests": r.get::<i64, _>("requests"),
+                "errors": r.get::<i64, _>("errors"),
+            })
+        })
+        .collect();
+
+    let daily_rows = sqlx::query(
+        "SELECT to_char(d::date, 'YYYY-MM-DD') AS day,
+                COALESCE(SUM(t.request_count), 0)::bigint AS requests,
+                COALESCE(SUM(t.error_count), 0)::bigint AS errors
+         FROM generate_series(
+             (now() AT TIME ZONE 'UTC')::date - 6,
+             (now() AT TIME ZONE 'UTC')::date,
+             interval '1 day'
+         ) AS d
+         LEFT JOIN telemetry.api_usage_daily t ON t.usage_date = d::date
+         GROUP BY d
+         ORDER BY d ASC",
+    )
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    let daily_series: Vec<Value> = daily_rows
+        .into_iter()
+        .map(|r| {
+            json!({
+                "date": r.get::<String, _>("day"),
+                "requests": r.get::<i64, _>("requests"),
+                "errors": r.get::<i64, _>("errors"),
+            })
+        })
+        .collect();
+
+    let plan_rows = sqlx::query(
+        "SELECT p.code, p.name, p.price_idr_monthly, p.price_usd_monthly,
+                p.yearly_discount_pct, p.rate_limit_per_min, p.daily_quota, p.is_public,
+                (SELECT COUNT(*) FROM identity.users u WHERE u.role = p.code) AS user_count
+         FROM billing.plans p
+         ORDER BY p.sort_order ASC",
+    )
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    let plans: Vec<Value> = plan_rows
+        .into_iter()
+        .map(|r| {
+            json!({
+                "code": r.get::<String, _>("code"),
+                "name": r.get::<String, _>("name"),
+                "price_idr_monthly": r.get::<i32, _>("price_idr_monthly"),
+                "price_usd_monthly": r.get::<i32, _>("price_usd_monthly"),
+                "yearly_discount_pct": r.get::<i16, _>("yearly_discount_pct"),
+                "rate_limit_per_min": r.get::<i32, _>("rate_limit_per_min"),
+                "daily_quota": r.get::<i32, _>("daily_quota"),
+                "is_public": r.get::<bool, _>("is_public"),
+                "user_count": r.get::<i64, _>("user_count"),
+            })
+        })
+        .collect();
+
+    let all_keys_rows = sqlx::query(
+        "SELECT k.id, k.name, k.key_prefix, k.status,
+                u.username AS owner_username, u.email AS owner_email, u.role AS owner_role,
+                to_char(k.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at,
+                to_char(k.last_used_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS last_used_at
+         FROM identity.api_keys k
+         LEFT JOIN identity.users u ON u.id = k.owner_user_id
+         ORDER BY k.created_at DESC
+         LIMIT 200",
+    )
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    let all_keys: Vec<Value> = all_keys_rows
+        .into_iter()
+        .map(|r| {
+            json!({
+                "id": r.get::<Uuid, _>("id"),
+                "name": r.get::<String, _>("name"),
+                "key_prefix": r.get::<String, _>("key_prefix"),
+                "status": r.get::<String, _>("status"),
+                "owner_username": r.get::<Option<String>, _>("owner_username"),
+                "owner_email": r.get::<Option<String>, _>("owner_email"),
+                "owner_role": r.get::<Option<String>, _>("owner_role"),
+                "created_at": r.get::<Option<String>, _>("created_at"),
+                "last_used_at": r.get::<Option<String>, _>("last_used_at"),
+            })
+        })
+        .collect();
+
+    let mut disabled_vec: Vec<String> = state
+        .disabled_services
+        .get_set(&state.db)
+        .await
+        .into_iter()
+        .collect();
+    disabled_vec.sort();
+
+    Ok(Json(json!({
+        "totals": {
+            "total_users": counts_row.get::<i64, _>("total_users"),
+            "active_users": counts_row.get::<i64, _>("active_users"),
+            "suspended_users": counts_row.get::<i64, _>("suspended_users"),
+            "active_keys": counts_row.get::<i64, _>("active_keys"),
+            "requests_today": counts_row.get::<i64, _>("requests_today"),
+            "errors_today": counts_row.get::<i64, _>("errors_today"),
+            "requests_7d": counts_row.get::<i64, _>("requests_7d"),
+            "errors_7d": counts_row.get::<i64, _>("errors_7d"),
+        },
+        "plans": plans,
+        "top_services": top_services,
+        "top_users": top_users,
+        "daily_series": daily_series,
+        "all_keys": all_keys,
+        "disabled_services": disabled_vec,
+    })))
+}
+
+#[derive(Deserialize)]
+struct AdminUpdatePlanInput {
+    price_idr_monthly: i32,
+    price_usd_monthly: i32,
+    yearly_discount_pct: i16,
+    rate_limit_per_min: i32,
+    daily_quota: i32,
+    #[serde(default)]
+    sync_existing_users: bool,
+}
+
+async fn admin_update_plan(
+    State(state): State<PortalState>,
+    headers: HeaderMap,
+    Path(code): Path<String>,
+    Json(input): Json<AdminUpdatePlanInput>,
+) -> ApiResult<Json<Value>> {
+    let (actor, _) = authenticate_user(&state, &headers, true).await?;
+    if !actor.permissions.contains(&"users:manage") {
+        return Err(err(StatusCode::FORBIDDEN, "admin role required"));
+    }
+    let code = code.trim().to_ascii_lowercase();
+    if !matches!(code.as_str(), "free" | "pro" | "team" | "admin") {
+        return Err(err(StatusCode::BAD_REQUEST, "invalid plan code"));
+    }
+    if input.price_idr_monthly < 0
+        || input.price_usd_monthly < 0
+        || !(0..=90).contains(&input.yearly_discount_pct)
+        || !(1..=10_000_000).contains(&input.rate_limit_per_min)
+        || !(1..=100_000_000).contains(&input.daily_quota)
+    {
+        return Err(err(StatusCode::BAD_REQUEST, "plan parameters out of range"));
+    }
+
+    let res = sqlx::query(
+        "UPDATE billing.plans
+         SET price_idr_monthly = $1,
+             price_usd_monthly = $2,
+             yearly_discount_pct = $3,
+             rate_limit_per_min = $4,
+             daily_quota = $5,
+             updated_at = now()
+         WHERE code = $6",
+    )
+    .bind(input.price_idr_monthly)
+    .bind(input.price_usd_monthly)
+    .bind(input.yearly_discount_pct)
+    .bind(input.rate_limit_per_min)
+    .bind(input.daily_quota)
+    .bind(&code)
+    .execute(&state.db)
+    .await
+    .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "plan update failed"))?;
+
+    if res.rows_affected() == 0 {
+        return Err(err(StatusCode::NOT_FOUND, "plan not found"));
+    }
+
+    if input.sync_existing_users {
+        let _ = sqlx::query(
+            "UPDATE identity.users
+             SET rate_limit_per_min = $1, daily_quota = $2, updated_at = now()
+             WHERE role = $3",
+        )
+        .bind(input.rate_limit_per_min)
+        .bind(input.daily_quota)
+        .bind(&code)
+        .execute(&state.db)
+        .await;
+    }
+
+    Ok(Json(json!({ "ok": true, "code": code })))
+}
+
+async fn admin_revoke_user_sessions(
+    State(state): State<PortalState>,
+    headers: HeaderMap,
+    Path(target_id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let (actor, _) = authenticate_user(&state, &headers, true).await?;
+    if !actor.permissions.contains(&"users:manage") {
+        return Err(err(StatusCode::FORBIDDEN, "admin role required"));
+    }
+    let res = sqlx::query(
+        "UPDATE identity.user_sessions
+         SET revoked_at = now()
+         WHERE user_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(target_id)
+    .execute(&state.db)
+    .await
+    .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session revocation failed"))?;
+
+    Ok(Json(json!({ "revoked": res.rows_affected() })))
+}
+
+#[derive(Deserialize)]
+struct AdminManageKeyInput {
+    action: String,
+    key_id: Option<Uuid>,
+}
+
+async fn admin_manage_user_key(
+    State(state): State<PortalState>,
+    headers: HeaderMap,
+    Path(target_id): Path<Uuid>,
+    Json(input): Json<AdminManageKeyInput>,
+) -> ApiResult<Json<Value>> {
+    let (actor, _) = authenticate_user(&state, &headers, true).await?;
+    if !actor.permissions.contains(&"users:manage") {
+        return Err(err(StatusCode::FORBIDDEN, "admin role required"));
+    }
+
+    let key_row = if let Some(kid) = input.key_id {
+        sqlx::query("SELECT id, status FROM identity.api_keys WHERE id = $1")
+            .bind(kid)
+            .fetch_optional(&state.db)
+            .await
+    } else {
+        sqlx::query(
+            "SELECT id, status FROM identity.api_keys
+             WHERE owner_user_id = $1 AND status <> 'revoked'
+             ORDER BY created_at DESC LIMIT 1",
+        )
+        .bind(target_id)
+        .fetch_optional(&state.db)
+        .await
+    }
+    .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "key lookup failed"))?
+    .ok_or_else(|| err(StatusCode::NOT_FOUND, "active API key not found"))?;
+
+    let kid: Uuid = key_row.get("id");
+    match input.action.as_str() {
+        "revoke" => {
+            sqlx::query(
+                "UPDATE identity.api_keys
+                 SET status = 'revoked', revoked_at = now(), updated_at = now()
+                 WHERE id = $1",
+            )
+            .bind(kid)
+            .execute(&state.db)
+            .await
+            .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "key revoke failed"))?;
+            Ok(Json(json!({ "ok": true, "id": kid, "status": "revoked" })))
+        }
+        "enable" | "disable" => {
+            let next = if input.action == "enable" {
+                "enabled"
+            } else {
+                "disabled"
+            };
+            sqlx::query(
+                "UPDATE identity.api_keys SET status = $1, updated_at = now() WHERE id = $2 AND status <> 'revoked'",
+            )
+            .bind(next)
+            .bind(kid)
+            .execute(&state.db)
+            .await
+            .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "key status update failed"))?;
+            Ok(Json(json!({ "ok": true, "id": kid, "status": next })))
+        }
+        "rotate" => {
+            let secret = format!(
+                "lapi_{}{}",
+                Uuid::new_v4().simple(),
+                Uuid::new_v4().simple()
+            );
+            let prefix: String = secret.chars().take(13).collect();
+            let key_hash = auth::digest(&secret);
+            sqlx::query(
+                "UPDATE identity.api_keys
+                 SET key_prefix = $1, key_hash = $2, status = 'enabled', updated_at = now()
+                 WHERE id = $3 AND status <> 'revoked'",
+            )
+            .bind(&prefix)
+            .bind(&key_hash)
+            .bind(kid)
+            .execute(&state.db)
+            .await
+            .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "key rotation failed"))?;
+            Ok(Json(json!({
+                "ok": true,
+                "id": kid,
+                "key_prefix": prefix,
+                "status": "enabled",
+                "secret": secret
+            })))
+        }
+        _ => Err(err(StatusCode::BAD_REQUEST, "invalid action")),
+    }
+}
+
+#[derive(Deserialize)]
+struct AdminToggleServiceInput {
+    service: String,
+    enabled: bool,
+}
+
+async fn admin_toggle_service(
+    State(state): State<PortalState>,
+    headers: HeaderMap,
+    Json(input): Json<AdminToggleServiceInput>,
+) -> ApiResult<Json<Value>> {
+    let (actor, _) = authenticate_user(&state, &headers, true).await?;
+    if !actor.permissions.contains(&"users:manage") {
+        return Err(err(StatusCode::FORBIDDEN, "admin role required"));
+    }
+    let slug = input.service.trim().to_ascii_lowercase();
+    if slug.is_empty() || slug.len() > 64 {
+        return Err(err(StatusCode::BAD_REQUEST, "invalid service slug"));
+    }
+
+    let mut set = state.disabled_services.get_set(&state.db).await;
+    if input.enabled {
+        set.remove(&slug);
+    } else {
+        set.insert(slug.clone());
+    }
+    let mut vec: Vec<String> = set.iter().cloned().collect();
+    vec.sort();
+
+    sqlx::query(
+        "INSERT INTO ops.system_settings (setting_key, setting_value, updated_at)
+         VALUES ('disabled_services', $1, now())
+         ON CONFLICT (setting_key) DO UPDATE SET
+             setting_value = EXCLUDED.setting_value,
+             updated_at = now()",
+    )
+    .bind(json!(vec))
+    .execute(&state.db)
+    .await
+    .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "service toggle failed"))?;
+
+    state.disabled_services.set(set);
+    Ok(Json(json!({ "disabled_services": vec })))
 }

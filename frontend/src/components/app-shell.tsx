@@ -13,7 +13,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     pathname.startsWith("/pricing") ||
     pathname === "/login" ||
     pathname === "/register" ||
-    pathname.startsWith("/dashboard");
+    pathname.startsWith("/dashboard") ||
+    pathname.startsWith("/admin");
 
   // Public Home, Docs, and Developer Portal use Fumadocs layouts.
   // Admin Console keeps its dedicated <SiteHeader> & <SiteFooter>.

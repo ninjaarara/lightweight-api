@@ -140,20 +140,24 @@
 }
 
 .fuma-landing header#nd-nav nav > a {
-  font-size: 0.95rem !important;
-  font-weight: 700 !important;
-  letter-spacing: -0.02em !important;
+  font-size: 1rem !important;
+  line-height: 1.5rem !important;
+  font-weight: 500 !important;
+  letter-spacing: -0.01em !important;
+  white-space: nowrap !important;
 }
 
 .fuma-landing header#nd-nav ul {
-  gap: 1.1rem !important;
-  padding-inline: 1.5rem !important;
+  gap: 0.5rem !important;
+  padding-inline: 1rem !important;
 }
 
 .fuma-landing header#nd-nav ul a {
-  font-size: 0.9rem !important;
+  font-size: 0.875rem !important;
+  line-height: 1.25rem !important;
   font-weight: 500 !important;
-  padding: 0.5rem 0.7rem !important;
+  padding: 0.5rem !important;
+  white-space: nowrap !important;
 }
 
 .fuma-landing header#nd-nav button[data-search-full] {
@@ -171,6 +175,80 @@
 
 .fuma-landing header#nd-nav [data-theme-toggle] {
   transform: scale(1.12);
+}
+
+/* Brand logo styling - match fumadocs */
+.fuma-landing .fuma-brand {
+  display: flex !important;
+  align-items: center !important;
+  height: 100% !important;
+  text-decoration: none !important;
+}
+
+.fuma-landing .fuma-brand-mark {
+  display: flex !important;
+  align-items: center !important;
+  height: 100% !important;
+}
+
+/* Nav divider */
+.fuma-landing .fuma-nav-divider {
+  width: 1px !important;
+  height: 24px !important;
+  background-color: var(--color-fd-border) !important;
+  margin-inline: 0.75rem !important;
+}
+
+/* Nav links container */
+.fuma-landing .fuma-nav-links {
+  display: flex !important;
+  align-items: center !important;
+  height: 100% !important;
+}
+
+.fuma-landing .fuma-nav-links a {
+  display: flex !important;
+  align-items: center !important;
+  height: 36px !important;
+  padding: 0 0.75rem !important;
+  border-radius: 0.5rem !important;
+  color: var(--ink-muted) !important;
+  text-decoration: none !important;
+  transition: color 0.15s ease, background-color 0.15s ease !important;
+}
+
+.fuma-landing .fuma-nav-links a:hover {
+  color: var(--ink) !important;
+  background-color: var(--color-fd-accent) !important;
+}
+
+.fuma-landing .fuma-nav-links a[aria-current="page"] {
+  color: var(--ink) !important;
+  font-weight: 600 !important;
+}
+
+/* Header actions */
+.fuma-landing .fuma-header-right {
+  display: flex !important;
+  align-items: center !important;
+  gap: 0.75rem !important;
+  height: 100% !important;
+}
+
+/* Header inner container */
+.fuma-landing .fuma-header-inner {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  height: 100% !important;
+  padding-inline: var(--gutter) !important;
+}
+
+/* Header left */
+.fuma-landing .fuma-header-left {
+  display: flex !important;
+  align-items: center !important;
+  height: 100% !important;
 }
 
 /* Specular recessed glass screen (Fumadocs material.module.css) */
@@ -264,4 +342,15 @@
   background-color: var(--fd-background, var(--paper)) !important;
   border-radius: 0 0 12px 12px !important;
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.25) !important;
+}
+
+/* Hide marketing HomeLayout navbar & top offset when full-bleed Admin Shell is active */
+.fuma-landing:has(.lapi-admin-shell) {
+  --fd-nav-height: 0px !important;
+}
+.fuma-landing:has(.lapi-admin-shell) header#nd-nav {
+  display: none !important;
+}
+.fuma-landing:has(.lapi-admin-shell) > main {
+  padding-top: 0 !important;
 }

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Hls from "hls.js";
 import { CodeHighlight } from "./code-highlight";
-import { IconCheck, IconCopy, IconDownload, IconPlay, IconSliders, IconXCircle } from "./icons";
+import { IconCheck, IconCopy, IconDownload, IconExternalLink, IconPlay, IconSliders, IconXCircle } from "./icons";
 
 export type ServiceGroup =
   | "Platform"
@@ -246,7 +246,12 @@ function toCatalogItem(raw: unknown, idx: number): CatalogPreviewItem | null {
     "book_cover",
     "img",
   ]);
-  const cover = rawCover.startsWith("http") ? rawCover : "";
+  const cover =
+    rawCover.startsWith("http://") ||
+    rawCover.startsWith("https://") ||
+    (rawCover.startsWith("/") && !rawCover.startsWith("//"))
+      ? rawCover
+      : "";
 
   const epCount = obj.episode_count ?? obj.chapter_count ?? obj.total_episodes ?? obj.total_chapters;
   const rank = obj.rank;
@@ -405,6 +410,7 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
   const [hlsQualities, setHlsQualities] = useState<Record<string, string>>({});
   const [activeQuality, setActiveQuality] = useState("");
   const [subtitleUrl, setSubtitleUrl] = useState("");
+  const [iframeUrl, setIframeUrl] = useState("");
   const [comicImages, setComicImages] = useState<{ page: number; url: string }[]>([]);
   const [downloadLinks, setDownloadLinks] = useState<{ label: string; url: string }[]>([]);
   const [catalogItems, setCatalogItems] = useState<CatalogPreviewItem[]>([]);
@@ -415,6 +421,11 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
   const [responseBytes, setResponseBytes] = useState<number | null>(null);
   const [requestUrl, setRequestUrl] = useState("");
   const [error, setError] = useState("");
+  const [playerError, setPlayerError] = useState("");
+
+  const isPlayableUrl = (u: unknown): u is string =>
+    typeof u === "string" &&
+    (u.startsWith("https://") || u.startsWith("http://") || (u.startsWith("/") && !u.startsWith("//")));
 
   // Persist bearer token in sessionStorage so refreshes don't wipe it.
   useEffect(() => {
@@ -437,18 +448,47 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
   useEffect(() => {
     const video = hlsVideoRef.current;
     if (!hlsUrl || !video) return;
+    setPlayerError("");
     let hls: Hls | null = null;
+    let recoveredMedia = false;
+    const authBearer = token.trim();
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
     if (Hls.isSupported()) {
-      hls = new Hls();
+      hls = new Hls({
+        enableWorker: true,
+        lowLatencyMode: false,
+        xhrSetup: (xhr, url) => {
+          // Only send Bearer credentials to same-origin /api/v1/* endpoints, never to third-party hosts.
+          const isSameOriginApi =
+            url.startsWith("/api/v1/") || (origin && url.startsWith(`${origin}/api/v1/`));
+          if (isSameOriginApi && authBearer) {
+            xhr.setRequestHeader("Authorization", `Bearer ${authBearer}`);
+          }
+        },
+      });
+      hls.on(Hls.Events.ERROR, (_event, data) => {
+        if (!data.fatal) return;
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !recoveredMedia) {
+          recoveredMedia = true;
+          hls?.recoverMediaError();
+          return;
+        }
+        const httpCode = data.response?.code ? ` (HTTP ${data.response.code})` : "";
+        setPlayerError(
+          `HLS playback failed: ${data.details}${httpCode}. Check that the stream format is supported and accessible.`
+        );
+      });
       hls.loadSource(hlsUrl);
       hls.attachMedia(video);
     } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
       video.src = hlsUrl;
+    } else {
+      setPlayerError("HLS playback is not supported in this browser.");
     }
     return () => {
       if (hls) hls.destroy();
     };
-  }, [hlsUrl]);
+  }, [hlsUrl, token]);
 
   const endpoint = PLAYGROUND_ENDPOINTS.find((item) => item.id === endpointId) ?? PLAYGROUND_ENDPOINTS[0];
   const activeService = endpoint.service;
@@ -658,6 +698,7 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
     if (videoUrl.startsWith("blob:")) URL.revokeObjectURL(videoUrl);
     setVideoUrl("");
     setHlsUrl("");
+    setIframeUrl("");
     setHlsQualities({});
     setActiveQuality("");
     setSubtitleUrl("");
@@ -666,6 +707,7 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
     setCatalogItems([]);
     setResult("");
     setError("");
+    setPlayerError("");
     setStatus(null);
     setDuration(null);
     setResponseBytes(null);
@@ -700,6 +742,7 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
     setLoading(true);
     setResponseTab("preview");
     setError("");
+    setPlayerError("");
     setResult("");
     if (videoUrl.startsWith("blob:")) URL.revokeObjectURL(videoUrl);
     if (videoUrl) setVideoUrl("");
@@ -739,46 +782,122 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
         const clipped = body.length > 65536 ? `${body.slice(0, 65536)}\n\n… Response preview truncated at 64 KB.` : body;
         try {
           const parsed = JSON.parse(body);
-          if ((endpointId === "mydramaStream" || endpointId === "reelshortStream" || endpointId === "shortmaxStream" || endpointId === "goodshortStream" || endpointId === "flickreelsStream") && response.ok && typeof parsed?.hls_url === "string") {
-            setHlsUrl(parsed.hls_url);
-            if (typeof parsed?.subtitle_url === "string") setSubtitleUrl(parsed.subtitle_url);
-            if (parsed?.qualities && typeof parsed.qualities === "object" && !Array.isArray(parsed.qualities)) {
-              const qMap: Record<string, string> = {};
-              for (const [k, v] of Object.entries(parsed.qualities)) {
-                if (typeof v === "string" && v.startsWith("https://")) qMap[k] = v;
-              }
-              if (Object.keys(qMap).length > 1) {
-                setHlsQualities(qMap);
-                const matched = Object.entries(qMap).find(([, v]) => v === parsed.hls_url)?.[0] ?? Object.keys(qMap)[0];
-                setActiveQuality(matched);
-              }
-            }
-          }
-          if ((endpointId === "pinedramaStream" || endpointId === "dramaboxStream" || endpointId === "netshortStream") && response.ok && typeof parsed?.video_url === "string") {
-            setVideoUrl(parsed.video_url);
-          }
-          if (response.ok && Array.isArray(parsed?.images)) {
-            const imgs = parsed.images
-              .filter((x: unknown): x is { page?: number; url?: string } => typeof x === "object" && x !== null)
-              .map((x: { page?: number; url?: string }, i: number) => ({ page: x.page ?? i + 1, url: x.url ?? "" }))
-              .filter((x: { url: string }) => x.url.startsWith("http"));
-            if (imgs.length > 0) setComicImages(imgs);
-          }
-          if (response.ok && endpoint.service === "Downloader") {
-            const links: { label: string; url: string }[] = [];
-            if (typeof parsed?.download_url === "string" && parsed.download_url.startsWith("http")) {
-              links.push({ label: parsed?.title ? `Download ${parsed.title}` : "Direct Download", url: parsed.download_url });
-            }
-            if (Array.isArray(parsed?.downloads)) {
-              for (const d of parsed.downloads) {
-                if (typeof d?.url === "string" && d.url.startsWith("http")) {
-                  links.push({ label: String(d.text ?? d.label ?? "Download"), url: d.url });
+          if (response.ok) {
+            // 1. Direct HLS field (MyDrama, ReelShort, ShortMax, GoodShort, FlickReels, etc.)
+            if (isPlayableUrl(parsed?.hls_url)) {
+              setHlsUrl(parsed.hls_url);
+              if (isPlayableUrl(parsed?.subtitle_url)) setSubtitleUrl(parsed.subtitle_url);
+              if (parsed?.qualities && typeof parsed.qualities === "object" && !Array.isArray(parsed.qualities)) {
+                const qMap: Record<string, string> = {};
+                for (const [k, v] of Object.entries(parsed.qualities)) {
+                  if (isPlayableUrl(v)) qMap[k] = v;
+                }
+                if (Object.keys(qMap).length > 1) {
+                  setHlsQualities(qMap);
+                  const matched =
+                    Object.entries(qMap).find(([, v]) => v === parsed.hls_url)?.[0] ??
+                    Object.keys(qMap)[0];
+                  setActiveQuality(matched);
                 }
               }
+            } else if (isPlayableUrl(parsed?.video_url)) {
+              // 2. Direct MP4/WebM field (PineDrama, DramaBox, NetShort, etc.)
+              setVideoUrl(parsed.video_url);
+            } else if (Array.isArray(parsed?.streams) && parsed.streams.length > 0) {
+              // 3. Normalized streams[] array: [{ type: "hls" | "mp4", url, quality, label }]
+              const validStreams = parsed.streams.filter(
+                (s: unknown): s is { type?: string; url?: string; quality?: string; label?: string; source_name?: string } =>
+                  typeof s === "object" && s !== null && isPlayableUrl((s as { url?: unknown }).url)
+              );
+              const firstHls = validStreams.find(
+                (s: { type?: string; url?: string }) =>
+                  s.type?.toLowerCase() === "hls" || (s.url ?? "").toLowerCase().includes(".m3u8")
+              );
+              const firstMp4 = validStreams.find(
+                (s: { type?: string; url?: string }) =>
+                  s.type?.toLowerCase() === "mp4" || (s.url ?? "").toLowerCase().includes(".mp4")
+              );
+              if (firstHls?.url) {
+                setHlsUrl(firstHls.url);
+                const qMap: Record<string, string> = {};
+                validStreams.forEach((s: { quality?: string; label?: string; source_name?: string; url?: string }, idx: number) => {
+                  if (!s.url) return;
+                  const lbl = s.quality || s.label || s.source_name || `Stream ${idx + 1}`;
+                  qMap[lbl] = s.url;
+                });
+                if (Object.keys(qMap).length > 1) {
+                  setHlsQualities(qMap);
+                  setActiveQuality(Object.keys(qMap)[0]);
+                }
+              } else if (firstMp4?.url) {
+                setVideoUrl(firstMp4.url);
+              }
+            } else if (Array.isArray(parsed?.streams) && parsed.streams.length > 0 && parsed.code === 0) {
+              // 4. Generic streams array format: { code: 0, streams: [{ url, type, quality }] }
+              const streamStreams = parsed.streams.filter(
+                (s: unknown): s is { type?: string; url?: string; source_name?: string; quality?: string; proxy_required?: boolean; original_url?: string } =>
+                  typeof s === "object" && s !== null && isPlayableUrl((s as { url?: unknown }).url)
+              );
+              const firstHlsStream = streamStreams.find(
+                (s: { type?: string; url?: string }) =>
+                  s.type?.toLowerCase() === "hls" || (s.url ?? "").toLowerCase().includes(".m3u8")
+              );
+              const firstMp4Stream = streamStreams.find(
+                (s: { type?: string; url?: string }) =>
+                  s.type?.toLowerCase() === "mp4" || (s.url ?? "").toLowerCase().includes(".mp4")
+              );
+              const firstIframeStream = streamStreams.find(
+                (s: { type?: string; url?: string; original_url?: string }) =>
+                  s.type?.toLowerCase() === "iframe"
+              );
+              if (firstHlsStream?.url) {
+                setHlsUrl(firstHlsStream.url);
+                const qMap: Record<string, string> = {};
+                streamStreams.forEach((s: { quality?: string; source_name?: string; url?: string }, idx: number) => {
+                  if (!s.url) return;
+                  const lbl = s.quality || s.source_name || `Stream ${idx + 1}`;
+                  qMap[lbl] = s.url;
+                });
+                if (Object.keys(qMap).length > 1) {
+                  setHlsQualities(qMap);
+                  setActiveQuality(Object.keys(qMap)[0]);
+                }
+              } else if (firstMp4Stream?.url) {
+                setVideoUrl(firstMp4Stream.url);
+              } else if (firstIframeStream?.url) {
+                // For iframe type, use original_url (embed URL) directly
+                setIframeUrl(firstIframeStream.original_url || firstIframeStream.url);
+              }
             }
-            if (links.length > 0) setDownloadLinks(links);
-          }
-          if (response.ok) {
+
+            if (Array.isArray(parsed?.images)) {
+              const imgs = parsed.images
+                .filter((x: unknown): x is { page?: number; url?: string } => typeof x === "object" && x !== null)
+                .map((x: { page?: number; url?: string }, i: number) => ({ page: x.page ?? i + 1, url: x.url ?? "" }))
+                .filter((x: { url: string }) => isPlayableUrl(x.url));
+              if (imgs.length > 0) setComicImages(imgs);
+            }
+
+            if (endpoint.service === "Downloader") {
+              const links: { label: string; url: string }[] = [];
+              if (isPlayableUrl(parsed?.download_url)) {
+                links.push({ label: parsed?.title ? `Download ${parsed.title}` : "Direct Download", url: parsed.download_url });
+              }
+              const spotifyUrl = parsed?.data?.data?.track?.downloadUrl ?? parsed?.data?.data?.metadata?.download;
+              if (isPlayableUrl(spotifyUrl)) {
+                const trackTitle = parsed?.data?.data?.track?.title ?? "Audio MP3";
+                links.push({ label: `Download ${trackTitle}`, url: spotifyUrl });
+              }
+              if (Array.isArray(parsed?.downloads)) {
+                for (const d of parsed.downloads) {
+                  if (isPlayableUrl(d?.url)) {
+                    links.push({ label: String(d.text ?? d.label ?? "Download"), url: d.url });
+                  }
+                }
+              }
+              if (links.length > 0) setDownloadLinks(links);
+            }
+
             const visualItems = extractCatalogPreview(parsed);
             if (visualItems.length > 0) setCatalogItems(visualItems);
           }
@@ -1143,9 +1262,20 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
                 {loading && <div className="ref-loading-bar">Fetching live response from API…</div>}
                 {error && <div className="playground-error">{error}</div>}
 
+                {responseTab === "preview" && playerError && (
+                  <div className="playground-error" role="alert">{playerError}</div>
+                )}
+
                 {responseTab === "preview" && videoUrl && (
                   <div className="ref-video-wrap">
-                    <video controls autoPlay playsInline src={videoUrl} style={{ maxHeight: "360px", maxWidth: "100%", borderRadius: "8px" }} />
+                    <video
+                      controls
+                      autoPlay
+                      playsInline
+                      src={videoUrl}
+                      onError={() => setPlayerError("Video failed to load. The upstream media URL may have expired or blocked direct playback.")}
+                      style={{ maxHeight: "360px", maxWidth: "100%", borderRadius: "8px" }}
+                    />
                   </div>
                 )}
 
@@ -1159,16 +1289,44 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
                             key={label}
                             type="button"
                             className={activeQuality === label ? "active" : undefined}
-                            onClick={() => { setActiveQuality(label); setHlsUrl(url); }}
+                            onClick={() => { setPlayerError(""); setActiveQuality(label); setHlsUrl(url); }}
                           >
                             {label}
                           </button>
                         ))}
                       </div>
                     )}
-                    <video ref={hlsVideoRef} controls autoPlay playsInline crossOrigin="anonymous" style={{ maxHeight: "360px", maxWidth: "100%", borderRadius: "8px" }}>
+                    <video
+                      ref={hlsVideoRef}
+                      controls
+                      autoPlay
+                      playsInline
+                      onError={() => setPlayerError("HLS video element reported a playback or codec error.")}
+                      style={{ maxHeight: "360px", maxWidth: "100%", borderRadius: "8px" }}
+                    >
                       {subtitleUrl && <track kind="subtitles" src={subtitleUrl} srcLang={language} label={language.toUpperCase()} default />}
                     </video>
+                  </div>
+                )}
+
+                {responseTab === "preview" && iframeUrl && (
+                  <div className="ref-video-wrap">
+                    <div className="ref-iframe-notice">
+                      <span>⚠</span> VixSrc blocks iframe embedding. Click below to watch on VixSrc.
+                    </div>
+                    <iframe
+                      src={iframeUrl}
+                      allowFullScreen
+                      style={{ width: "100%", height: "360px", border: "none", borderRadius: "8px" }}
+                    />
+                    <a
+                      href={iframeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="st-iframe-newtab"
+                    >
+                      <IconExternalLink size={14} /> Open in new tab (watch on VixSrc)
+                    </a>
                   </div>
                 )}
 

@@ -1,14 +1,12 @@
 export function BrandLogo() {
   return (
-    <span className="inline-flex items-center gap-2.5 font-semibold tracking-tight text-fd-foreground">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
+    <span className="flex items-center gap-2 font-medium tracking-tight text-fd-foreground whitespace-nowrap">
       <img
         src="/logo.png"
         alt=""
+        className="size-5 shrink-0"
+        style={{ filter: "var(--logo-filter, none)" }}
         aria-hidden="true"
-        width={28}
-        height={28}
-        className="h-7 w-7 shrink-0 rounded-md object-contain"
       />
       <span>Lightweight API</span>
     </span>
