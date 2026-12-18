@@ -55,6 +55,11 @@ export default function DocsOverviewPage() {
             href="/docs/playground"
           />
           <Card
+            title="Streaming API"
+            description="Search movies & TV series, browse seasons/episodes, and retrieve HLS streams with VTT subtitles."
+            href="/docs/services/streaming"
+          />
+          <Card
             title="Universal Downloader (19)"
             description="Single auto-detect endpoint and 19 dedicated platform routes for TikTok, Spotify MP3, Twitter/X, Instagram, Terabox & more."
             href="/docs/services/downloader"

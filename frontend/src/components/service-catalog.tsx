@@ -5,7 +5,7 @@ import Link from "next/link";
 import { IconArrowUpRight, IconSearch } from "./icons";
 import { DOWNLOADER_PLATFORMS } from "../lib/downloader-docs";
 
-export type CatalogCategory = "All" | "Drama" | "Comics" | "Novels" | "Downloader";
+export type CatalogCategory = "All" | "Streaming" | "Drama" | "Comics" | "Novels" | "Downloader";
 
 type ServiceCardItem = {
   mark: string;
@@ -20,7 +20,7 @@ type ServiceCardItem = {
 };
 
 const CORE_SERVICES: ServiceCardItem[] = [
-  { mark: "ST", name: "Streaming", prefix: "/api/v1/streaming", category: "Drama", badgeLabel: "Movies & TV", description: "Search movies and TV series, browse seasons and retrieve streams.", formats: ["JSON", "HLS"], href: "/docs/services/streaming" },
+  { mark: "ST", name: "Streaming", prefix: "/api/v1/streaming", category: "Streaming", badgeLabel: "Movies & TV", description: "Search movies and TV series, browse seasons and retrieve streams.", formats: ["JSON", "HLS"], href: "/docs/services/streaming" },
   {
     mark: "DB",
     name: "DramaBox",
@@ -197,6 +197,7 @@ const DOWNLOADER_CARDS: ServiceCardItem[] = DOWNLOADER_PLATFORMS.map((p) => ({
 
 const TABS: { id: CatalogCategory; label: string }[] = [
   { id: "All", label: "All Services" },
+  { id: "Streaming", label: "Streaming (1)" },
   { id: "Drama", label: "Drama (9)" },
   { id: "Comics", label: "Comics (5)" },
   { id: "Novels", label: "Novels" },

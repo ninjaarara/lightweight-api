@@ -1,24 +1,203 @@
+import type { Metadata } from "next";
 import { DocsPage, DocsBody, DocsTitle, DocsDescription } from "fumadocs-ui/page";
+import { Cards, Card } from "fumadocs-ui/components/card";
+import { Callout } from "fumadocs-ui/components/callout";
+import { CodeBlock } from "../../../../components/code-block";
 
-const routes = [
-  ["/search?q=batman&type=multi&page=1", "Search movies and TV"],
-  ["/trending", "Trending movies and TV"],
-  ["/movie/{id}", "Movie details"],
-  ["/movie/{id}/stream", "Movie streams"],
-  ["/tv/{id}", "TV details"],
-  ["/tv/{id}/season/{season}", "Season episodes"],
-  ["/tv/{id}/season/{season}/episode/{episode}/stream", "Episode streams"],
-  ["/sources", "Available sources"],
+export const metadata: Metadata = {
+  title: "Streaming API",
+  description:
+    "Streaming API documentation for TMDB movie & TV search, trending feeds, season/episode metadata, HLS/MP4 streams, and ranked VTT subtitles.",
+};
+
+const toc = [
+  { title: "Discovery & Search", url: "#discovery", depth: 2 },
+  { title: "Movies & Streams", url: "#movies", depth: 2 },
+  { title: "TV Series & Episodes", url: "#tv", depth: 2 },
+  { title: "Example Response", url: "#example-response", depth: 2 },
+  { title: "Playback, Quality & Subtitles", url: "#playback", depth: 2 },
+  { title: "Cache & Configuration", url: "#configuration", depth: 2 },
 ];
-export default function StreamingDocs() {
-  return <DocsPage toc={[]}><DocsTitle>Streaming API</DocsTitle><DocsDescription>Movies and TV metadata and streams using TMDB IDs.</DocsDescription><DocsBody>
-    <p>Base path <code>/api/v1/streaming</code>. Supply a bearer API key when required by the server.</p>
-    <table><thead><tr><th>GET endpoint</th><th>Description</th></tr></thead><tbody>{routes.map(([path, description]) => <tr key={path}><td><code>{path}</code></td><td>{description}</td></tr>)}</tbody></table>
-    <h2>Playback</h2><p>For uncached titles, <code>sources_status</code> can be <code>collecting</code>; request the same endpoint again to retrieve additional sources until it is <code>complete</code>. Early results can include duplicates that the completed search removes.</p><p>Stream responses include a relative <code>url</code> for each available source. Use it as the HLS or MP4 player URL. An opaque token refers to the upstream URL and required headers stored on the server. Playlist segments and encryption keys use opaque tokens as well. Tokens expire after two hours and are lost when the backend restarts. Each backend instance maintains its own tokens, so multi-instance deployments require requests for a stream to reach the same instance. URLs may expire when the upstream source expires. Set a private <code>MEDIA_SIGN_KEY</code> and configure <code>MEDIA_CDN_BASE</code> to your public media endpoint.</p>
-    <h2>Quality</h2><p>Each source includes <code>quality</code> and <code>qualities</code>. HLS variants are read from the master playlist. FFmpeg probes video when dimensions are missing, if FFmpeg is installed. A probe detects the examined video stream, and additional variants may exist. When the source cannot be probed, <code>quality</code> is null and <code>qualities</code> is empty.</p>
-    <h2>Subtitles</h2><p>Each movie or episode source includes a <code>subtitles</code> array of third-party tracks ranked for that source. Indonesian tracks are listed first. Built-in HLS subtitle tracks are removed from the proxied playlist. Each item contains a language, label, VTT format and opaque URL. SubSource tracks may include release names and FPS. The match field is release_match, fps_match, fps_mismatch, or unknown; unknown means the source did not provide enough information. Matching does not guarantee synchronization. Subtitle availability and timing depend on the title and release. <code>subtitles_status</code> is <code>partial</code> when one subtitle service fails, <code>unavailable</code> when all fail, and <code>ok</code> when both respond, including an empty result. Third-party rate limits can temporarily prevent tracks from loading.</p>
-    <h2>Cache</h2><p>Search results are cached in memory for five minutes, trending for fifteen minutes and details for one hour. The engine caches nonempty streams and quality probes for twenty minutes, and the media proxy caches converted subtitles for up to one hour. Streaming JSON supports gzip compression. Caches are local to each process.</p>
-    <h2>Configuration</h2><p>Start the isolated movies engine with a TMDB API key and set <code>STREAMING_BASE_URL</code> on the Rust API. See the engine README for Docker Compose setup.</p>
-    <p>Search type accepts <code>multi</code>, <code>movie</code>, or <code>tv</code>. Responses contain upstream data inside <code>data</code>. Stream links can expire before the token if the upstream link expires.</p>
-  </DocsBody></DocsPage>;
+
+export default function StreamingDocsPage() {
+  return (
+    <DocsPage toc={toc}>
+      <DocsTitle>Streaming API</DocsTitle>
+      <DocsDescription>
+        Search movies and TV series using TMDB IDs, browse trending catalogs and seasons, and retrieve proxied HLS/MP4 streams with ranked VTT subtitles.
+      </DocsDescription>
+      <DocsBody>
+        <div className="docs-service-summary">
+          <div>
+            <small>CATEGORY</small>
+            <strong>Movies &amp; TV</strong>
+          </div>
+          <div>
+            <small>API PREFIX</small>
+            <strong>/api/v1/streaming</strong>
+          </div>
+          <div>
+            <small>FORMAT</small>
+            <strong>JSON + HLS / MP4 + VTT</strong>
+          </div>
+        </div>
+
+        <h2 id="discovery">Discovery &amp; Search</h2>
+        <div className="docs-endpoint-card">
+          <div className="docs-endpoint-heading">
+            <span className="method-chip method-get">GET</span>
+            <code>/api/v1/streaming/search</code>
+          </div>
+          <p>
+            Search movies and TV shows by keyword (<code>q</code> required; optional <code>type</code> accepting{" "}
+            <code>multi</code>, <code>movie</code>, or <code>tv</code>; optional <code>page</code>).
+          </p>
+          <CodeBlock title="cURL">{`curl -G "https://api.suraweb.tech/api/v1/streaming/search" \\
+  -H "Authorization: Bearer YOUR_API_TOKEN" \\
+  --data-urlencode "q=batman" \\
+  --data-urlencode "type=multi" \\
+  --data-urlencode "page=1"`}</CodeBlock>
+        </div>
+
+        <div className="docs-endpoint-card">
+          <div className="docs-endpoint-heading">
+            <span className="method-chip method-get">GET</span>
+            <code>/api/v1/streaming/trending</code>
+          </div>
+          <p>Retrieve trending movies and TV series.</p>
+          <CodeBlock title="cURL">{`curl -sS "https://api.suraweb.tech/api/v1/streaming/trending" \\
+  -H "Authorization: Bearer YOUR_API_TOKEN"`}</CodeBlock>
+        </div>
+
+        <div className="docs-endpoint-card">
+          <div className="docs-endpoint-heading">
+            <span className="method-chip method-get">GET</span>
+            <code>/api/v1/streaming/sources</code>
+          </div>
+          <p>List available upstream streaming providers configured on the engine.</p>
+        </div>
+
+        <h2 id="movies">Movies &amp; Streams</h2>
+        <div className="docs-endpoint-card">
+          <div className="docs-endpoint-heading">
+            <span className="method-chip method-get">GET</span>
+            <code>/api/v1/streaming/movie/&#123;id&#125;</code>
+          </div>
+          <p>Retrieve movie metadata, synopsis, poster, and release details by TMDB movie ID.</p>
+        </div>
+
+        <div className="docs-endpoint-card">
+          <div className="docs-endpoint-heading">
+            <span className="method-chip method-get">GET</span>
+            <code>/api/v1/streaming/movie/&#123;id&#125;/stream</code>
+          </div>
+          <p>
+            Resolve proxied HLS/MP4 stream sources, detected qualities, and ranked third-party VTT subtitles for a movie.
+          </p>
+          <CodeBlock title="cURL">{`curl -sS "https://api.suraweb.tech/api/v1/streaming/movie/550/stream" \\
+  -H "Authorization: Bearer YOUR_API_TOKEN"`}</CodeBlock>
+        </div>
+
+        <h2 id="tv">TV Series &amp; Episodes</h2>
+        <div className="docs-endpoint-card">
+          <div className="docs-endpoint-heading">
+            <span className="method-chip method-get">GET</span>
+            <code>/api/v1/streaming/tv/&#123;id&#125;</code>
+          </div>
+          <p>Retrieve TV series details and available seasons by TMDB series ID.</p>
+        </div>
+
+        <div className="docs-endpoint-card">
+          <div className="docs-endpoint-heading">
+            <span className="method-chip method-get">GET</span>
+            <code>/api/v1/streaming/tv/&#123;id&#125;/season/&#123;season&#125;</code>
+          </div>
+          <p>Retrieve episode list and metadata for a specific season.</p>
+        </div>
+
+        <div className="docs-endpoint-card">
+          <div className="docs-endpoint-heading">
+            <span className="method-chip method-get">GET</span>
+            <code>/api/v1/streaming/tv/&#123;id&#125;/season/&#123;season&#125;/episode/&#123;episode&#125;/stream</code>
+          </div>
+          <p>Resolve proxied HLS/MP4 streams and ranked VTT subtitles for a TV episode.</p>
+          <CodeBlock title="cURL">{`curl -sS "https://api.suraweb.tech/api/v1/streaming/tv/1399/season/1/episode/1/stream" \\
+  -H "Authorization: Bearer YOUR_API_TOKEN"`}</CodeBlock>
+        </div>
+
+        <h2 id="example-response">Example Response</h2>
+        <CodeBlock title="JSON · 200 OK" lang="json">{`{
+  "service": "streaming",
+  "data": {
+    "sources_status": "complete",
+    "subtitles_status": "ok",
+    "sources": [
+      {
+        "quality": "1080p",
+        "qualities": ["1080p", "720p"],
+        "url": "/media/stream/<opaque-token>.m3u8",
+        "subtitles": [
+          {
+            "language": "id",
+            "label": "Indonesian",
+            "format": "vtt",
+            "match": "release_match",
+            "url": "/media/subtitle/<opaque-token>.vtt"
+          }
+        ]
+      }
+    ]
+  }
+}`}</CodeBlock>
+
+        <h2 id="playback">Playback, Quality &amp; Subtitles</h2>
+        <Callout title="Progressive Source Collection & Opaque Tokens">
+          For uncached titles, <code>sources_status</code> may initially return <code>collecting</code>. Poll the same
+          endpoint again until it reaches <code>complete</code> to get deduplicated sources. Stream, segment, key, and
+          subtitle URLs use server-side opaque tokens that expire after 2 hours (or earlier if upstream links expire)
+          and are scoped per backend instance.
+        </Callout>
+        <ul>
+          <li>
+            <strong>Quality:</strong> Each source reports <code>quality</code> and <code>qualities</code> read from HLS
+            master playlists or probed via FFmpeg when dimensions are missing (<code>null</code> / empty if unprobable).
+          </li>
+          <li>
+            <strong>Subtitles:</strong> Each source includes a ranked <code>subtitles</code> array in VTT format with
+            Indonesian tracks prioritized first. Built-in HLS subtitle tracks are stripped from proxied playlists.{" "}
+            <code>match</code> indicates <code>release_match</code>, <code>fps_match</code>, <code>fps_mismatch</code>,
+            or <code>unknown</code>. <code>subtitles_status</code> reports <code>ok</code>, <code>partial</code>, or{" "}
+            <code>unavailable</code>.
+          </li>
+        </ul>
+
+        <h2 id="configuration">Cache &amp; Configuration</h2>
+        <ul>
+          <li>
+            <strong>In-memory caching:</strong> Search (5 min), trending (15 min), details (1 hour), nonempty streams
+            &amp; quality probes (20 min), and converted subtitles (up to 1 hour). Streaming JSON supports gzip
+            compression.
+          </li>
+          <li>
+            <strong>Deployment:</strong> Start the isolated movies engine with a TMDB API key, set{" "}
+            <code>STREAMING_BASE_URL</code> on the Rust API, and configure <code>MEDIA_SIGN_KEY</code> and{" "}
+            <code>MEDIA_CDN_BASE</code> for public media playback.
+          </li>
+        </ul>
+
+        <Cards>
+          <Card
+            title="Open API Playground"
+            description="Test Streaming search, metadata, and HLS playback live."
+            href="/docs/playground"
+          />
+          <Card
+            title="API Reference"
+            description="Browse all public /api/v1/* endpoints."
+            href="/docs/api-reference"
+          />
+        </Cards>
+      </DocsBody>
+    </DocsPage>
+  );
 }
