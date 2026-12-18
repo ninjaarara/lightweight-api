@@ -43,7 +43,6 @@ struct CatalogQuery {
     q: Option<String>,
     offset: Option<usize>,
     limit: Option<usize>,
-    language: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -52,8 +51,6 @@ struct SearchQuery {
     q: String,
     offset: Option<usize>,
     limit: Option<usize>,
-    #[allow(dead_code)]
-    language: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -73,7 +70,6 @@ struct EpisodeQuery {
 #[derive(Deserialize)]
 struct FeedQuery {
     limit: Option<usize>,
-    language: Option<String>,
 }
 
 fn error(status: StatusCode, message: &'static str) -> (StatusCode, Json<Value>) {

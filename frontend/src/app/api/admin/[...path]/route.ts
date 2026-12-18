@@ -29,6 +29,39 @@ export async function GET(request: NextRequest, context: RouteContext) {
   if (target === "overview") {
     return backendAdminRequest(request, "/internal/admin/v1/admin/overview", "GET");
   }
+  if (target === "realtime") {
+    const authCheck = await validateSession(request);
+    if (!authCheck.ok) {
+      return new NextResponse(await authCheck.text(), {
+        status: authCheck.status,
+        headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+      });
+    }
+    const token = process.env.ADMIN_API_TOKEN;
+    if (!token || token.length < 32) return jsonError("admin service is not configured", 503);
+    const upstream = await fetch(`${API_BASE}/internal/realtime`, {
+      method: "GET",
+      headers: {
+        Cookie: request.headers.get("cookie") ?? "",
+        Authorization: `Bearer ${token}`,
+        Accept: "text/event-stream",
+        "X-Request-ID": request.headers.get("x-request-id") ?? "not-provided",
+      },
+      cache: "no-store",
+    }).catch(() => null);
+    if (!upstream || !upstream.body) {
+      return NextResponse.json({ error: "realtime stream unavailable" }, { status: 502 });
+    }
+    return new NextResponse(upstream.body, {
+      status: upstream.status,
+      headers: {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache, no-transform",
+        Connection: "keep-alive",
+        "X-Accel-Buffering": "no",
+      },
+    });
+  }
   if (target === "monitoring") {
     return backendAdminRequest(request, "/internal/admin/v1/admin/monitoring", "GET");
   }
@@ -131,7 +164,12 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 export async function DELETE(request: NextRequest, context: RouteContext) {
   const { path } = await context.params;
   if (path.length === 3 && path[0] === "settings" && path[1] === "api-keys") {
-    return backendAdminRequest(request, `/internal/admin/v1/settings/api-keys/${encodeURIComponent(path[2])}`, "DELETE");
+    const query = request.nextUrl.searchParams.toString();
+    return backendAdminRequest(
+      request,
+      `/internal/admin/v1/settings/api-keys/${encodeURIComponent(path[2])}${query ? `?${query}` : ""}`,
+      "DELETE"
+    );
   }
   if (path.length !== 2 || !["resources", "sessions"].includes(path[0])) {
     return NextResponse.json({ error: "not found" }, { status: 404 });

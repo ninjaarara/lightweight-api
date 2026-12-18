@@ -1,7 +1,7 @@
 use crate::{ApiResult, AppState, audit::record_audit_tx, auth, err};
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
 };
 use serde::Deserialize;
@@ -90,7 +90,7 @@ pub(crate) async fn update_security(
         .await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database unavailable"))?;
     sqlx::query(
-        "INSERT INTO ops.system_settings(setting_key, setting_value, updated_at, updated_by) VALUES ('api_key_required', to_jsonb($1::boolean), now(), $2) ON CONFLICT(setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value, updated_at=now(), updated_by=EXCLUDED.updated_by"
+        "INSERT INTO ops.system_settings(setting_key, setting_value, updated_at, updated_by) VALUES ('api_key_required', to_jsonb($1::boolean), now(), (SELECT id FROM ops.admin_users WHERE id = $2)) ON CONFLICT(setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value, updated_at=now(), updated_by=EXCLUDED.updated_by"
     ).bind(input.api_key_required).bind(
         headers.get("x-admin-actor").and_then(|v| v.to_str().ok()).and_then(|v| Uuid::parse_str(v).ok())
     ).execute(&mut *tx).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "settings update failed"))?;
@@ -264,16 +264,42 @@ pub(crate) async fn rotate_key(
     ))
 }
 
+#[derive(Deserialize, Default)]
+pub(crate) struct RevokeKeyQuery {
+    pub permanent: Option<bool>,
+}
+
 pub(crate) async fn revoke_key(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
+    Query(query): Query<RevokeKeyQuery>,
 ) -> ApiResult<StatusCode> {
     let mut tx = state
         .db
         .begin()
         .await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database unavailable"))?;
+    if query.permanent.unwrap_or(false) {
+        let result = sqlx::query("DELETE FROM identity.api_keys WHERE id=$1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "API key deletion failed"))?;
+        if result.rows_affected() == 0 {
+            return Err(err(StatusCode::NOT_FOUND, "API key not found"));
+        }
+        record_audit_tx(&mut tx, &headers, "api_keys.deleted", json!({"id": id}))
+            .await
+            .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "audit write failed"))?;
+        tx.commit().await.map_err(|_| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "API key deletion failed",
+            )
+        })?;
+        return Ok(StatusCode::NO_CONTENT);
+    }
     let result = sqlx::query("UPDATE identity.api_keys SET status='revoked', revoked_at=now(), updated_at=now() WHERE id=$1 AND status <> 'revoked'")
         .bind(id).execute(&mut *tx).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "API key revocation failed"))?;
     if result.rows_affected() == 0 {

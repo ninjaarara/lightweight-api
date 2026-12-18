@@ -5,8 +5,9 @@ RUN apk add --no-cache ffmpeg
 WORKDIR /app
 COPY package.json bun.lock* ./
 COPY patches/ patches/
-RUN bun install --frozen-lockfile 2>/dev/null || bun install
+RUN bun install --frozen-lockfile
 COPY src/ src/
 COPY public/ public/
 EXPOSE 3000
+USER bun
 CMD ["bun", "src/index.js"]

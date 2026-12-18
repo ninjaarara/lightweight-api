@@ -724,7 +724,7 @@ async fn chapter_pages(
                 let page_num = images.len() + 1;
                 images.push(json!({
                     "page": page_num,
-                    "url": format!("https://cdn.suraweb.tech/komikindo/image?url={}", urlencode(&img_url)),
+                    "url": crate::media::cdn_media_url_with_headers(&img_url, r#"{"Referer":null}"#),
                 }));
             }
         }
@@ -750,17 +750,6 @@ async fn chapter_pages(
 #[derive(Deserialize)]
 struct ImageProxyQuery {
     url: String,
-}
-
-fn urlencode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
-            _ => out.push_str(&format!("%{:02X}", b)),
-        }
-    }
-    out
 }
 
 const ALLOWED_IMAGE_HOSTS: &[&str] = &[

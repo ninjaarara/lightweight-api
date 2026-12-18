@@ -1,16 +1,12 @@
 import { Router } from "express";
-import { Readable } from "stream";
 import { tmdb } from "../tmdb.js";
 import { fetchSubtitles } from "../subtitles.js";
 import { fetchSubsource } from "../subsource.js";
 import { addQualities } from "../qualities.js";
-import { PROVIDERS, childUrl, scrapeAll, upstreamHeaders } from "../providers.js";
+import { PROVIDERS, scrapeAll } from "../providers.js";
 import { listPstream, pstreamTasks } from "../pstream.js";
 
 const router = Router();
-
-const UA =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 router.get("/sources", (_req, res) => {
   res.json({
@@ -21,6 +17,7 @@ router.get("/sources", (_req, res) => {
 
 router.get("/search/:type", async (req, res) => {
   const { type } = req.params;
+  if (!["multi", "movie", "tv"].includes(type)) return res.status(400).json({ error: "invalid type" });
   const { query, page } = req.query;
   if (!query) return res.status(400).json({ error: "query required" });
 
@@ -33,7 +30,57 @@ router.get("/search/:type", async (req, res) => {
 
 router.get("/trending/:type/:window", async (req, res) => {
   const { type, window } = req.params;
-  res.json(await tmdb(`/trending/${type}/${window}`, { page: req.query.page }));
+  if (!["all", "movie", "tv"].includes(type) || !["day", "week"].includes(window)) return res.status(400).json({ error: "invalid trending parameters" });
+  const page = Number(req.query.page) || 1;
+  const region = String(req.query.region || "").trim().toUpperCase();
+  if (!region || region === "GLOBAL") {
+    return res.json(await tmdb(`/trending/${type}/${window}`, { page }));
+  }
+  if (!/^[A-Z]{2}$/.test(region)) {
+    return res.status(400).json({ error: "invalid region code" });
+  }
+  if (type === "movie") {
+    const data = await tmdb("/discover/movie", {
+      sort_by: "popularity.desc",
+      with_origin_country: region,
+      region,
+      page,
+    });
+    return res.json({
+      ...data,
+      region,
+      results: (data.results || []).map((item) => ({ ...item, media_type: "movie" })),
+    });
+  }
+  if (type === "tv") {
+    const data = await tmdb("/discover/tv", {
+      sort_by: "popularity.desc",
+      with_origin_country: region,
+      page,
+    });
+    return res.json({
+      ...data,
+      region,
+      results: (data.results || []).map((item) => ({ ...item, media_type: "tv" })),
+    });
+  }
+  const [movies, tv] = await Promise.all([
+    tmdb("/discover/movie", { sort_by: "popularity.desc", with_origin_country: region, region, page }),
+    tmdb("/discover/tv", { sort_by: "popularity.desc", with_origin_country: region, page }),
+  ]);
+  const merged = [
+    ...(movies.results || []).map((item) => ({ ...item, media_type: "movie" })),
+    ...(tv.results || []).map((item) => ({ ...item, media_type: "tv" })),
+  ]
+    .sort((a, b) => (b.popularity || 0) - (a.popularity || 0))
+    .slice(0, 20);
+  res.json({
+    page,
+    region,
+    results: merged,
+    total_pages: Math.max(movies.total_pages || 1, tv.total_pages || 1),
+    total_results: (movies.total_results || 0) + (tv.total_results || 0),
+  });
 });
 
 router.get("/movie/:id", async (req, res) => {
@@ -144,96 +191,5 @@ router.get("/stream/tv/:tmdbId/:season/:episode", async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
-
-const BLOCKED_HEADERS = new Set(["host", "content-length", "connection", "range"]);
-const PASS_HEADERS = ["content-type", "content-length", "content-range", "accept-ranges"];
-const MAX_CHUNK = 8 * 1024 * 1024;
-
-// A stream's `headers` are sent on every upstream request; a null value removes a
-// default header instead (some CDNs reject any Referer at all).
-function parseHeaders(raw) {
-  if (!raw) return {};
-  try {
-    const h = JSON.parse(raw);
-    return Object.fromEntries(
-      Object.entries(h).filter(
-        ([k, v]) => (typeof v === "string" || v === null) && !BLOCKED_HEADERS.has(k.toLowerCase()),
-      ),
-    );
-  } catch {
-    return {};
-  }
-}
-
-// Proxy endpoint — solves CORS for HLS streams
-router.get("/proxy", async (req, res) => {
-  const url = req.query.url;
-  if (!url) return res.status(400).json({ error: "url required" });
-
-  const ac = new AbortController();
-  res.on("close", () => ac.abort());
-
-  try {
-    const headers = upstreamHeaders(url, parseHeaders(req.query.headers));
-    // Bun's fetch buffers bodies without backpressure, so an open-ended range on a
-    // multi-GB mp4 would pull the whole file into RAM — serve it in bounded chunks
-    const range = req.headers.range?.match(/^bytes=(\d+)-(\d*)$/);
-    if (range) {
-      const start = Number(range[1]);
-      const end = range[2] ? Math.min(Number(range[2]), start + MAX_CHUNK - 1) : start + MAX_CHUNK - 1;
-      headers.Range = `bytes=${start}-${end}`;
-    } else if (req.headers.range) {
-      headers.Range = req.headers.range;
-    }
-
-    const r = await fetch(url, { headers, signal: ac.signal });
-    if (!r.ok) return res.status(r.status).end();
-
-    const ct = r.headers.get("content-type") || "";
-    res.setHeader("Access-Control-Allow-Origin", "*");
-
-    // many hosts serve playlists without .m3u8 or an mpegurl type, so sniff the first bytes
-    const reader = r.body?.getReader();
-    const first = reader ? await reader.read() : { done: true };
-    const head = first.value ? new TextDecoder().decode(first.value.subarray(0, 16)) : "";
-    const isPlaylist = ct.includes("mpegurl") || head.trimStart().startsWith("#EXTM3U");
-
-    if (isPlaylist) {
-      const chunks = first.value ? [first.value] : [];
-      for (let c = await reader.read(); !c.done; c = await reader.read()) chunks.push(c.value);
-      let text = new TextDecoder().decode(Buffer.concat(chunks));
-      const hostToken = new URL(url).searchParams.get("token");
-      const hq = req.query.headers ? `&headers=${encodeURIComponent(req.query.headers)}` : "";
-      const wrap = (ref) =>
-        `/api/proxy?url=${encodeURIComponent(childUrl(ref, r.url || url, hostToken))}${hq}`;
-      text = text
-        .replace(/^(?!#)(\S+)$/gm, (line) => wrap(line))
-        .replace(/URI="([^"]+)"/g, (_m, ref) => `URI="${wrap(ref)}"`);
-      res.setHeader("Content-Type", "application/vnd.apple.mpegurl");
-      return res.send(text);
-    }
-
-    res.status(r.status);
-    for (const h of PASS_HEADERS) {
-      const v = r.headers.get(h);
-      if (v) res.setHeader(h, v);
-    }
-    if (!ct) res.setHeader("Content-Type", "application/octet-stream");
-    if (first.done) return res.end();
-    res.write(first.value);
-    const rest = new ReadableStream({
-      async pull(ctrl) {
-        const c = await reader.read();
-        c.done ? ctrl.close() : ctrl.enqueue(c.value);
-      },
-      cancel: () => reader.cancel(),
-    });
-    Readable.fromWeb(rest).on("error", () => res.destroy()).pipe(res);
-  } catch (e) {
-    if (!res.headersSent) res.status(500).json({ error: e.message });
-    else res.destroy();
-  }
-});
-
 
 export default router;

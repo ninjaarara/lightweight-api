@@ -64,9 +64,15 @@ export default function StreamingDocsPage() {
             <span className="method-chip method-get">GET</span>
             <code>/api/v1/streaming/trending</code>
           </div>
-          <p>Retrieve trending movies and TV series.</p>
-          <CodeBlock title="cURL">{`curl -sS "https://api.suraweb.tech/api/v1/streaming/trending" \\
-  -H "Authorization: Bearer YOUR_API_TOKEN"`}</CodeBlock>
+          <p>
+            Retrieve trending movies and TV series. Optional query parameters: <code>region</code> (<code>global</code>{" "}
+            or ISO 3166-1 code like <code>ID</code>, <code>US</code>, <code>KR</code>, <code>JP</code>),{" "}
+            <code>type</code> (<code>all</code>, <code>movie</code>, <code>tv</code>), <code>window</code> (
+            <code>day</code>, <code>week</code>), and <code>page</code>.
+          </p>
+          <CodeBlock title="cURL">{`curl -G "https://api.suraweb.tech/api/v1/streaming/trending" \\
+  -H "Authorization: Bearer YOUR_API_TOKEN" \\
+  --data-urlencode "region=ID"`}</CodeBlock>
         </div>
 
         <div className="docs-endpoint-card">
@@ -154,8 +160,9 @@ export default function StreamingDocsPage() {
         <Callout title="Progressive Source Collection & Opaque Tokens">
           For uncached titles, <code>sources_status</code> may initially return <code>collecting</code>. Poll the same
           endpoint again until it reaches <code>complete</code> to get deduplicated sources. Stream, segment, key, and
-          subtitle URLs use server-side opaque tokens that expire after 2 hours (or earlier if upstream links expire)
-          and are scoped per backend instance.
+          subtitle URLs use encrypted opaque tokens that expire after 2 hours (or earlier if upstream links expire).
+          Tokens work across restarts and instances configured with the same <code>MEDIA_SIGN_KEY</code>.
+          External page links in public API responses are redacted; media links use the proxy.
         </Callout>
         <ul>
           <li>
@@ -181,7 +188,8 @@ export default function StreamingDocsPage() {
           <li>
             <strong>Deployment:</strong> Start the isolated movies engine with a TMDB API key, set{" "}
             <code>STREAMING_BASE_URL</code> on the Rust API, and configure <code>MEDIA_SIGN_KEY</code> and{" "}
-            <code>MEDIA_CDN_BASE</code> for public media playback.
+            <code>MEDIA_CDN_BASE</code> for public media playback. Set the same strong <code>MEDIA_SIGN_KEY</code>
+            on every backend instance; rotating it invalidates previously issued media URLs. Rate limits use the shared PostgreSQL database.
           </li>
         </ul>
 

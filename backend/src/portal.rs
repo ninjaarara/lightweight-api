@@ -8,7 +8,7 @@ use axum::{
     },
     middleware::Next,
     response::{IntoResponse, Response},
-    routing::{get, patch, post},
+    routing::{delete, get, patch, post},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -16,7 +16,7 @@ use sqlx::{PgPool, Row};
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, RwLock},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
@@ -25,14 +25,6 @@ const USER_SESSION_COOKIE: &str = "lapi_user_session";
 const USER_CSRF_COOKIE: &str = "lapi_user_csrf";
 const USER_SESSION_TTL_SECONDS: i64 = 7 * 24 * 60 * 60; // 7 days
 const MAX_KEYS_PER_USER: i32 = 1;
-
-#[derive(Clone, Default)]
-struct UsageBucket {
-    minute_epoch: u64,
-    minute_count: u32,
-    day_epoch: u64,
-    day_count: u32,
-}
 
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct UsageSnapshot {
@@ -53,143 +45,63 @@ pub(crate) struct RateLimitExceeded {
     pub(crate) snapshot: UsageSnapshot,
 }
 
-/// Fast in-memory per-user request rate limiter & daily quota tracker.
-#[derive(Clone, Default)]
-pub(crate) struct UsageLimiter {
-    buckets: Arc<RwLock<HashMap<Uuid, UsageBucket>>>,
+async fn reserve_shared_usage(db: &PgPool, user_id: Uuid, rpm: u32, daily: u32) -> Result<Result<UsageSnapshot, RateLimitExceeded>, sqlx::Error> {
+    let mut tx = db.begin().await?;
+    sqlx::query("INSERT INTO telemetry.api_usage_limits (user_id, minute_epoch, day_epoch, day_count) SELECT $1, floor(extract(epoch from now()) / 60)::bigint, floor(extract(epoch from now()) / 86400)::bigint, COALESCE((SELECT sum(request_count) FROM telemetry.api_usage_daily WHERE user_id=$1 AND usage_date=(now() AT TIME ZONE 'UTC')::date),0) ON CONFLICT (user_id) DO NOTHING")
+        .bind(user_id).execute(&mut *tx).await?;
+    let row = sqlx::query("SELECT minute_epoch, minute_count, day_epoch, day_count, floor(extract(epoch from now()))::bigint AS epoch FROM telemetry.api_usage_limits WHERE user_id=$1 FOR UPDATE")
+        .bind(user_id).fetch_one(&mut *tx).await?;
+    let now: i64 = row.get("epoch");
+    let minute = now / 60;
+    let day = now / 86400;
+    let minute_count = if row.get::<i64, _>("minute_epoch") == minute { row.get::<i64, _>("minute_count") } else { 0 };
+    let day_count = if row.get::<i64, _>("day_epoch") == day { row.get::<i64, _>("day_count") } else { 0 };
+    let exceeded = if minute_count >= i64::from(rpm) { Some("rate_limit_per_min") } else if day_count >= i64::from(daily) { Some("daily_quota") } else { None };
+    let increment = i64::from(exceeded.is_none());
+    let used_min = (minute_count + increment).min(i64::from(u32::MAX)) as u32;
+    let used_day = (day_count + increment).min(i64::from(u32::MAX)) as u32;
+    let snap = UsageSnapshot { used_this_minute: used_min, rate_limit_per_min: rpm, remaining_this_minute: rpm.saturating_sub(used_min), minute_reset_in_secs: (60 - now % 60) as u64, used_today: used_day, daily_quota: daily, remaining_today: daily.saturating_sub(used_day) };
+    sqlx::query("UPDATE telemetry.api_usage_limits SET minute_epoch=$2, minute_count=$3, day_epoch=$4, day_count=$5 WHERE user_id=$1").bind(user_id).bind(minute).bind(minute_count + increment).bind(day).bind(day_count + increment).execute(&mut *tx).await?;
+    tx.commit().await?;
+    if let Some(kind) = exceeded {
+        let retry = if kind == "daily_quota" { (86400 - now % 86400) as u64 } else { snap.minute_reset_in_secs };
+        Ok(Err(RateLimitExceeded { limit_type: kind, message: "request quota exceeded".into(), retry_after_secs: retry, snapshot: snap }))
+    } else { Ok(Ok(snap)) }
 }
 
-impl UsageLimiter {
-    pub(crate) fn new() -> Self {
-        Self::default()
-    }
+async fn shared_usage_snapshot(db: &PgPool, user_id: Uuid, rpm: u32, daily: u32) -> Result<UsageSnapshot, sqlx::Error> {
+    let row = sqlx::query("SELECT floor(extract(epoch from now()))::bigint AS epoch, COALESCE((SELECT CASE WHEN minute_epoch = floor(extract(epoch from now())/60)::bigint THEN minute_count ELSE 0 END FROM telemetry.api_usage_limits WHERE user_id=$1), 0)::bigint AS minute_count, COALESCE((SELECT CASE WHEN day_epoch = floor(extract(epoch from now())/86400)::bigint THEN day_count ELSE 0 END FROM telemetry.api_usage_limits WHERE user_id=$1), (SELECT SUM(request_count)::bigint FROM telemetry.api_usage_daily WHERE user_id=$1 AND usage_date=(now() AT TIME ZONE 'UTC')::date), 0)::bigint AS day_count")
+        .bind(user_id).fetch_one(db).await?;
+    let now: i64 = row.get("epoch");
+    let used_min = row.get::<i64, _>("minute_count").clamp(0, i64::from(u32::MAX)) as u32;
+    let used_day = row.get::<i64, _>("day_count").clamp(0, i64::from(u32::MAX)) as u32;
+    Ok(UsageSnapshot { used_this_minute: used_min, rate_limit_per_min: rpm, remaining_this_minute: rpm.saturating_sub(used_min), minute_reset_in_secs: (60 - now % 60) as u64, used_today: used_day, daily_quota: daily, remaining_today: daily.saturating_sub(used_day) })
+}
 
-    fn current_epochs() -> (u64, u64, u64, u64) {
-        let now_secs = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        let minute_epoch = now_secs / 60;
-        let minute_reset_in = 60 - (now_secs % 60);
-        let day_epoch = now_secs / 86_400;
-        let day_reset_in = 86_400 - (now_secs % 86_400);
-        (minute_epoch, minute_reset_in, day_epoch, day_reset_in)
-    }
+#[cfg(test)]
+mod shared_quota_tests {
+    use super::*;
 
-    pub(crate) fn check_and_increment(
-        &self,
-        user_id: Uuid,
-        rpm_limit: u32,
-        daily_limit: u32,
-    ) -> Result<UsageSnapshot, RateLimitExceeded> {
-        let (minute_epoch, minute_reset_in, day_epoch, day_reset_in) = Self::current_epochs();
-        let mut map = self
-            .buckets
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let entry = map.entry(user_id).or_default();
-        if entry.minute_epoch != minute_epoch {
-            entry.minute_epoch = minute_epoch;
-            entry.minute_count = 0;
-        }
-        if entry.day_epoch != day_epoch {
-            entry.day_epoch = day_epoch;
-            entry.day_count = 0;
-        }
-
-        if entry.minute_count >= rpm_limit {
-            let snapshot = UsageSnapshot {
-                used_this_minute: entry.minute_count,
-                rate_limit_per_min: rpm_limit,
-                remaining_this_minute: 0,
-                minute_reset_in_secs: minute_reset_in,
-                used_today: entry.day_count,
-                daily_quota: daily_limit,
-                remaining_today: daily_limit.saturating_sub(entry.day_count),
-            };
-            return Err(RateLimitExceeded {
-                limit_type: "rate_limit_per_min",
-                message: format!(
-                    "rate limit exceeded ({rpm_limit} requests/min). Retry in {minute_reset_in}s."
-                ),
-                retry_after_secs: minute_reset_in,
-                snapshot,
-            });
-        }
-
-        if entry.day_count >= daily_limit {
-            let snapshot = UsageSnapshot {
-                used_this_minute: entry.minute_count,
-                rate_limit_per_min: rpm_limit,
-                remaining_this_minute: rpm_limit.saturating_sub(entry.minute_count),
-                minute_reset_in_secs: minute_reset_in,
-                used_today: entry.day_count,
-                daily_quota: daily_limit,
-                remaining_today: 0,
-            };
-            return Err(RateLimitExceeded {
-                limit_type: "daily_quota",
-                message: format!(
-                    "daily request quota exceeded ({daily_limit} requests/day). Resets in {day_reset_in}s."
-                ),
-                retry_after_secs: day_reset_in,
-                snapshot,
-            });
-        }
-
-        entry.minute_count += 1;
-        entry.day_count += 1;
-
-        Ok(UsageSnapshot {
-            used_this_minute: entry.minute_count,
-            rate_limit_per_min: rpm_limit,
-            remaining_this_minute: rpm_limit.saturating_sub(entry.minute_count),
-            minute_reset_in_secs: minute_reset_in,
-            used_today: entry.day_count,
-            daily_quota: daily_limit,
-            remaining_today: daily_limit.saturating_sub(entry.day_count),
-        })
-    }
-
-    pub(crate) fn snapshot(&self, user_id: Uuid, rpm_limit: u32, daily_limit: u32) -> UsageSnapshot {
-        let (minute_epoch, minute_reset_in, day_epoch, _) = Self::current_epochs();
-        let map = self
-            .buckets
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let (used_min, used_day) = map
-            .get(&user_id)
-            .map(|b| {
-                let m = if b.minute_epoch == minute_epoch {
-                    b.minute_count
-                } else {
-                    0
-                };
-                let d = if b.day_epoch == day_epoch {
-                    b.day_count
-                } else {
-                    0
-                };
-                (m, d)
-            })
-            .unwrap_or((0, 0));
-        UsageSnapshot {
-            used_this_minute: used_min,
-            rate_limit_per_min: rpm_limit,
-            remaining_this_minute: rpm_limit.saturating_sub(used_min),
-            minute_reset_in_secs: minute_reset_in,
-            used_today: used_day,
-            daily_quota: daily_limit,
-            remaining_today: daily_limit.saturating_sub(used_day),
-        }
-    }
-
-    pub(crate) fn reset(&self, user_id: Uuid) {
-        let mut map = self
-            .buckets
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        map.remove(&user_id);
+    #[tokio::test]
+    async fn shared_quota_is_atomic_across_pools() {
+        let Ok(url) = std::env::var("TEST_DATABASE_URL") else { return };
+        let a = PgPool::connect(&url).await.unwrap();
+        let b = PgPool::connect(&url).await.unwrap();
+        sqlx::migrate!("../database/migrations").run(&a).await.unwrap();
+        let id = Uuid::new_v4();
+        sqlx::query("INSERT INTO identity.users (id,email,username,password_hash,role,status) VALUES ($1,$2,$3,'test','free','active')")
+            .bind(id).bind(format!("quota-{id}@example.test")).bind(format!("quota-{id}"))
+            .execute(&a).await.unwrap();
+        let (first, second) = tokio::join!(reserve_shared_usage(&a,id,100,1), reserve_shared_usage(&b,id,100,1));
+        let allowed = [first.unwrap().is_ok(),second.unwrap().is_ok()].into_iter().filter(|x| *x).count();
+        assert_eq!(allowed, 1);
+        let snapshot = shared_usage_snapshot(&b,id,100,1).await.unwrap();
+        assert_eq!(snapshot.used_today, 1);
+        a.close().await;
+        b.close().await;
+        let restarted = PgPool::connect(&url).await.unwrap();
+        assert!(reserve_shared_usage(&restarted,id,100,1).await.unwrap().is_err());
+        sqlx::query("DELETE FROM identity.users WHERE id=$1").bind(id).execute(&restarted).await.unwrap();
     }
 }
 
@@ -246,7 +158,6 @@ impl DisabledServices {
 pub(crate) struct PortalState {
     pub(crate) db: PgPool,
     pub(crate) cookie_secure: bool,
-    pub(crate) limiter: UsageLimiter,
     pub(crate) disabled_services: DisabledServices,
 }
 
@@ -370,8 +281,10 @@ pub(crate) async fn enforce_user_rate_limit(
     .fetch_optional(&state.db)
     .await;
 
-    let Ok(Some(row)) = owner_row else {
-        return next.run(request).await;
+    let row = match owner_row {
+        Ok(Some(row)) => row,
+        Ok(None) => return next.run(request).await,
+        Err(_) => return err(StatusCode::SERVICE_UNAVAILABLE, "api key service unavailable").into_response(),
     };
 
     let status: String = row.get("status");
@@ -383,10 +296,11 @@ pub(crate) async fn enforce_user_rate_limit(
     let rpm_limit = row.get::<i32, _>("rate_limit_per_min").max(1) as u32;
     let daily_limit = row.get::<i32, _>("daily_quota").max(1) as u32;
 
-    match state
-        .limiter
-        .check_and_increment(user_id, rpm_limit, daily_limit)
-    {
+    let reserved = match reserve_shared_usage(&state.db, user_id, rpm_limit, daily_limit).await {
+        Ok(result) => result,
+        Err(_) => return err(StatusCode::SERVICE_UNAVAILABLE, "quota service unavailable").into_response(),
+    };
+    match reserved {
         Ok(snapshot) => {
             let service = path
                 .strip_prefix("/api/v1/")
@@ -550,9 +464,7 @@ async fn authenticate_user(
     let role: String = row.get("role");
     let rpm: i32 = row.get("rate_limit_per_min");
     let daily: i32 = row.get("daily_quota");
-    let usage = state
-        .limiter
-        .snapshot(user_id, rpm.max(1) as u32, daily.max(1) as u32);
+    let usage = shared_usage_snapshot(&state.db, user_id, rpm.max(1) as u32, daily.max(1) as u32).await.map_err(|_| err(StatusCode::SERVICE_UNAVAILABLE, "quota service unavailable"))?;
 
     let user = UserIdentity {
         id: user_id,
@@ -628,6 +540,10 @@ pub(crate) fn router(state: PortalState) -> Router {
         .route("/api/v1/portal/admin/analytics", get(admin_analytics))
         .route("/api/v1/portal/admin/plans/{code}", patch(admin_update_plan))
         .route(
+            "/api/v1/portal/admin/users/{id}",
+            delete(admin_delete_user),
+        )
+        .route(
             "/api/v1/portal/admin/users/{id}/revoke-sessions",
             post(admin_revoke_user_sessions),
         )
@@ -640,14 +556,18 @@ pub(crate) fn router(state: PortalState) -> Router {
 }
 
 
-/// Verify a Cloudflare Turnstile token. Skipped when no secret is configured.
+/// Verify a Cloudflare Turnstile token. Development can run without a key.
 async fn verify_turnstile(
     token: &Option<String>,
     ip: &str,
 ) -> Result<(), (StatusCode, Json<crate::ApiError>)> {
     let secret = std::env::var("TURNSTILE_SECRET_KEY").unwrap_or_default();
     if secret.trim().is_empty() {
-        return Ok(()); // not configured — do not block
+        return if std::env::var("APP_ENV").map(|v| v.eq_ignore_ascii_case("development")).unwrap_or(false) {
+            Ok(())
+        } else {
+            Err(err(StatusCode::SERVICE_UNAVAILABLE, "human verification is not configured"))
+        };
     }
     let Some(token) = token.as_deref().map(str::trim).filter(|t| !t.is_empty()) else {
         return Err(err(
@@ -824,9 +744,9 @@ async fn forgot_password(
         .await
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "lookup failed"))?;
     if exists.is_some() {
-        crate::mailer::issue_and_send_reset_code(&state.db, &email)
-            .await
-            .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "failed to send reset email"))?;
+        if crate::mailer::issue_and_send_reset_code(&state.db, &email).await.is_err() {
+            tracing::error!("password reset email could not be sent");
+        }
     }
     Ok(Json(json!({ "status": "sent" })))
 }
@@ -1039,9 +959,7 @@ async fn login(
     .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "session creation failed"))?;
 
     let out_headers = build_session_headers(&session_secret, &csrf_token, state.cookie_secure)?;
-    let usage = state
-        .limiter
-        .snapshot(user_id, rpm.max(1) as u32, daily.max(1) as u32);
+    let usage = shared_usage_snapshot(&state.db, user_id, rpm.max(1) as u32, daily.max(1) as u32).await.map_err(|_| err(StatusCode::SERVICE_UNAVAILABLE, "quota service unavailable"))?;
     let user = UserIdentity {
         id: user_id,
         email: row.get("email"),
@@ -1342,23 +1260,13 @@ async fn list_users(
     .await
     .unwrap_or_default();
 
-    let users: Vec<Value> = rows
-        .into_iter()
-        .map(|row| {
+    let mut users = Vec::with_capacity(rows.len());
+    for row in rows {
             let uid: Uuid = row.get("id");
             let rpm: i32 = row.get("rate_limit_per_min");
             let daily: i32 = row.get("daily_quota");
-            let mut usage = state
-                .limiter
-                .snapshot(uid, rpm.max(1) as u32, daily.max(1) as u32);
+            let usage = shared_usage_snapshot(&state.db, uid, rpm.max(1) as u32, daily.max(1) as u32).await.map_err(|_| err(StatusCode::SERVICE_UNAVAILABLE, "quota service unavailable"))?;
             let user_days = history_map.get(&uid);
-            if let Some(today_key) = day_labels.last()
-                && let Some(db_today) = user_days.and_then(|m| m.get(today_key)).copied()
-                && (db_today as u32) > usage.used_today
-            {
-                usage.used_today = db_today as u32;
-                usage.remaining_today = (daily.max(1) as u32).saturating_sub(usage.used_today);
-            }
             let daily_history: Vec<Value> = day_labels
                 .iter()
                 .map(|d| {
@@ -1366,7 +1274,7 @@ async fn list_users(
                     json!({ "date": d, "requests": count })
                 })
                 .collect();
-            json!({
+            users.push(json!({
                 "id": uid,
                 "email": row.get::<String, _>("email"),
                 "username": row.get::<String, _>("username"),
@@ -1382,9 +1290,8 @@ async fn list_users(
                 "daily_history": daily_history,
                 "created_at": row.get::<Option<String>, _>("created_at"),
                 "last_login_at": row.get::<Option<String>, _>("last_login_at")
-            })
-        })
-        .collect();
+            }));
+    }
 
     Ok(Json(json!({ "users": users })))
 }
@@ -1510,7 +1417,8 @@ async fn update_user_role(
     }
 
     if input.reset_usage {
-        state.limiter.reset(target_id);
+        sqlx::query("UPDATE telemetry.api_usage_limits SET minute_count=0, day_count=0 WHERE user_id=$1")
+            .bind(target_id).execute(&state.db).await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "usage reset failed"))?;
     }
 
     let row = sqlx::query(
@@ -1526,9 +1434,7 @@ async fn update_user_role(
     let role: String = row.get("role");
     let rpm: i32 = row.get("rate_limit_per_min");
     let daily: i32 = row.get("daily_quota");
-    let usage = state
-        .limiter
-        .snapshot(target_id, rpm.max(1) as u32, daily.max(1) as u32);
+    let usage = shared_usage_snapshot(&state.db, target_id, rpm.max(1) as u32, daily.max(1) as u32).await.map_err(|_| err(StatusCode::SERVICE_UNAVAILABLE, "quota service unavailable"))?;
 
     Ok(Json(json!({
         "user": UserIdentity {
@@ -1815,6 +1721,52 @@ async fn admin_update_plan(
     }
 
     Ok(Json(json!({ "ok": true, "code": code })))
+}
+
+async fn admin_delete_user(
+    State(state): State<PortalState>,
+    headers: HeaderMap,
+    Path(target_id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    let (actor, _) = authenticate_user(&state, &headers, true).await?;
+    if !actor.permissions.contains(&"users:manage") {
+        return Err(err(StatusCode::FORBIDDEN, "admin role required"));
+    }
+    if actor.id == target_id {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "cannot delete your own admin account",
+        ));
+    }
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "database unavailable"))?;
+    sqlx::query("DELETE FROM identity.user_sessions WHERE user_id = $1")
+        .bind(target_id)
+        .execute(&mut *tx)
+        .await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "user deletion failed"))?;
+    sqlx::query("DELETE FROM identity.api_keys WHERE owner_user_id = $1")
+        .bind(target_id)
+        .execute(&mut *tx)
+        .await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "user deletion failed"))?;
+    sqlx::query("DELETE FROM telemetry.api_usage_daily WHERE user_id = $1")
+        .bind(target_id)
+        .execute(&mut *tx)
+        .await.map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "user deletion failed"))?;
+    let res = sqlx::query("DELETE FROM identity.users WHERE id = $1")
+        .bind(target_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "user deletion failed"))?;
+    if res.rows_affected() == 0 {
+        return Err(err(StatusCode::NOT_FOUND, "user not found"));
+    }
+    tx.commit()
+        .await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "user deletion failed"))?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn admin_revoke_user_sessions(

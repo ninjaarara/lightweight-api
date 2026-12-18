@@ -236,7 +236,6 @@ struct MoonpageQuery {
     content_id: Option<String>,
     p_id: Option<String>,
     full: Option<bool>,
-    language: Option<String>,
 }
 
 // `impl Into<String>` allows both &'static str and formatted Strings so we

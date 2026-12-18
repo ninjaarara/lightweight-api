@@ -196,9 +196,12 @@ async fn fetch(
         .await
         .map_err(|_| err(StatusCode::BAD_GATEWAY, "invalid streaming engine response"))?;
     if !status.is_success() {
-        return Err((status, Json(data)));
+        return Err(err(status, "streaming engine request failed"));
     }
     normalize_metadata(path, &mut data);
+    if !path.starts_with("/api/stream/") && path != "/api/sources" {
+        crate::media::rewrite_media(&mut data);
+    }
     if path == "/api/sources" {
         let count = data
             .as_object()
@@ -307,6 +310,7 @@ async fn fetch(
             obj.remove("subtitles");
             obj.remove("subtitles_status");
         }
+        crate::media::rewrite_media(&mut data);
     } else if ttl > 0 {
         let mut cache = s.cache.lock().await;
         cache.retain(|_, (expires, _)| *expires > Instant::now());
@@ -344,9 +348,39 @@ async fn search(
     )
     .await
 }
-async fn trending(State(s): State<StreamingState>, h: HeaderMap) -> ApiResult<Json<Value>> {
+#[derive(Deserialize)]
+struct Trending {
+    region: Option<String>,
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    window: Option<String>,
+    page: Option<u32>,
+}
+async fn trending(
+    State(s): State<StreamingState>,
+    h: HeaderMap,
+    Query(q): Query<Trending>,
+) -> ApiResult<Json<Value>> {
     authorize(&h, &s).await?;
-    fetch(&s, "/api/trending/all/day", &[]).await
+    let kind = q.kind.as_deref().unwrap_or("all");
+    let window = q.window.as_deref().unwrap_or("day");
+    if !["all", "movie", "tv"].contains(&kind) || !["day", "week"].contains(&window) {
+        return Err(err(StatusCode::BAD_REQUEST, "invalid trending parameters"));
+    }
+    let mut params = vec![("page", q.page.unwrap_or(1).to_string())];
+    if let Some(raw_region) = q.region.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
+        let upper = raw_region.to_ascii_uppercase();
+        if upper != "GLOBAL" {
+            if upper.len() != 2 || !upper.chars().all(|c| c.is_ascii_uppercase()) {
+                return Err(err(
+                    StatusCode::BAD_REQUEST,
+                    "invalid region (use ISO 3166-1 code like ID, US, KR, JP or global)",
+                ));
+            }
+            params.push(("region", upper));
+        }
+    }
+    fetch(&s, &format!("/api/trending/{kind}/{window}"), &params).await
 }
 async fn sources(State(s): State<StreamingState>, h: HeaderMap) -> ApiResult<Json<Value>> {
     authorize(&h, &s).await?;

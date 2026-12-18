@@ -31,7 +31,8 @@ fn cdn_base() -> String {
 }
 
 fn secret() -> String {
-    std::env::var("MEDIA_SIGN_KEY").unwrap_or_else(|_| "lwapi-media-sign-default-v1".to_string())
+    static DEVELOPMENT_KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    std::env::var("MEDIA_SIGN_KEY").ok().filter(|key| key.len() >= 32).or_else(|| std::env::var("ADMIN_API_TOKEN").ok().filter(|key| key.len() >= 32)).unwrap_or_else(|| DEVELOPMENT_KEY.get_or_init(|| format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple())).clone())
 }
 
 fn sign(url: &str) -> String {
@@ -57,7 +58,7 @@ fn sign(url: &str) -> String {
     outer.update(opad);
     outer.update(inner);
     let mac = outer.finalize();
-    mac.iter().take(8).map(|b| format!("{b:02x}")).collect()
+    mac.iter().take(16).map(|b| format!("{b:02x}")).collect()
 }
 
 fn verify_sig(url: &str, presented: &str) -> bool {
@@ -65,34 +66,13 @@ fn verify_sig(url: &str, presented: &str) -> bool {
     expected.len() == presented.len() && bool::from(expected.as_bytes().ct_eq(presented.as_bytes()))
 }
 
-fn urlencode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 16);
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(b as char)
-            }
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
-}
-
-/// Build a signed media proxy URL for any upstream media URL.
+/// Issue an opaque media capability without exposing upstream URLs or headers.
 pub fn cdn_media_url_with_headers(raw: &str, headers: &str) -> String {
-    let base = cdn_base();
-    let payload = format!("{raw}\n{headers}");
-    format!(
-        "{base}/media?url={}&headers={}&sig={}",
-        urlencode(raw),
-        urlencode(headers),
-        sign(&payload)
-    )
+    streaming_media_url(raw, headers).map(|path| format!("{}{path}", cdn_base())).unwrap_or_default()
 }
 
 pub fn cdn_media_url(raw: &str) -> String {
-    let base = cdn_base();
-    format!("{base}/media?url={}&sig={}", urlencode(raw), sign(raw))
+    cdn_media_url_with_headers(raw, "{}")
 }
 
 fn looks_like_media(u: &str) -> bool {
@@ -126,7 +106,7 @@ fn is_safe_upstream_url(parsed: &url::Url) -> bool {
         return false;
     }
     if let Ok(ip) = lower.parse::<IpAddr>() {
-        return match ip {
+        return match ip.to_canonical() {
             IpAddr::V4(v4) => {
                 !v4.is_loopback()
                     && !v4.is_private()
@@ -134,6 +114,7 @@ fn is_safe_upstream_url(parsed: &url::Url) -> bool {
                     && !v4.is_broadcast()
                     && !v4.is_unspecified()
                     && !v4.is_multicast()
+                    && !(v4.octets()[0] == 100 && (64..=127).contains(&v4.octets()[1]))
             }
             IpAddr::V6(v6) => {
                 let seg0 = v6.segments()[0];
@@ -150,8 +131,29 @@ fn is_safe_upstream_url(parsed: &url::Url) -> bool {
     true
 }
 
+async fn safe_client(parsed: &url::Url) -> Result<reqwest::Client, (StatusCode, axum::Json<Value>)> {
+    let denied = || (StatusCode::BAD_REQUEST, axum::Json(serde_json::json!({"error":"disallowed upstream address"})));
+    if !is_safe_upstream_url(parsed) { return Err(denied()); }
+    let host = parsed.host_str().unwrap_or("").trim_matches(['[', ']']);
+    let port = parsed.port_or_known_default().unwrap_or(443);
+    let mut addresses: Vec<_> = tokio::net::lookup_host((host, port)).await.map_err(|_| (StatusCode::BAD_GATEWAY, axum::Json(serde_json::json!({"error":"upstream DNS lookup failed"}))))?.collect();
+    if addresses.is_empty() || addresses.iter().any(|addr| {
+        let check = url::Url::parse(&format!("http://{}/", addr)).ok();
+        !check.as_ref().is_some_and(is_safe_upstream_url)
+    }) { return Err(denied()); }
+    // The movies engine validates sources over IPv4; keep the proxy on the
+    // same egress family when available because some CDNs bind links to an IP.
+    if addresses.iter().any(|addr| addr.is_ipv4()) { addresses.retain(|addr| addr.is_ipv4()); }
+    reqwest::Client::builder().no_proxy().user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36").timeout(std::time::Duration::from_secs(20)).redirect(reqwest::redirect::Policy::none()).resolve_to_addrs(host, &addresses).build().map_err(|_| (StatusCode::BAD_GATEWAY, axum::Json(serde_json::json!({"error":"upstream client unavailable"}))))
+}
+
 /// Recursively rewrite media URLs inside a JSON response to signed proxy URLs.
 pub fn rewrite_media(v: &mut Value) {
+    rewrite_media_in_context(v, false);
+}
+
+fn rewrite_media_in_context(v: &mut Value, media_collection: bool) {
+    if v.as_str().is_some_and(|s| !cdn_base().is_empty() && s.starts_with(&format!("{}/media?token=", cdn_base()))) { return; }
     match v {
         Value::Object(map) => {
             for (k, val) in map.iter_mut() {
@@ -159,11 +161,15 @@ pub fn rewrite_media(v: &mut Value) {
                     "images" | "downloads" => {
                         if val.is_array() {
                             for item in val.as_array_mut().unwrap() {
-                                rewrite_media(item);
+                                if let Some(url) = item.as_str().filter(|url| url.starts_with("http://") || url.starts_with("https://")) {
+                                    *item = Value::String(cdn_media_url(url));
+                                } else {
+                                    rewrite_media_in_context(item, true);
+                                }
                             }
                             continue;
                         }
-                        rewrite_media(val);
+                        rewrite_media_in_context(val, true);
                     }
                     "hls_url" | "subtitle_url" | "subtitles" | "video_url" | "stream_url" => {
                         match val {
@@ -184,7 +190,7 @@ pub fn rewrite_media(v: &mut Value) {
                             _ => rewrite_media(val),
                         }
                     }
-                    "cover_url" | "thumbnail" | "image" | "poster" | "proxy_url" => {
+                    "cover" | "cover_url" | "thumbnail" | "image" | "poster" | "proxy_url" | "download_url" | "cdn_url" => {
                         if let Some(s) = val.as_str() {
                             if s.starts_with("http") {
                                 *val = Value::String(cdn_media_url(s));
@@ -194,11 +200,14 @@ pub fn rewrite_media(v: &mut Value) {
                         }
                     }
                     "url" => {
+                        if val.as_str().is_some_and(|s| !cdn_base().is_empty() && s.starts_with(&format!("{}/media?token=", cdn_base()))) { continue; }
                         if let Some(s) = val.as_str()
                             && s.starts_with("http")
-                            && looks_like_media(s)
+                            && (media_collection || looks_like_media(s))
                         {
                             *val = Value::String(cdn_media_url(s));
+                        } else if val.as_str().is_some_and(|s| s.starts_with("http://") || s.starts_with("https://")) {
+                            *val = Value::Null;
                         }
                     }
                     _ => rewrite_media(val),
@@ -207,9 +216,10 @@ pub fn rewrite_media(v: &mut Value) {
         }
         Value::Array(items) => {
             for item in items {
-                rewrite_media(item);
+                rewrite_media_in_context(item, media_collection);
             }
         }
+        Value::String(s) if s.starts_with("http://") || s.starts_with("https://") => { *v = Value::Null; }
         _ => {}
     }
 }
@@ -262,55 +272,26 @@ struct StreamTarget {
     expires: std::time::Instant,
     subtitle_encoding: Option<String>,
 }
-fn stream_targets() -> &'static std::sync::Mutex<std::collections::HashMap<String, StreamTarget>> {
-    static TARGETS: std::sync::OnceLock<
-        std::sync::Mutex<std::collections::HashMap<String, StreamTarget>>,
-    > = std::sync::OnceLock::new();
-    TARGETS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
-}
+// Authenticated encryption keeps upstream details confidential while allowing every
+// instance with the same MEDIA_SIGN_KEY to validate tokens after a restart.
 fn issue_stream_token(url: &str, headers: &str, expires: std::time::Instant) -> Result<String, ()> {
     issue_media_token(url, headers, expires, None)
 }
-fn issue_media_token(
-    url: &str,
-    headers: &str,
-    expires: std::time::Instant,
-    subtitle_encoding: Option<&str>,
-) -> Result<String, ()> {
-    if expires <= std::time::Instant::now() {
-        return Err(());
-    }
-    use sha2::{Digest, Sha256};
-    static REVERSE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<[u8; 32], String>>> = std::sync::OnceLock::new();
-    let reverse = REVERSE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
-    let key: [u8; 32] = Sha256::digest(format!("{}\n{}\n{}", url, headers, subtitle_encoding.unwrap_or(""))).into();
-    let mut targets = stream_targets().lock().map_err(|_| ())?;
-    let mut reverse = reverse.lock().map_err(|_| ())?;
-    if let Some(existing) = reverse.get(&key) {
-        let required_remaining = expires.saturating_duration_since(std::time::Instant::now()).min(std::time::Duration::from_secs(300));
-        if targets.get(existing).is_some_and(|target| target.expires.saturating_duration_since(std::time::Instant::now()) >= required_remaining) {
-            return Ok(format!("/media?token={existing}"));
-        }
-    }
-    if targets.len() >= 100_000 {
-        targets.retain(|_, value| value.expires > std::time::Instant::now());
-        reverse.retain(|_, token| targets.contains_key(token));
-        if targets.len() >= 100_000 {
-            return Err(());
-        }
-    }
-    let token = uuid::Uuid::new_v4().simple().to_string();
-    targets.insert(
-        token.clone(),
-        StreamTarget {
-            url: url.to_owned(),
-            headers: headers.to_owned(),
-            expires,
-            subtitle_encoding: subtitle_encoding.map(str::to_owned),
-        },
-    );
-    reverse.insert(key, token.clone());
-    Ok(format!("/media?token={token}"))
+fn issue_media_token(url: &str, headers: &str, expires: std::time::Instant, subtitle_encoding: Option<&str>) -> Result<String, ()> {
+    use base64::Engine;
+    use ring::{aead, rand::{SecureRandom, SystemRandom}};
+    let remaining = expires.checked_duration_since(std::time::Instant::now()).ok_or(())?;
+    if remaining.as_secs() == 0 || remaining > std::time::Duration::from_secs(7200) { return Err(()); }
+    let deadline = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| ())?.as_secs().checked_add(remaining.as_secs()).ok_or(())?;
+    let mut data = serde_json::to_vec(&serde_json::json!({"url":url,"headers":headers,"expires":deadline,"subtitle_encoding":subtitle_encoding})).map_err(|_| ())?;
+    if data.len() > 8192 { return Err(()); }
+    let key_bytes = Sha256::digest(format!("lightweight-api/media/v1:{}", secret()).as_bytes());
+    let key = aead::LessSafeKey::new(aead::UnboundKey::new(&aead::AES_256_GCM, &key_bytes).map_err(|_| ())?);
+    let mut nonce = [0u8; 12];
+    SystemRandom::new().fill(&mut nonce).map_err(|_| ())?;
+    key.seal_in_place_append_tag(aead::Nonce::assume_unique_for_key(nonce), aead::Aad::from(b"media-v1"), &mut data).map_err(|_| ())?;
+    let mut encoded = nonce.to_vec(); encoded.extend(data);
+    Ok(format!("/media?token=v1.{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(encoded)))
 }
 pub fn streaming_media_url(url: &str, headers: &str) -> Result<String, ()> {
     issue_stream_token(
@@ -418,16 +399,24 @@ fn ass_to_vtt(text: &str) -> Result<String, ()> {
 }
 
 fn resolve_stream_token(token: &str) -> Option<StreamTarget> {
-    if token.len() != 32 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    let mut targets = stream_targets().lock().ok()?;
-    let target = targets.get(token)?.clone();
-    if target.expires <= std::time::Instant::now() {
-        targets.remove(token);
-        return None;
-    }
-    Some(target)
+    use base64::Engine;
+    use ring::aead;
+    let token = token.strip_prefix("v1.")?;
+    if token.len() > 12000 { return None; }
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(token).ok()?;
+    if bytes.len() < 28 { return None; }
+    let (nonce, encrypted) = bytes.split_at(12);
+    let mut ciphertext = encrypted.to_vec();
+    let nonce: [u8; 12] = nonce.try_into().ok()?;
+    let key_bytes = Sha256::digest(format!("lightweight-api/media/v1:{}", secret()).as_bytes());
+    let key = aead::LessSafeKey::new(aead::UnboundKey::new(&aead::AES_256_GCM, &key_bytes).ok()?);
+    let plaintext = key.open_in_place(aead::Nonce::assume_unique_for_key(nonce), aead::Aad::from(b"media-v1"), &mut ciphertext).ok()?;
+    let data: Value = serde_json::from_slice(plaintext).ok()?;
+    let exp = data.get("expires")?.as_u64()?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    let remaining = exp.checked_sub(now)?;
+    if remaining == 0 || remaining > 7200 { return None; }
+    Some(StreamTarget { url: data.get("url")?.as_str()?.to_owned(), headers: data.get("headers")?.as_str()?.to_owned(), expires: std::time::Instant::now() + std::time::Duration::from_secs(remaining), subtitle_encoding: data.get("subtitle_encoding").and_then(Value::as_str).map(str::to_owned) })
 }
 
 #[derive(serde::Deserialize)]
@@ -436,6 +425,7 @@ pub struct MediaQuery {
     sig: Option<String>,
     headers: Option<String>,
     token: Option<String>,
+    exp: Option<u64>,
 }
 
 fn rewrite_playlist(
@@ -446,8 +436,8 @@ fn rewrite_playlist(
 ) -> Result<String, ()> {
     let child_url = |url: &str| match headers {
         Some(h) if expires.is_some() => issue_stream_token(url, h, expires.unwrap()),
-        Some(h) => Ok(cdn_media_url_with_headers(url, h)),
-        None => Ok(cdn_media_url(url)),
+        Some(h) => issue_stream_token(url, h, std::time::Instant::now() + std::time::Duration::from_secs(7200)).map(|path| format!("{}{path}", cdn_base())),
+        None => issue_stream_token(url, "{}", std::time::Instant::now() + std::time::Duration::from_secs(7200)).map(|path| format!("{}{path}", cdn_base())),
     };
     let resolve_child = |raw: &str| {
         let mut joined = playlist_base.join(raw).unwrap_or_else(|_| playlist_base.clone());
@@ -535,9 +525,11 @@ pub async fn media_proxy(
                     axum::Json(serde_json::json!({"error":"missing media url"})),
                 )
             })?;
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+            let exp = q.exp.filter(|exp| *exp > now && *exp <= now + 7200).ok_or_else(|| (StatusCode::FORBIDDEN, axum::Json(serde_json::json!({"error":"expired media signature"}))))?;
             let signed = match &q.headers {
-                Some(h) => format!("{}\n{}", url, h),
-                None => url.clone(),
+                Some(h) => format!("{}\n{}\n{exp}", url, h),
+                None => format!("{}\n{exp}", url),
             };
             if !verify_sig(&signed, q.sig.as_deref().unwrap_or("")) {
                 return Err((
@@ -572,7 +564,6 @@ pub async fn media_proxy(
         .as_deref()
         .and_then(|h| serde_json::from_str(h).ok())
         .unwrap_or_default();
-    let client = crate::komikindo::proxy_client();
     let range = req_headers
         .get(header::RANGE)
         .filter(|_| subtitle_encoding.is_none())
@@ -580,18 +571,23 @@ pub async fn media_proxy(
         .map(|s| s.to_string());
 
     let mut response = None;
+    let mut current_url = parsed.clone();
+    let mut redirect_count = 0;
     for attempt in 0..3u64 {
-        let mut attempt_req = client.get(parsed.clone());
+      loop {
+        let client = safe_client(&current_url).await?;
+        let mut attempt_req = client.get(current_url.clone());
         // Match the streaming engine's default Referer unless the provider
         // explicitly supplied or removed it.
         if subtitle_encoding.is_none() && !forwarded.keys().any(|name| name.eq_ignore_ascii_case("referer")) {
-            let referer = format!("{}/", parsed.origin().ascii_serialization());
+            let referer = format!("{}/", current_url.origin().ascii_serialization());
             attempt_req = attempt_req.header(header::REFERER, referer);
         }
         for (name, value) in &forwarded {
-            if matches!(
-                name.to_ascii_lowercase().as_str(),
-                "referer" | "origin" | "user-agent" | "accept" | "accept-language"
+            let normalized = name.to_ascii_lowercase();
+            let safe_redirect_referer = normalized == "referer" && value.as_str().and_then(|s| url::Url::parse(s).ok()).is_some_and(|u| matches!(u.scheme(), "http" | "https") && u.username().is_empty() && u.password().is_none() && u.query().is_none() && u.fragment().is_none());
+            if (current_url.origin() == parsed.origin() || safe_redirect_referer) && matches!(
+                normalized.as_str(), "referer" | "origin" | "user-agent" | "accept" | "accept-language"
             ) {
                 if let Some(value) = value.as_str() {
                     attempt_req = attempt_req.header(name.as_str(), value);
@@ -606,6 +602,13 @@ pub async fn media_proxy(
                 response = Some(resp);
                 break;
             }
+            Ok(resp) if resp.status().is_redirection() => {
+                redirect_count += 1;
+                if redirect_count > 5 { return Err((StatusCode::BAD_GATEWAY, axum::Json(serde_json::json!({"error":"too many upstream redirects"})))); }
+                let location = resp.headers().get(header::LOCATION).and_then(|value| value.to_str().ok()).ok_or_else(|| (StatusCode::BAD_GATEWAY, axum::Json(serde_json::json!({"error":"invalid upstream redirect"}))))?;
+                current_url = current_url.join(location).map_err(|_| (StatusCode::BAD_GATEWAY, axum::Json(serde_json::json!({"error":"invalid upstream redirect"}))))?;
+                continue;
+            }
             Ok(resp)
                 if resp.status() == StatusCode::TOO_MANY_REQUESTS
                     || (subtitle_encoding.is_some() && resp.status().is_server_error()) =>
@@ -618,10 +621,11 @@ pub async fn media_proxy(
                     ));
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(400 * (attempt + 1))).await;
+                break;
             }
             Ok(resp) => {
                 let st = resp.status();
-                tracing::warn!(url = %parsed, status = %st, "media proxy upstream rejected request");
+                tracing::warn!(status = %st, "media proxy upstream rejected request");
                 return Err((
                     StatusCode::BAD_GATEWAY,
                     axum::Json(serde_json::json!({"error": format!("upstream status {st}")})),
@@ -629,15 +633,18 @@ pub async fn media_proxy(
             }
             Err(err) => {
                 if attempt == 2 {
-                    tracing::warn!(url = %parsed, %err, "media proxy upstream fetch failed");
+                    tracing::warn!(error = %err.without_url(), "media proxy upstream fetch failed");
                     return Err((
                         StatusCode::BAD_GATEWAY,
                         axum::Json(serde_json::json!({"error": "upstream fetch failed"})),
                     ));
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                break;
             }
         }
+      }
+      if response.is_some() { break; }
     }
 
     let mut response = response.ok_or_else(|| {
@@ -659,7 +666,8 @@ pub async fn media_proxy(
                 return Err((StatusCode::TOO_MANY_REQUESTS, axum::Json(serde_json::json!({"error":"subtitle provider rate limit reached; retry later"}))));
             }
             let url = pattern.find(&html).ok_or_else(|| (StatusCode::BAD_GATEWAY, axum::Json(serde_json::json!({"error":"subtitle download link missing"}))))?.as_str();
-            response = client.get(url).send().await.map_err(|_| (StatusCode::BAD_GATEWAY, axum::Json(serde_json::json!({"error":"subtitle download failed"}))))?;
+            let download_url = url::Url::parse(url).map_err(|_| (StatusCode::BAD_GATEWAY, axum::Json(serde_json::json!({"error":"invalid subtitle download"}))))?;
+            response = safe_client(&download_url).await?.get(download_url).send().await.map_err(|_| (StatusCode::BAD_GATEWAY, axum::Json(serde_json::json!({"error":"subtitle download failed"}))))?;
             if response.status() == StatusCode::TOO_MANY_REQUESTS {
                 return Err((StatusCode::TOO_MANY_REQUESTS, axum::Json(serde_json::json!({"error":"subtitle provider rate limit reached; retry later"}))));
             }
@@ -831,7 +839,7 @@ pub async fn media_proxy(
             builder = builder.header(h, v);
         }
     }
-    builder = builder.header(header::CACHE_CONTROL, "public, max-age=86400");
+    builder = builder.header(header::CACHE_CONTROL, "private, max-age=60");
     let stream =
         futures_util::stream::once(
             async move { Ok::<_, reqwest::Error>(first.unwrap_or_default()) },
@@ -844,7 +852,17 @@ pub async fn media_proxy(
 mod streaming_proxy_tests {
     use super::*;
     #[test]
-    fn playlist_rewrites_segments_and_keys_with_signed_headers() {
+    fn generic_media_fields_and_image_arrays_hide_upstream() {
+        let mut body = serde_json::json!({"data":{"video_url":"https://v.melolo.com/movie.webp", "source_url":"https://private.example/detail", "images":["https://private.example/cover.jpg", {"url":"https://private.example/page.jpg"}]}});
+        rewrite_media(&mut body);
+        let text = body.to_string();
+        assert!(!text.contains("melolo.com"));
+        assert!(!text.contains("private.example"));
+        assert!(body["data"]["source_url"].is_null());
+        assert_eq!(text.matches("/media?token=").count(), 3);
+    }
+    #[test]
+    fn playlist_rewrites_segments_and_keys_with_opaque_tokens() {
         let base = url::Url::parse("https://cdn.example/video/master.m3u8").unwrap();
         let out = rewrite_playlist(
             "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\nsegment.ts\n",
@@ -853,9 +871,9 @@ mod streaming_proxy_tests {
             None,
         )
         .unwrap();
-        assert_eq!(out.matches("headers=%7B%7D").count(), 2);
-        assert!(out.contains("key.bin"));
-        assert!(out.contains("segment.ts"));
+        assert_eq!(out.matches("/media?token=").count(), 2);
+        assert!(!out.contains("key.bin"));
+        assert!(!out.contains("segment.ts"));
     }
     #[test]
     fn opaque_playlist_uses_only_external_subtitles() {
@@ -907,7 +925,7 @@ mod streaming_proxy_tests {
         let first = issue_stream_token("https://cdn.example/segment.ts", r#"{"Referer":"https://a.example"}"#, expiry).unwrap();
         let second = issue_stream_token("https://cdn.example/segment.ts", r#"{"Referer":"https://a.example"}"#, expiry).unwrap();
         let other = issue_stream_token("https://cdn.example/segment.ts", r#"{"Referer":"https://b.example"}"#, expiry).unwrap();
-        assert_eq!(first, second);
+        assert_ne!(first, second);
         assert_ne!(first, other);
     }
     #[test]
@@ -923,7 +941,13 @@ mod streaming_proxy_tests {
         assert_eq!(target.url, url);
         assert_eq!(target.headers, headers);
         assert!(resolve_stream_token("not-a-token").is_none());
+        let mut tampered = token.as_bytes().to_vec();
+        let index = tampered.len() / 2;
+        tampered[index] = if tampered[index] == b'A' { b'B' } else { b'A' };
+        assert!(resolve_stream_token(std::str::from_utf8(&tampered).unwrap()).is_none());
         assert!(issue_stream_token(url, headers, std::time::Instant::now()).is_err());
+        assert!(issue_stream_token(url, headers, std::time::Instant::now() + std::time::Duration::from_millis(500)).is_err());
+        assert!(issue_stream_token(url, headers, std::time::Instant::now() + std::time::Duration::from_secs(7201)).is_err());
         let out = rewrite_playlist(
             "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\nsegment.ts\n",
             &url::Url::parse(url).unwrap(),
@@ -944,9 +968,16 @@ mod streaming_proxy_tests {
         let sig = sign(&payload);
         assert!(verify_sig(&payload, &sig));
         assert!(!verify_sig(&format!("{url}\n{{}}"), &sig));
-        assert!(cdn_media_url_with_headers(url, headers).contains("headers="));
+        let opaque = cdn_media_url_with_headers(url, headers);
+        assert!(opaque.contains("/media?token="));
+        assert!(!opaque.contains("example.com"));
+        assert!(!opaque.contains("headers="));
         assert!(!is_safe_upstream_url(
             &url::Url::parse("http://127.0.0.1/").unwrap()
         ));
+        assert!(!is_safe_upstream_url(&url::Url::parse("http://[::ffff:127.0.0.1]/").unwrap()));
+        assert!(!is_safe_upstream_url(&url::Url::parse("http://100.64.0.1/").unwrap()));
+        assert!(is_safe_upstream_url(&url::Url::parse("https://example.com/").unwrap()));
+        assert!(cdn_media_url(url).contains("/media?token="));
     }
 }

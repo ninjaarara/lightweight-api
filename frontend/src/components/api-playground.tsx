@@ -79,7 +79,7 @@ export const SERVICE_GROUPS: ServiceGroup[] = [
 
 export const PLAYGROUND_ENDPOINTS: PlaygroundEndpoint[] = [
   { id: "streamingSearch", service: "Streaming", label: "Search", method: "GET", path: "/api/v1/streaming/search", auth: true, format: "JSON", hint: "Movies and TV by TMDB ID." },
-  { id: "streamingTrending", service: "Streaming", label: "Trending", method: "GET", path: "/api/v1/streaming/trending", auth: true, format: "JSON", hint: "Movies and TV by TMDB ID." },
+  { id: "streamingTrending", service: "Streaming", label: "Trending", method: "GET", path: "/api/v1/streaming/trending", auth: true, format: "JSON", hint: "Trending movies and TV — filter by region (Global, ID, US, KR, JP, etc.), type, and time window." },
   { id: "streamingMovie", service: "Streaming", label: "Movie detail", method: "GET", path: "/api/v1/streaming/movie/{id}", auth: true, format: "JSON", hint: "Movies and TV by TMDB ID." },
   { id: "streamingMovieStream", service: "Streaming", label: "Movie streams", method: "GET", path: "/api/v1/streaming/movie/{id}/stream", auth: true, format: "JSON", hint: "Movies and TV by TMDB ID." },
   { id: "streamingTv", service: "Streaming", label: "TV detail", method: "GET", path: "/api/v1/streaming/tv/{id}", auth: true, format: "JSON", hint: "Movies and TV by TMDB ID." },
@@ -252,29 +252,47 @@ function toCatalogItem(raw: unknown, idx: number): CatalogPreviewItem | null {
     "banner_url",
     "poster",
     "poster_url",
+    "poster_path",
+    "still_path",
+    "backdrop_path",
     "thumbnail",
     "thumb",
     "image",
     "book_cover",
     "img",
   ]);
-  const cover =
-    rawCover.startsWith("http://") ||
-    rawCover.startsWith("https://") ||
-    (rawCover.startsWith("/") && !rawCover.startsWith("//"))
+  const isTmdbImage =
+    rawCover.startsWith("/") &&
+    !rawCover.startsWith("//") &&
+    !rawCover.startsWith("/api/") &&
+    !rawCover.startsWith("/media/") &&
+    /\.(jpg|jpeg|png|webp)$/i.test(rawCover);
+  const cover = isTmdbImage
+    ? `https://image.tmdb.org/t/p/w500${rawCover}`
+    : rawCover.startsWith("http://") ||
+        rawCover.startsWith("https://") ||
+        (rawCover.startsWith("/") && !rawCover.startsWith("//"))
       ? rawCover
       : "";
 
-  const epCount = obj.episode_count ?? obj.chapter_count ?? obj.total_episodes ?? obj.total_chapters;
+  const epCount = obj.episode_count ?? obj.chapter_count ?? obj.total_episodes ?? obj.total_chapters ?? obj.number_of_episodes;
+  const epNum = obj.episode_number;
   const rank = obj.rank;
   const latestCh = pickStr(obj, ["latest_chapter", "last_chapter", "duration"]);
-  const rating = obj.rating ? String(obj.rating) : "";
+  const rawRating = obj.rating ?? obj.vote_average;
+  const rating =
+    typeof rawRating === "number" && rawRating > 0
+      ? rawRating.toFixed(1)
+      : rawRating
+        ? String(rawRating)
+        : "";
   let badge = "";
-  if (typeof epCount === "number" && epCount > 0) badge = `${epCount} eps`;
+  if (typeof epNum === "number" && epNum > 0) badge = `Ep ${epNum}`;
+  else if (typeof epCount === "number" && epCount > 0) badge = `${epCount} eps`;
   else if (typeof epCount === "string" && epCount.trim()) badge = epCount.trim();
   else if (typeof rank === "number" && rank > 0) badge = `#${rank}`;
   else if (latestCh) badge = latestCh;
-  else if (rating && rating !== "null") badge = `★ ${rating}`;
+  else if (rating && rating !== "null" && rating !== "0") badge = `★ ${rating}`;
 
   let meta = "";
   if (Array.isArray(obj.genres) && obj.genres.length > 0) {
@@ -284,10 +302,13 @@ function toCatalogItem(raw: unknown, idx: number): CatalogPreviewItem | null {
       .filter(Boolean);
     meta = names.join(" · ");
   } else {
-    meta = pickStr(obj, ["artist", "type", "status", "genre", "category", "slug", "id"]);
+    const mediaType = pickStr(obj, ["media_type", "artist", "type", "status", "genre", "category"]);
+    const releaseDate = pickStr(obj, ["release_date", "first_air_date", "air_date"]);
+    const year = releaseDate ? releaseDate.slice(0, 4) : "";
+    meta = [mediaType, year].filter(Boolean).join(" · ") || pickStr(obj, ["slug", "id"]);
   }
 
-  const description = pickStr(obj, ["short_description", "description", "synopsis", "intro"]);
+  const description = pickStr(obj, ["short_description", "description", "synopsis", "overview", "intro"]);
   const id = String(obj.book_id ?? obj.playlet_id ?? obj.id ?? obj.slug ?? idx);
   return { id, title, cover, badge: badge || undefined, meta: meta || undefined, description: description || undefined };
 }
@@ -346,14 +367,58 @@ function extractCatalogPreview(parsed: unknown): CatalogPreviewItem[] {
     const nested = (root.data && typeof root.data === "object" && !Array.isArray(root.data)
       ? (root.data as Record<string, unknown>)
       : null);
-    const track = nested?.data && typeof nested.data === "object"
-      ? (nested.data as Record<string, unknown>).track ?? (nested.data as Record<string, unknown>).metadata
-      : nested?.track ?? nested?.metadata;
-    const single = toCatalogItem(root, 0) ?? toCatalogItem(track, 0);
-    if (single && single.cover) items.push(single);
+    if (nested) {
+      for (const nestedKey of ["results", "episodes", "movies", "tv", "items", "seasons"]) {
+        pushArr(nested[nestedKey]);
+      }
+    }
+    if (items.length === 0) {
+      const track = nested?.data && typeof nested.data === "object"
+        ? (nested.data as Record<string, unknown>).track ?? (nested.data as Record<string, unknown>).metadata
+        : nested?.track ?? nested?.metadata;
+      const single = toCatalogItem(root, 0) ?? toCatalogItem(nested, 0) ?? toCatalogItem(track, 0);
+      if (single && single.cover) items.push(single);
+    }
   }
   return items;
 }
+
+const LANGUAGE_LABELS: Record<string, string> = {
+  id: "Indonesian (id)",
+  en: "English (en)",
+  es: "Spanish (es)",
+  pt: "Portuguese (pt)",
+  ja: "Japanese (ja)",
+  ko: "Korean (ko)",
+  th: "Thai (th)",
+  fr: "French (fr)",
+  de: "German (de)",
+  ar: "Arabic (ar)",
+  zh: "Chinese (zh)",
+  vi: "Vietnamese (vi)",
+};
+
+const TEN_LANGS = ["id", "en", "es", "pt", "ja", "ko", "th", "fr", "de", "zh"];
+const ELEVEN_LANGS = ["id", "en", "es", "pt", "ja", "ko", "th", "fr", "de", "ar", "zh"];
+
+const SERVICE_LANGUAGES: Partial<Record<ServiceGroup, string[]>> = {
+  DramaBox: TEN_LANGS,
+  FlickReels: TEN_LANGS,
+  ReelShort: TEN_LANGS,
+  ShortMax: ELEVEN_LANGS,
+  GoodShort: ELEVEN_LANGS,
+  NetShort: ELEVEN_LANGS,
+  MyDrama: ELEVEN_LANGS,
+  MangaToon: ["id", "en", "es", "pt", "vi", "th", "fr", "ar"],
+  Melolo: ["id", "en"],
+};
+
+const NO_LANGUAGE_ENDPOINTS = new Set<EndpointId>([
+  "identity",
+  "directory",
+  "bookChapters",
+  "bookChapter",
+]);
 
 type ApiPlaygroundProps = {
   selectedEndpointId?: EndpointId;
@@ -401,6 +466,9 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
   const [streamingSeason, setStreamingSeason] = useState("1");
   const [streamingEpisode, setStreamingEpisode] = useState("1");
   const [streamingType, setStreamingType] = useState("multi");
+  const [streamingRegion, setStreamingRegion] = useState("");
+  const [streamingTrendingType, setStreamingTrendingType] = useState("all");
+  const [streamingWindow, setStreamingWindow] = useState("day");
   const [komikuType, setKomikuType] = useState("");
   const [komikuGenre, setKomikuGenre] = useState("action");
   const [komikuSlug, setKomikuSlug] = useState("komik-one-piece-indo");
@@ -558,6 +626,13 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
 
   const endpoint = PLAYGROUND_ENDPOINTS.find((item) => item.id === endpointId) ?? PLAYGROUND_ENDPOINTS[0];
   const activeService = endpoint.service;
+  const supportedLanguages = NO_LANGUAGE_ENDPOINTS.has(endpointId)
+    ? []
+    : (SERVICE_LANGUAGES[endpoint.service] ?? []);
+  const supportsLanguage = supportedLanguages.length > 0;
+  const effectiveLanguage = supportsLanguage
+    ? (supportedLanguages.includes(language) ? language : supportedLanguages[0])
+    : "";
   const serviceEndpoints = useMemo(
     () => PLAYGROUND_ENDPOINTS.filter((item) => item.service === activeService),
     [activeService],
@@ -673,6 +748,12 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
 
     const params = new URLSearchParams();
     if (endpointId === "streamingSearch") { params.set("q", query.trim()); params.set("type", streamingType); params.set("page", dramaboxPage || "1"); }
+    if (endpointId === "streamingTrending") {
+      if (streamingRegion.trim()) params.set("region", streamingRegion.trim());
+      if (streamingTrendingType !== "all") params.set("type", streamingTrendingType);
+      if (streamingWindow !== "day") params.set("window", streamingWindow);
+      if (dramaboxPage && dramaboxPage !== "1") params.set("page", dramaboxPage);
+    }
     if (endpointId === "novelSearch") {
       if (query.trim()) params.set("q", query.trim());
       params.set("limit", limit);
@@ -736,12 +817,12 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
       params.set("q", query.trim());
       if (endpointId === "komikindoSearch") params.set("page", dramaboxPage || "1");
     }
-    if (endpointId !== "identity" && endpoint.service !== "Streaming" && endpoint.service !== "Downloader" && endpoint.service !== "Komiku" && endpoint.service !== "KomikIndo" && endpoint.service !== "Komikcast" && endpoint.service !== "Mangaku" && language.trim()) {
-      params.set("language", language.trim());
+    if (effectiveLanguage) {
+      params.set("language", effectiveLanguage);
     }
     const qs = params.toString();
     return qs ? `${path}?${qs}` : path;
-  }, [streamingId, streamingSeason, streamingEpisode, streamingType, endpoint, endpointId, slug, mydramaSlug, pinedramaSlug, dramaboxBookId, reelshortBookId, shortmaxSlug, goodshortSlug, netshortSlug, flickreelsSlug, episodeId, bookId, moonpageContentId, chapterId, appSeriesId, query, limit, offset, directoryPid, moonpagePid, dubbedOnly, dramaboxGenreId, dramaboxPage, shortmaxGenre, goodshortGenre, netshortGenre, flickreelsGenre, language, mediaUrl, komikuType, komikuGenre, komikuSlug, komikuChapterSlug, komikindoSlug, komikindoChapterSlug, komikcastSlug, komikcastChapter, mangakuLetter, mangakuGenre, mangakuSlug, mangakuChapter, mangatoonTagId, mangatoonContentId, mangatoonEpisodeId]);
+  }, [streamingId, streamingSeason, streamingEpisode, streamingType, streamingRegion, streamingTrendingType, streamingWindow, endpoint, endpointId, effectiveLanguage, slug, mydramaSlug, pinedramaSlug, dramaboxBookId, reelshortBookId, shortmaxSlug, goodshortSlug, netshortSlug, flickreelsSlug, episodeId, bookId, moonpageContentId, chapterId, appSeriesId, query, limit, offset, directoryPid, moonpagePid, dubbedOnly, dramaboxGenreId, dramaboxPage, shortmaxGenre, goodshortGenre, netshortGenre, flickreelsGenre, language, mediaUrl, komikuType, komikuGenre, komikuSlug, komikuChapterSlug, komikindoSlug, komikindoChapterSlug, komikcastSlug, komikcastChapter, mangakuLetter, mangakuGenre, mangakuSlug, mangakuChapter, mangatoonTagId, mangatoonContentId, mangatoonEpisodeId]);
 
   const curlCommand = useMemo(() => {
     const origin = typeof window !== "undefined" ? window.location.origin : "https://api.suraweb.tech";
@@ -1051,21 +1132,15 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
             </div>
             <p className="playground-hint">{endpoint.hint}</p>
 
-        {endpointId !== "identity" && endpoint.service !== "Streaming" && endpoint.service !== "Downloader" && endpoint.service !== "Komiku" && endpoint.service !== "KomikIndo" && endpoint.service !== "Komikcast" && endpoint.service !== "Mangaku" && (
+        {supportsLanguage && (
           <label className="playground-field">
             <span>Language</span>
-            <select value={language} onChange={(e) => setLanguage(e.target.value)}>
-              <option value="id">Indonesian (id)</option>
-              <option value="en">English (en)</option>
-              <option value="es">Spanish (es)</option>
-              <option value="pt">Portuguese (pt)</option>
-              <option value="ja">Japanese (ja)</option>
-              <option value="ko">Korean (ko)</option>
-              <option value="th">Thai (th)</option>
-              <option value="fr">French (fr)</option>
-              <option value="de">German (de)</option>
-              <option value="ar">Arabic (ar)</option>
-              <option value="zh">Chinese (zh)</option>
+            <select value={effectiveLanguage} onChange={(e) => setLanguage(e.target.value)}>
+              {supportedLanguages.map((code) => (
+                <option key={code} value={code}>
+                  {LANGUAGE_LABELS[code] ?? code}
+                </option>
+              ))}
             </select>
           </label>
         )}
@@ -1086,6 +1161,44 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
         {endpoint.service === "Streaming" && endpoint.path.includes("{season}") && <label className="playground-field"><span>Season</span><input value={streamingSeason} onChange={(e) => setStreamingSeason(e.target.value)} /></label>}
         {endpointId === "streamingEpisodeStream" && <label className="playground-field"><span>Episode</span><input value={streamingEpisode} onChange={(e) => setStreamingEpisode(e.target.value)} /></label>}
         {endpointId === "streamingSearch" && <label className="playground-field"><span>Type</span><select value={streamingType} onChange={(e) => setStreamingType(e.target.value)}><option value="multi">Movies and TV</option><option value="movie">Movie</option><option value="tv">TV</option></select></label>}
+        {endpointId === "streamingTrending" && (
+          <div className="playground-field-grid">
+            <label className="playground-field">
+              <span>Region</span>
+              <select value={streamingRegion} onChange={(e) => setStreamingRegion(e.target.value)}>
+                <option value="">Global (All Regions)</option>
+                <option value="ID">Indonesia (ID)</option>
+                <option value="US">United States (US)</option>
+                <option value="KR">South Korea (KR)</option>
+                <option value="JP">Japan (JP)</option>
+                <option value="GB">United Kingdom (GB)</option>
+                <option value="IN">India (IN)</option>
+                <option value="CN">China (CN)</option>
+                <option value="TH">Thailand (TH)</option>
+                <option value="MY">Malaysia (MY)</option>
+                <option value="PH">Philippines (PH)</option>
+                <option value="FR">France (FR)</option>
+                <option value="DE">Germany (DE)</option>
+                <option value="ES">Spain (ES)</option>
+              </select>
+            </label>
+            <label className="playground-field">
+              <span>Type</span>
+              <select value={streamingTrendingType} onChange={(e) => setStreamingTrendingType(e.target.value)}>
+                <option value="all">All (Movies &amp; TV)</option>
+                <option value="movie">Movie</option>
+                <option value="tv">TV</option>
+              </select>
+            </label>
+            <label className="playground-field">
+              <span>Window</span>
+              <select value={streamingWindow} onChange={(e) => setStreamingWindow(e.target.value)}>
+                <option value="day">Today</option>
+                <option value="week">This Week</option>
+              </select>
+            </label>
+          </div>
+        )}
         {(endpointId === "komikuLatest" || endpointId === "komikuPopular" || endpointId === "komikindoPopular" || endpointId === "komikcastLatest" || endpointId === "komikcastPopular") && (
           <div className="playground-field-grid">
             <label className="playground-field">

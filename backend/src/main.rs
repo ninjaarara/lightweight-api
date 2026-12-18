@@ -180,6 +180,7 @@ struct AppMetrics {
     duration: HistogramVec,
     in_flight: IntGauge,
     traffic: std::sync::Arc<TrafficStats>,
+    events_tx: tokio::sync::broadcast::Sender<()>,
 }
 
 impl AppMetrics {
@@ -212,12 +213,14 @@ impl AppMetrics {
         registry.register(Box::new(duration.clone()))?;
         registry.register(Box::new(in_flight.clone()))?;
         registry.register(Box::new(api_up))?;
+        let (events_tx, _) = tokio::sync::broadcast::channel(128);
         Ok(Self {
             registry,
             requests,
             duration,
             in_flight,
             traffic: std::sync::Arc::new(TrafficStats::new()),
+            events_tx,
         })
     }
 }
@@ -292,6 +295,13 @@ async fn track_http_metrics(
         .duration
         .with_label_values(&[&method, &route])
         .observe(started.elapsed().as_secs_f64());
+    let is_admin_read = method == "GET"
+        && (route.starts_with("/internal/") || route.starts_with("/api/v1/portal/admin/")
+            || route.starts_with("/api/v1/auth/") || route == "/api/v1/portal/users"
+            || route == "/api/v1/portal/keys" || matches!(route.as_str(), "/health" | "/ready" | "/metrics"));
+    if !is_admin_read {
+        let _ = metrics.events_tx.send(());
+    }
     response
 }
 
@@ -549,6 +559,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
     let database_url = env::var("DATABASE_URL")?;
     let admin_token = env::var("ADMIN_API_TOKEN")?;
+    if !env::var("APP_ENV").map(|v| v.eq_ignore_ascii_case("development")).unwrap_or(false)
+        && env::var("MEDIA_SIGN_KEY").map(|v| v.len() < 32).unwrap_or(true) {
+        return Err("MEDIA_SIGN_KEY must be at least 32 characters outside development".into());
+    }
     if admin_token.len() < 32 {
         return Err("ADMIN_API_TOKEN must be at least 32 characters".into());
     }
@@ -591,15 +605,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let portal_state = portal::PortalState {
         db: state.db.clone(),
         cookie_secure: state.cookie_secure,
-        limiter: portal::UsageLimiter::new(),
         disabled_services: portal::DisabledServices::new(),
     };
 
+    let cors_origins: Vec<axum::http::HeaderValue> = match env::var("PUBLIC_ORIGIN") {
+        Ok(origin) => vec![origin.parse()?],
+        Err(_) if env::var("APP_ENV").map(|v| v.eq_ignore_ascii_case("development")).unwrap_or(false) => vec![
+            "http://localhost:3000".parse()?, "http://localhost:3001".parse()?,
+        ],
+        Err(_) => Vec::new(),
+    };
     let cors = CorsLayer::new()
-        .allow_origin([
-            "http://localhost:3000".parse::<axum::http::HeaderValue>().unwrap(),
-            "http://localhost:3001".parse::<axum::http::HeaderValue>().unwrap(),
-        ])
+        .allow_origin(cors_origins)
         .allow_methods([
             axum::http::Method::GET,
             axum::http::Method::POST,
@@ -705,6 +722,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             get(resources::admin_monitoring),
         )
         .route(
+            "/internal/realtime",
+            get(admin_events_sse),
+        )
+        .route(
             "/internal/admin/v1/admin/host-metrics",
             get(resources::admin_host_metrics),
         )
@@ -786,6 +807,34 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tokio::try_join!(public_server, admin_server)?;
     signal_task.await?;
     Ok(())
+}
+
+async fn admin_events_sse(
+    State(state): State<AppState>,
+) -> axum::response::sse::Sse<
+    impl futures_util::Stream<Item = Result<axum::response::sse::Event, std::convert::Infallible>>,
+> {
+    let rx = state.metrics.events_tx.subscribe();
+    let stream = futures_util::stream::unfold(rx, |mut rx| async move {
+        loop {
+            match rx.recv().await {
+                Ok(()) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    return Some((
+                        Ok(axum::response::sse::Event::default()
+                            .event("sync")
+                            .data("1")),
+                        rx,
+                    ));
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
+            }
+        }
+    });
+    axum::response::sse::Sse::new(stream).keep_alive(
+        axum::response::sse::KeepAlive::new()
+            .interval(Duration::from_secs(15))
+            .text("ping"),
+    )
 }
 
 #[cfg(test)]

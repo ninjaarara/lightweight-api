@@ -32,6 +32,7 @@ export function expectedOrigin(request: NextRequest): string | undefined {
       return undefined;
     }
   }
+  if (process.env.NODE_ENV === "production") return undefined;
   try {
     const url = new URL(request.url);
     const proto = firstHeaderValue(request.headers.get("x-forwarded-proto")) ?? url.protocol.replace(/:$/, "");

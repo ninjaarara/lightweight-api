@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -408,27 +408,55 @@ export function AdminWorkspace() {
     [adminBffFetch, router]
   );
 
+  const [liveEnabled, setLiveEnabled] = useState(true);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string>("");
+  const syncInFlightRef = useRef(false);
+
   useEffect(() => {
-    void loadAll();
+    void loadAll().then(() => {
+      setLastSyncedAt(new Date().toLocaleTimeString([], { hour12: false }));
+    });
   }, [loadAll]);
 
-  // 10s live monitoring refresh
+  // Zero-delay realtime push via SSE (/api/admin/realtime)
   useEffect(() => {
-    if (!adminIdentity) return;
-    const t = window.setInterval(async () => {
+    if (!adminIdentity || !liveEnabled) return;
+
+    const runSync = async () => {
+      if (document.visibilityState !== "visible" || syncInFlightRef.current) return;
+      syncInFlightRef.current = true;
       try {
-        const [monRes, anRes] = await Promise.all([
-          adminBffFetch("monitoring"),
-          fetch("/api/v1/portal/admin/analytics", { credentials: "include", cache: "no-store" }),
-        ]);
-        if (monRes.ok) setMonitoring(await monRes.json());
-        if (anRes.ok) setAnalytics(await anRes.json());
+        await loadAll({ silent: true });
+        setLastSyncedAt(new Date().toLocaleTimeString([], { hour12: false }));
       } catch {
         /* ignore transient refresh failure */
+      } finally {
+        syncInFlightRef.current = false;
       }
-    }, 10_000);
-    return () => window.clearInterval(t);
-  }, [adminIdentity, adminBffFetch]);
+    };
+
+    let syncTimer: ReturnType<typeof setTimeout> | undefined;
+    const es = new EventSource("/api/admin/realtime");
+    es.addEventListener("sync", () => {
+      if (syncTimer) clearTimeout(syncTimer);
+      syncTimer = setTimeout(() => void runSync(), 300);
+    });
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void runSync();
+      }
+    };
+    window.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onVisibility);
+
+    return () => {
+      es.close();
+      if (syncTimer) clearTimeout(syncTimer);
+      window.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onVisibility);
+    };
+  }, [adminIdentity, liveEnabled, loadAll]);
 
   // Theme sync & Ctrl+K shortcut
   useEffect(() => {
@@ -555,6 +583,35 @@ export function AdminWorkspace() {
       } else {
         setError(data?.error ?? "Failed to revoke user sessions.");
       }
+    } finally {
+      setDrawerBusy(false);
+    }
+  }
+
+  async function handleDrawerDeleteUser() {
+    if (!selectedUser) return;
+    if (
+      !window.confirm(
+        `Permanently delete @${selectedUser.username} (${selectedUser.email}) and all their sessions & API keys? This cannot be undone.`
+      )
+    ) {
+      return;
+    }
+    setDrawerBusy(true);
+    try {
+      const res = await fetch(`/api/v1/portal/admin/users/${selectedUser.id}`, {
+        method: "DELETE",
+        credentials: "include",
+        headers: { "X-CSRF-Token": getPortalCsrf() },
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data?.error ?? "Failed to delete user account.");
+        return;
+      }
+      setNotice(`Deleted user @${selectedUser.username}.`);
+      setSelectedUserId(null);
+      await loadAll({ silent: true });
     } finally {
       setDrawerBusy(false);
     }
@@ -700,8 +757,12 @@ export function AdminWorkspace() {
   );
   const errorRatePct =
     totalStatusReqs > 0 ? ((err4xx5xx / totalStatusReqs) * 100).toFixed(2) : "0.00";
-  const p95Text =
-    monitoring?.latency.p95_ms != null ? `${Math.round(monitoring.latency.p95_ms)}ms` : "—";
+  const avgLatencyText =
+    monitoring?.latency.average_ms != null
+      ? monitoring.latency.average_ms < 10
+        ? `${monitoring.latency.average_ms.toFixed(1)}ms`
+        : `${Math.round(monitoring.latency.average_ms)}ms`
+      : "—";
   const disabledList = analytics?.disabled_services ?? [];
   const disabledSet = new Set(disabledList);
   const systemHealthy = overviewInfo?.database === "connected" && disabledList.length === 0;
@@ -718,11 +779,11 @@ export function AdminWorkspace() {
     (analytics?.top_services.length ?? 0) > 0
       ? analytics!.top_services.slice(0, 5)
       : [
+          { service: "Streaming", requests: 0, errors: 0 },
           { service: "DramaBox", requests: 0, errors: 0 },
           { service: "Melolo", requests: 0, errors: 0 },
           { service: "TikTok Downloader", requests: 0, errors: 0 },
           { service: "Komiku", requests: 0, errors: 0 },
-          { service: "ReelShort", requests: 0, errors: 0 },
         ];
   const maxOverviewSvc = Math.max(...overviewServices.map((s) => s.requests), 1);
 
@@ -899,7 +960,34 @@ export function AdminWorkspace() {
 
             <button
               type="button"
-              onClick={() => void loadAll({ silent: true })}
+              onClick={() => setLiveEnabled((v) => !v)}
+              title={liveEnabled ? "Pause realtime updates" : "Resume realtime updates"}
+              className={`hidden items-center gap-2 rounded-full border px-3 py-1.5 font-mono text-[11px] font-medium transition-colors sm:inline-flex ${
+                liveEnabled
+                  ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20"
+                  : "border-fd-border bg-fd-card text-fd-muted-foreground hover:text-fd-foreground"
+              }`}
+            >
+              <span className="relative flex h-2 w-2">
+                {liveEnabled && (
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                )}
+                <span
+                  className={`relative inline-flex h-2 w-2 rounded-full ${
+                    liveEnabled ? "bg-emerald-400" : "bg-fd-muted-foreground"
+                  }`}
+                />
+              </span>
+              {liveEnabled ? `LIVE${lastSyncedAt ? ` · ${lastSyncedAt}` : ""}` : "PAUSED"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                void loadAll({ silent: true }).then(() => {
+                  setLastSyncedAt(new Date().toLocaleTimeString([], { hour12: false }));
+                });
+              }}
               title="Refresh telemetry"
               className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-fd-border bg-fd-card text-fd-muted-foreground transition-colors hover:text-fd-foreground"
             >
@@ -1005,15 +1093,15 @@ export function AdminWorkspace() {
                   </div>
 
                   <div className="rounded-2xl border border-fd-border bg-fd-card p-5">
-                    <div className="text-xs text-fd-muted-foreground">p95 Latency</div>
+                    <div className="text-xs text-fd-muted-foreground">Latency</div>
                     <div className="mt-2 font-mono text-2xl font-bold tracking-tight text-fd-foreground">
-                      {p95Text}
+                      {avgLatencyText}
                     </div>
                     <div className="mt-3 flex items-center justify-between gap-2">
                       <span className="font-mono text-[11px] text-fd-muted-foreground">
-                        p50{" "}
-                        {monitoring?.latency.p50_ms != null
-                          ? `${Math.round(monitoring.latency.p50_ms)}ms`
+                        Server avg ·{" "}
+                        {monitoring?.latency.observations != null
+                          ? `${fmtCompact(monitoring.latency.observations)} req`
                           : "—"}
                       </span>
                       <MiniSparkline values={monitoring?.traffic?.visitors_hourly ?? []} />
@@ -1084,11 +1172,11 @@ export function AdminWorkspace() {
                         </button>
                       </div>
                       <div className="mt-5 space-y-4">
-                        {overviewServices.map((svc, idx) => {
+                        {overviewServices.map((svc) => {
                           const widthPct =
                             svc.requests > 0
                               ? Math.max(8, Math.round((svc.requests / maxOverviewSvc) * 100))
-                              : Math.max(18, 86 - idx * 15);
+                              : 0;
                           return (
                             <div key={svc.service}>
                               <div className="flex items-center justify-between text-xs">
@@ -1703,18 +1791,28 @@ export function AdminWorkspace() {
                   </button>
                 </div>
                 {selectedUser.id !== adminIdentity?.id && (
-                  <button
-                    type="button"
-                    disabled={drawerBusy}
-                    onClick={() => void handleDrawerToggleSuspend()}
-                    className={`h-10 w-full rounded-xl border text-xs font-semibold transition-colors disabled:opacity-50 ${
-                      selectedUser.status === "active"
-                        ? "border-red-500/40 bg-red-500/10 text-red-400 hover:bg-red-500/20"
-                        : "border-emerald-500/40 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20"
-                    }`}
-                  >
-                    {selectedUser.status === "active" ? "Suspend account" : "Reactivate account"}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      disabled={drawerBusy}
+                      onClick={() => void handleDrawerToggleSuspend()}
+                      className={`h-10 w-full rounded-xl border text-xs font-semibold transition-colors disabled:opacity-50 ${
+                        selectedUser.status === "active"
+                          ? "border-amber-500/40 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20"
+                          : "border-emerald-500/40 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20"
+                      }`}
+                    >
+                      {selectedUser.status === "active" ? "Suspend account" : "Reactivate account"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={drawerBusy}
+                      onClick={() => void handleDrawerDeleteUser()}
+                      className="h-10 w-full rounded-xl border border-red-500/40 bg-red-500/10 text-xs font-semibold text-red-400 transition-colors hover:bg-red-500/20 disabled:opacity-50"
+                    >
+                      Delete account
+                    </button>
+                  </>
                 )}
               </div>
             </aside>

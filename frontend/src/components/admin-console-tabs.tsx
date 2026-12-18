@@ -122,6 +122,10 @@ export const SERVICE_CATALOG_GROUPS: {
   items: { slug: string; label: string; category: string }[];
 }[] = [
   {
+    group: "Streaming Services (1)",
+    items: [{ slug: "streaming", label: "Streaming (Movies & TV)", category: "Streaming" }],
+  },
+  {
     group: "Short-Drama Services (9)",
     items: [
       { slug: "dramabox", label: "DramaBox", category: "Drama" },
@@ -138,7 +142,6 @@ export const SERVICE_CATALOG_GROUPS: {
   {
     group: "Komik & Manga Services (5)",
     items: [
-      { slug: "streaming", label: "Streaming", category: "Drama" },
       { slug: "komiku", label: "Komiku", category: "Komik" },
       { slug: "komikindo", label: "KomikIndo", category: "Komik" },
       { slug: "komikcast", label: "Komikcast", category: "Komik" },
@@ -450,21 +453,37 @@ export function ApiKeysTab({
     await onReload();
   }
 
-  async function updateGlobalKey(key: AdminGlobalKeyRow, action: "toggle" | "revoke") {
+  async function updateGlobalKey(key: AdminGlobalKeyRow, action: "toggle" | "revoke" | "delete") {
     if (action === "revoke" && !window.confirm(`Revoke key ${key.key_prefix}…?`)) return;
-    const res =
-      action === "revoke"
-        ? await adminFetch(`settings/api-keys/${encodeURIComponent(key.id)}`, { method: "DELETE" })
-        : await adminFetch(`settings/api-keys/${encodeURIComponent(key.id)}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ enabled: key.status !== "enabled" }),
-          });
-    if (!res.ok) {
-      onError("Failed to update API key.");
+    if (
+      action === "delete" &&
+      !window.confirm(`Permanently delete key ${key.key_prefix}…? This cannot be undone.`)
+    ) {
       return;
     }
-    onNotice(`Key ${key.key_prefix}… updated.`);
+    const res =
+      action === "delete"
+        ? await adminFetch(`settings/api-keys/${encodeURIComponent(key.id)}?permanent=true`, {
+            method: "DELETE",
+          })
+        : action === "revoke"
+          ? await adminFetch(`settings/api-keys/${encodeURIComponent(key.id)}`, {
+              method: "DELETE",
+            })
+          : await adminFetch(`settings/api-keys/${encodeURIComponent(key.id)}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ enabled: key.status !== "enabled" }),
+            });
+    if (!res.ok) {
+      onError(action === "delete" ? "Failed to delete API key." : "Failed to update API key.");
+      return;
+    }
+    onNotice(
+      action === "delete"
+        ? `Key ${key.key_prefix}… deleted.`
+        : `Key ${key.key_prefix}… updated.`
+    );
     await onReload();
   }
 
@@ -627,24 +646,33 @@ export function ApiKeysTab({
                   {k.last_used_at ? new Date(k.last_used_at).toLocaleString() : "Never"}
                 </td>
                 <td className="px-5 py-3.5 text-right">
-                  {k.status !== "revoked" && (
-                    <div className="inline-flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => void updateGlobalKey(k, "toggle")}
-                        className="rounded-lg border border-fd-border bg-fd-background px-2.5 py-1 text-[11px] font-medium text-fd-foreground hover:bg-fd-accent"
-                      >
-                        {k.status === "enabled" ? "Disable" : "Enable"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void updateGlobalKey(k, "revoke")}
-                        className="rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1 text-[11px] font-medium text-red-400 hover:bg-red-500/20"
-                      >
-                        Revoke
-                      </button>
-                    </div>
-                  )}
+                  <div className="inline-flex items-center gap-1.5">
+                    {k.status !== "revoked" && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void updateGlobalKey(k, "toggle")}
+                          className="rounded-lg border border-fd-border bg-fd-background px-2.5 py-1 text-[11px] font-medium text-fd-foreground hover:bg-fd-accent"
+                        >
+                          {k.status === "enabled" ? "Disable" : "Enable"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void updateGlobalKey(k, "revoke")}
+                          className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-400 hover:bg-amber-500/20"
+                        >
+                          Revoke
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void updateGlobalKey(k, "delete")}
+                      className="rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1 text-[11px] font-medium text-red-400 hover:bg-red-500/20"
+                    >
+                      Delete
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}
@@ -740,15 +768,30 @@ export function UsageAnalyticsTab({
             ) : (
               Object.entries(statusCounts)
                 .sort(([a], [b]) => a.localeCompare(b))
-                .map(([cls, count]) => (
-                  <div
-                    key={cls}
-                    className="flex items-center justify-between rounded-xl border border-fd-border bg-fd-background/60 px-3.5 py-2.5 font-mono text-xs"
-                  >
-                    <span className="font-bold text-fd-primary">{cls}</span>
-                    <span className="text-fd-foreground">{fmt(count)}</span>
-                  </div>
-                ))
+                .map(([cls, count]) => {
+                  const desc =
+                    cls === "2xx"
+                      ? "Success"
+                      : cls === "3xx"
+                        ? "Redirect"
+                        : cls === "4xx"
+                          ? "Client Error"
+                          : cls === "5xx"
+                            ? "Server Error"
+                            : "Other";
+                  return (
+                    <div
+                      key={cls}
+                      className="flex items-center justify-between rounded-xl border border-fd-border bg-fd-background/60 px-3.5 py-2.5 font-mono text-xs"
+                    >
+                      <span className="flex items-center gap-2">
+                        <span className="font-bold text-fd-primary">{cls}</span>
+                        <span className="text-[11px] text-fd-muted-foreground">{desc}</span>
+                      </span>
+                      <span className="text-fd-foreground">{fmt(count)}</span>
+                    </div>
+                  );
+                })
             )}
           </div>
         </div>

@@ -1066,6 +1066,7 @@ version = "0.1.0"
 dependencies = [
  "argon2",
  "axum",
+ "base64 0.22.1",
  "chardetng",
  "chrono",
  "encoding_rs",
@@ -1077,6 +1078,7 @@ dependencies = [
  "rar-reader",
  "regex",
  "reqwest",
+ "ring",
  "serde",
  "serde_json",
  "sha2",
