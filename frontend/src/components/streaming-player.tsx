@@ -47,7 +47,7 @@ export function StreamingPlayer({ sources, onSourceChange }: { sources: Streamin
   const [controlsVisible, setControlsVisible] = useState(true);
   const [seekBadge, setSeekBadge] = useState<{ side: "left" | "right"; label: string } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<"main" | "quality" | "subtitle">("main");
+  const [settingsTab, setSettingsTab] = useState<"main" | "source" | "quality" | "subtitle">("main");
 
   const stageRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -219,6 +219,22 @@ export function StreamingPlayer({ sources, onSourceChange }: { sources: Streamin
     revealControls();
   }
 
+  function selectSource(nextUrl: string) {
+    setSourceUrl(nextUrl);
+    setLevel("auto");
+    setLevels([]);
+    setSubtitleIndex("");
+    setError("");
+    setSubtitleError("");
+    setPlaying(false);
+    setCurrentTime(0);
+    setDuration(0);
+    setBuffered(0);
+    setPlaybackRate(1);
+    setSettingsOpen(false);
+    setSettingsTab("main");
+  }
+
   function handleVideoDoubleClick(event: MouseEvent<HTMLVideoElement>) {
     const rect = stageRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0) {
@@ -273,21 +289,7 @@ export function StreamingPlayer({ sources, onSourceChange }: { sources: Streamin
     <div className="ref-video-wrap streaming-player" tabIndex={0} onKeyDown={handleKeyDown}>
       <div className="streaming-player-controls">
         <label>Source
-          <select value={source.url} onChange={(event) => {
-            setSourceUrl(event.target.value);
-            setLevel("auto");
-            setLevels([]);
-            setSubtitleIndex("");
-            setError("");
-            setSubtitleError("");
-            setPlaying(false);
-            setCurrentTime(0);
-            setDuration(0);
-            setBuffered(0);
-            setPlaybackRate(1);
-            setSettingsOpen(false);
-            setSettingsTab("main");
-          }}>
+          <select value={source.url} onChange={(event) => selectSource(event.target.value)}>
             {sources.map((item, index) => <option value={item.url} key={`${item.url}-${index}`}>{item.provider || `Source ${index + 1}`}</option>)}
           </select>
         </label>
@@ -482,7 +484,7 @@ export function StreamingPlayer({ sources, onSourceChange }: { sources: Streamin
                   }}
                   aria-label="Player settings"
                   aria-expanded={settingsOpen}
-                  title="Pengaturan (Resolusi & Subtitle)"
+                  title="Pengaturan (Source, Resolusi & Subtitle)"
                 >
                   <Settings size={16} />
                 </button>
@@ -490,6 +492,12 @@ export function StreamingPlayer({ sources, onSourceChange }: { sources: Streamin
                   <div className="streaming-settings-menu" role="menu">
                     {settingsTab === "main" && (
                       <>
+                        <button type="button" className="streaming-menu-row" onClick={() => setSettingsTab("source")}>
+                          <span>Source</span>
+                          <span className="streaming-menu-val">
+                            {source.provider || `Source ${Math.max(1, sources.findIndex((i) => i.url === source.url) + 1)}`} ›
+                          </span>
+                        </button>
                         <button type="button" className="streaming-menu-row" onClick={() => setSettingsTab("quality")}>
                           <span>Quality</span>
                           <span className="streaming-menu-val">
@@ -506,6 +514,27 @@ export function StreamingPlayer({ sources, onSourceChange }: { sources: Streamin
                               : (source.subtitles[Number(subtitleIndex)]?.label || source.subtitles[Number(subtitleIndex)]?.language || "On")} ›
                           </span>
                         </button>
+                      </>
+                    )}
+                    {settingsTab === "source" && (
+                      <>
+                        <button type="button" className="streaming-menu-back" onClick={() => setSettingsTab("main")}>
+                          ‹ Source
+                        </button>
+                        {sources.map((item, index) => (
+                          <button
+                            key={`${item.url}-${index}`}
+                            type="button"
+                            className={`streaming-menu-opt${item.url === source.url ? " active" : ""}`}
+                            onClick={() => selectSource(item.url)}
+                          >
+                            <span className="streaming-menu-sublabel">
+                              {item.provider || `Source ${index + 1}`}
+                              {item.quality && item.quality !== "auto" ? ` · ${item.quality}` : ""}
+                            </span>
+                            {item.url === source.url && <Check size={14} />}
+                          </button>
+                        ))}
                       </>
                     )}
                     {settingsTab === "quality" && (
