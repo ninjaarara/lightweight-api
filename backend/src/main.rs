@@ -33,6 +33,7 @@ mod goodshort;
 mod komikcast;
 mod komikindo;
 mod komiku;
+mod streaming;
 mod mangaku;
 mod mangatoon;
 mod media;
@@ -638,6 +639,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .merge(flickreels::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
         .merge(downloader::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
         .merge(komiku::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
+        .merge(streaming::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
         .merge(komikindo::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
         .merge(komikcast::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))
         .merge(mangaku::router(admin_token.clone(), state.db.clone(), state.api_key_policy.clone()))

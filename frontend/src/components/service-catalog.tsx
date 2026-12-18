@@ -20,6 +20,7 @@ type ServiceCardItem = {
 };
 
 const CORE_SERVICES: ServiceCardItem[] = [
+  { mark: "ST", name: "Streaming", prefix: "/api/v1/streaming", category: "Drama", badgeLabel: "Movies & TV", description: "Search movies and TV series, browse seasons and retrieve streams.", formats: ["JSON", "HLS"], href: "/docs/services/streaming" },
   {
     mark: "DB",
     name: "DramaBox",

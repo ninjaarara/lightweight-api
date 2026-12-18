@@ -732,6 +732,7 @@ export function AdminWorkspace() {
     { label: "DramaBox", slug: "dramabox" },
     { label: "Melolo", slug: "melolo" },
     { label: "TikTok DL", slug: "downloader/tiktok" },
+    { label: "Streaming", slug: "streaming" },
     { label: "Komiku", slug: "komiku" },
     { label: "ReelShort", slug: "reelshort" },
     { label: "YouTube DL", slug: "downloader/youtube" },

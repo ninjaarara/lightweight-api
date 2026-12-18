@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Hls from "hls.js";
 import { CodeHighlight } from "./code-highlight";
+import { StreamingPlayer, type StreamingSource } from "./streaming-player";
 import { IconCheck, IconCopy, IconDownload, IconExternalLink, IconPlay, IconSliders, IconXCircle } from "./icons";
 
 export type ServiceGroup =
@@ -16,6 +17,7 @@ export type ServiceGroup =
   | "GoodShort"
   | "NetShort"
   | "FlickReels"
+  | "Streaming"
   | "Komiku"
   | "KomikIndo"
   | "Komikcast"
@@ -36,6 +38,7 @@ export type EndpointId =
   | "goodshortHome" | "goodshortGenres" | "goodshortCatalog" | "goodshortSearch" | "goodshortSeries" | "goodshortStream"
   | "netshortHome" | "netshortGenres" | "netshortCatalog" | "netshortSearch" | "netshortSeries" | "netshortStream"
   | "flickreelsHome" | "flickreelsGenres" | "flickreelsCatalog" | "flickreelsSearch" | "flickreelsSeries" | "flickreelsStream"
+  | "streamingSearch" | "streamingTrending" | "streamingMovie" | "streamingMovieStream" | "streamingTv" | "streamingSeason" | "streamingEpisodeStream" | "streamingSources"
   | "komikuLatest" | "komikuPopular" | "komikuGenres" | "komikuGenre" | "komikuSearch" | "komikuManga" | "komikuChapter"
   | "komikindoLatest" | "komikindoPopular" | "komikindoGenres" | "komikindoGenre" | "komikindoSearch" | "komikindoManga" | "komikindoChapter"
   | "komikcastLatest" | "komikcastPopular" | "komikcastSearch" | "komikcastManga" | "komikcastChapter"
@@ -65,6 +68,7 @@ export const SERVICE_GROUPS: ServiceGroup[] = [
   "GoodShort",
   "NetShort",
   "FlickReels",
+  "Streaming",
   "Komiku",
   "KomikIndo",
   "Komikcast",
@@ -74,6 +78,14 @@ export const SERVICE_GROUPS: ServiceGroup[] = [
 ];
 
 export const PLAYGROUND_ENDPOINTS: PlaygroundEndpoint[] = [
+  { id: "streamingSearch", service: "Streaming", label: "Search", method: "GET", path: "/api/v1/streaming/search", auth: true, format: "JSON", hint: "Movies and TV by TMDB ID." },
+  { id: "streamingTrending", service: "Streaming", label: "Trending", method: "GET", path: "/api/v1/streaming/trending", auth: true, format: "JSON", hint: "Movies and TV by TMDB ID." },
+  { id: "streamingMovie", service: "Streaming", label: "Movie detail", method: "GET", path: "/api/v1/streaming/movie/{id}", auth: true, format: "JSON", hint: "Movies and TV by TMDB ID." },
+  { id: "streamingMovieStream", service: "Streaming", label: "Movie streams", method: "GET", path: "/api/v1/streaming/movie/{id}/stream", auth: true, format: "JSON", hint: "Movies and TV by TMDB ID." },
+  { id: "streamingTv", service: "Streaming", label: "TV detail", method: "GET", path: "/api/v1/streaming/tv/{id}", auth: true, format: "JSON", hint: "Movies and TV by TMDB ID." },
+  { id: "streamingSeason", service: "Streaming", label: "Season episodes", method: "GET", path: "/api/v1/streaming/tv/{id}/season/{season}", auth: true, format: "JSON", hint: "Movies and TV by TMDB ID." },
+  { id: "streamingEpisodeStream", service: "Streaming", label: "Episode streams", method: "GET", path: "/api/v1/streaming/tv/{id}/season/{season}/episode/{episode}/stream", auth: true, format: "JSON", hint: "Movies and TV by TMDB ID." },
+  { id: "streamingSources", service: "Streaming", label: "Sources", method: "GET", path: "/api/v1/streaming/sources", auth: true, format: "JSON", hint: "Movies and TV by TMDB ID." },
   { id: "identity", service: "Platform", label: "API identity", method: "GET", path: "/api/v1", auth: false, format: "JSON", hint: "Public endpoint. Returns service name, package version and API version." },
 
   { id: "foryou", service: "Melolo", label: "For You", method: "GET", path: "/api/v1/melolo/foryou", auth: true, format: "JSON", hint: "Retrieve recommended For You dramas with cover, rating, genres and series_endpoint." },
@@ -385,6 +397,10 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
   const [language, setLanguage] = useState("id");
   const [dubbedOnly, setDubbedOnly] = useState(false);
   const [mediaUrl, setMediaUrl] = useState("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+  const [streamingId, setStreamingId] = useState("550");
+  const [streamingSeason, setStreamingSeason] = useState("1");
+  const [streamingEpisode, setStreamingEpisode] = useState("1");
+  const [streamingType, setStreamingType] = useState("multi");
   const [komikuType, setKomikuType] = useState("");
   const [komikuGenre, setKomikuGenre] = useState("action");
   const [komikuSlug, setKomikuSlug] = useState("komik-one-piece-indo");
@@ -405,6 +421,9 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
   const [result, setResult] = useState("");
   const [responseTab, setResponseTab] = useState<"preview" | "json" | "curl">("preview");
   const [copied, setCopied] = useState<"" | "json" | "curl" | "url">("");
+  const [streamingSources, setStreamingSources] = useState<StreamingSource[]>([]);
+  const [sourcesCollecting, setSourcesCollecting] = useState(false);
+  const activeStreamingUrl = useRef("");
   const [videoUrl, setVideoUrl] = useState("");
   const [hlsUrl, setHlsUrl] = useState("");
   const [hlsQualities, setHlsQualities] = useState<Record<string, string>>({});
@@ -428,6 +447,53 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
     (u.startsWith("https://") || u.startsWith("http://") || (u.startsWith("/") && !u.startsWith("//")));
 
   // Persist bearer token in sessionStorage so refreshes don't wipe it.
+  const normalizeStreamingSources = (items: unknown[]): StreamingSource[] => items.flatMap((item: unknown, index: number) => {
+                if (!item || typeof item !== "object") return [];
+                const source = item as Record<string, unknown>;
+                if (!isPlayableUrl(source.url) || typeof source.type !== "string") return [];
+                const subtitles = Array.isArray(source.subtitles) ? source.subtitles.flatMap((entry: unknown) => {
+                  if (!entry || typeof entry !== "object") return [];
+                  const subtitle = entry as Record<string, unknown>;
+                  if (!isPlayableUrl(subtitle.url) || typeof subtitle.language !== "string") return [];
+                  return [{ url: subtitle.url, language: subtitle.language, label: typeof subtitle.label === "string" ? subtitle.label : subtitle.language, releases: Array.isArray(subtitle.releases) ? subtitle.releases.filter((value: unknown): value is string => typeof value === "string") : [], fps: typeof subtitle.fps === "number" ? subtitle.fps : null, match: typeof subtitle.match === "string" ? subtitle.match : "unknown" }];
+                }) : [];
+                return [{ provider: typeof source.provider === "string" ? source.provider : `Source ${index + 1}`, type: source.type, url: source.url, quality: typeof source.quality === "string" ? source.quality : null, qualities: Array.isArray(source.qualities) ? source.qualities.filter((q: unknown) => q && typeof q === "object" && typeof (q as { label?: unknown }).label === "string") as StreamingSource["qualities"] : [], subtitles, subtitles_status: typeof source.subtitles_status === "string" ? source.subtitles_status : undefined }];
+              });
+  useEffect(() => {
+    if (!sourcesCollecting || !requestUrl) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    const poll = async () => {
+      try {
+        const headers = new Headers({ Accept: "application/json" });
+        if (token.trim()) headers.set("Authorization", `Bearer ${token.trim()}`);
+        const response = await fetch(requestUrl, { headers, cache: "no-store" });
+        const payload = await response.json();
+        if (cancelled) return;
+        if (!response.ok || !Array.isArray(payload?.data?.streams)) throw new Error("poll failed");
+        const incoming = normalizeStreamingSources(payload.data.streams);
+        setStreamingSources((previous) => {
+          const existing = new Map(previous.map((item) => [item.url, item]));
+          if (payload.data.sources_status === "collecting") {
+            return [...previous, ...incoming.filter((item) => !existing.has(item.url)).map((item, index) => ({ ...item, provider: `Source ${previous.length + index + 1}` }))];
+          }
+          const next = incoming;
+          const active = existing.get(activeStreamingUrl.current);
+          if (active && !next.some((item) => item.url === active.url)) next.unshift(active);
+          return next;
+
+        });
+        setResult(JSON.stringify(payload, null, 2));
+        if (payload.data.sources_status !== "collecting") { setSourcesCollecting(false); return; }
+      } catch { if (cancelled) return; }
+      timer = window.setTimeout(poll, 3000);
+    };
+    timer = window.setTimeout(poll, 3000);
+    return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
+  // normalizeStreamingSources uses only stable parsing helpers.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sourcesCollecting, requestUrl, token]);
+
   useEffect(() => {
     try {
       const saved = window.sessionStorage.getItem("lapi_playground_token");
@@ -550,6 +616,8 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
     if (endpoint.service === "Downloader" && endpointId !== "downloaderPlatforms") {
       return /^https?:\/\/.{4,2000}$/i.test(mediaUrl.trim());
     }
+    if (endpointId === "streamingSearch") return query.trim().length > 0 && query.trim().length <= 120;
+    if (endpoint.service === "Streaming" && endpoint.path.includes("{id}")) return /^[1-9][0-9]*$/.test(streamingId) && /^[0-9]+$/.test(streamingSeason) && /^[1-9][0-9]*$/.test(streamingEpisode);
     if (endpointId === "komikuSearch" || endpointId === "komikindoSearch" || endpointId === "komikcastSearch" || endpointId === "mangakuSearch" || endpointId === "mangatoonSearch") return query.trim().length > 0 && query.trim().length <= 120;
     if (endpointId === "komikuGenre" || endpointId === "komikindoGenre") return /^[a-z0-9-]{1,80}$/.test(komikuGenre.trim());
     if (endpointId === "komikuManga") return /^[A-Za-z0-9._-]{1,220}$/.test(komikuSlug.trim());
@@ -566,10 +634,11 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
     if (endpointId === "mangatoonComic") return /^[0-9]{1,32}$/.test(mangatoonContentId.trim());
     if (endpointId === "mangatoonEpisode") return /^[0-9]{1,32}$/.test(mangatoonContentId.trim()) && /^[0-9]{1,32}$/.test(mangatoonEpisodeId.trim());
     return true;
-  }, [endpoint.service, endpointId, slug, episodeId, bookId, directoryPid, moonpageContentId, moonpagePid, chapterId, appSeriesId, mydramaSlug, pinedramaSlug, dramaboxBookId, reelshortBookId, shortmaxSlug, goodshortSlug, netshortSlug, flickreelsSlug, query, limit, offset, mediaUrl, komikuGenre, komikuSlug, komikuChapterSlug, komikindoSlug, komikindoChapterSlug, komikcastSlug, komikcastChapter, mangakuLetter, mangakuGenre, mangakuSlug, mangakuChapter, mangatoonTagId, mangatoonContentId, mangatoonEpisodeId]);
+  }, [streamingId, streamingSeason, streamingEpisode, endpoint.path, endpoint.service, endpointId, slug, episodeId, bookId, directoryPid, moonpageContentId, moonpagePid, chapterId, appSeriesId, mydramaSlug, pinedramaSlug, dramaboxBookId, reelshortBookId, shortmaxSlug, goodshortSlug, netshortSlug, flickreelsSlug, query, limit, offset, mediaUrl, komikuGenre, komikuSlug, komikuChapterSlug, komikindoSlug, komikindoChapterSlug, komikcastSlug, komikcastChapter, mangakuLetter, mangakuGenre, mangakuSlug, mangakuChapter, mangatoonTagId, mangatoonContentId, mangatoonEpisodeId]);
 
   const builtUrl = useMemo(() => {
     let path = endpoint.path;
+    if (endpoint.service === "Streaming") path = path.replace("{id}", streamingId).replace("{season}", streamingSeason).replace("{episode}", streamingEpisode);
     if (endpointId === "series" || endpointId === "stream") path = path.replace("{slug}", encodeURIComponent(slug.trim()));
     if (endpointId === "mydramaSeries" || endpointId === "mydramaStream") path = path.replace("{slug}", encodeURIComponent(mydramaSlug.trim()));
     if (endpointId === "pinedramaSeries" || endpointId === "pinedramaStream") path = path.replace("{slug}", encodeURIComponent(pinedramaSlug.trim()));
@@ -603,6 +672,7 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
     if (endpointId === "mangatoonEpisode") path = path.replace("{episode_id}", encodeURIComponent(mangatoonEpisodeId.trim()));
 
     const params = new URLSearchParams();
+    if (endpointId === "streamingSearch") { params.set("q", query.trim()); params.set("type", streamingType); params.set("page", dramaboxPage || "1"); }
     if (endpointId === "novelSearch") {
       if (query.trim()) params.set("q", query.trim());
       params.set("limit", limit);
@@ -671,7 +741,7 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
     }
     const qs = params.toString();
     return qs ? `${path}?${qs}` : path;
-  }, [endpoint, endpointId, slug, mydramaSlug, pinedramaSlug, dramaboxBookId, reelshortBookId, shortmaxSlug, goodshortSlug, netshortSlug, flickreelsSlug, episodeId, bookId, moonpageContentId, chapterId, appSeriesId, query, limit, offset, directoryPid, moonpagePid, dubbedOnly, dramaboxGenreId, dramaboxPage, shortmaxGenre, goodshortGenre, netshortGenre, flickreelsGenre, language, mediaUrl, komikuType, komikuGenre, komikuSlug, komikuChapterSlug, komikindoSlug, komikindoChapterSlug, komikcastSlug, komikcastChapter, mangakuLetter, mangakuGenre, mangakuSlug, mangakuChapter, mangatoonTagId, mangatoonContentId, mangatoonEpisodeId]);
+  }, [streamingId, streamingSeason, streamingEpisode, streamingType, endpoint, endpointId, slug, mydramaSlug, pinedramaSlug, dramaboxBookId, reelshortBookId, shortmaxSlug, goodshortSlug, netshortSlug, flickreelsSlug, episodeId, bookId, moonpageContentId, chapterId, appSeriesId, query, limit, offset, directoryPid, moonpagePid, dubbedOnly, dramaboxGenreId, dramaboxPage, shortmaxGenre, goodshortGenre, netshortGenre, flickreelsGenre, language, mediaUrl, komikuType, komikuGenre, komikuSlug, komikuChapterSlug, komikindoSlug, komikindoChapterSlug, komikcastSlug, komikcastChapter, mangakuLetter, mangakuGenre, mangakuSlug, mangakuChapter, mangatoonTagId, mangatoonContentId, mangatoonEpisodeId]);
 
   const curlCommand = useMemo(() => {
     const origin = typeof window !== "undefined" ? window.location.origin : "https://api.suraweb.tech";
@@ -697,6 +767,8 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
     setLoading(false);
     if (videoUrl.startsWith("blob:")) URL.revokeObjectURL(videoUrl);
     setVideoUrl("");
+    setStreamingSources([]);
+    setSourcesCollecting(false);
     setHlsUrl("");
     setIframeUrl("");
     setHlsQualities({});
@@ -746,6 +818,8 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
     setResult("");
     if (videoUrl.startsWith("blob:")) URL.revokeObjectURL(videoUrl);
     if (videoUrl) setVideoUrl("");
+    setStreamingSources([]);
+    setSourcesCollecting(false);
     setHlsUrl("");
     setHlsQualities({});
     setActiveQuality("");
@@ -761,7 +835,8 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
     const controller = new AbortController();
     abortRef.current = controller;
     const isLongRunning = endpointId === "stream" || endpointId === "directory" || endpointId === "bookChapters" || endpointId === "bookChapter";
-    const timeoutMs = isLongRunning ? 120000 : 25000;
+    const isStreamingSearch = endpointId === "streamingMovieStream" || endpointId === "streamingEpisodeStream";
+    const timeoutMs = isStreamingSearch ? 200000 : isLongRunning ? 120000 : 25000;
     const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
     try {
       const headers = new Headers({ Accept: endpointId === "stream" ? "video/mp4, */*" : "application/json" });
@@ -779,10 +854,14 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
       } else {
         const body = await response.text();
         setResponseBytes(new Blob([body]).size);
-        const clipped = body.length > 65536 ? `${body.slice(0, 65536)}\n\n… Response preview truncated at 64 KB.` : body;
         try {
           const parsed = JSON.parse(body);
           if (response.ok) {
+            if ((endpointId === "streamingMovieStream" || endpointId === "streamingEpisodeStream") && Array.isArray(parsed?.data?.streams)) {
+              const sources = normalizeStreamingSources(parsed.data.streams);
+              setSourcesCollecting(parsed.data.sources_status === "collecting");
+              setStreamingSources(sources);
+            }
             // 1. Direct HLS field (MyDrama, ReelShort, ShortMax, GoodShort, FlickReels, etc.)
             if (isPlayableUrl(parsed?.hls_url)) {
               setHlsUrl(parsed.hls_url);
@@ -901,9 +980,9 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
             const visualItems = extractCatalogPreview(parsed);
             if (visualItems.length > 0) setCatalogItems(visualItems);
           }
-          setResult(JSON.stringify(parsed, null, 2).slice(0, 65536));
+          setResult(JSON.stringify(parsed, null, 2));
         } catch {
-          setResult(clipped || "(empty response)");
+          setResult(body || "(empty response)");
         }
       }
     } catch (cause) {
@@ -1003,6 +1082,10 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
           </label>
         )}
 
+        {endpoint.service === "Streaming" && endpoint.path.includes("{id}") && <label className="playground-field"><span>TMDB ID</span><input value={streamingId} onChange={(e) => setStreamingId(e.target.value)} /></label>}
+        {endpoint.service === "Streaming" && endpoint.path.includes("{season}") && <label className="playground-field"><span>Season</span><input value={streamingSeason} onChange={(e) => setStreamingSeason(e.target.value)} /></label>}
+        {endpointId === "streamingEpisodeStream" && <label className="playground-field"><span>Episode</span><input value={streamingEpisode} onChange={(e) => setStreamingEpisode(e.target.value)} /></label>}
+        {endpointId === "streamingSearch" && <label className="playground-field"><span>Type</span><select value={streamingType} onChange={(e) => setStreamingType(e.target.value)}><option value="multi">Movies and TV</option><option value="movie">Movie</option><option value="tv">TV</option></select></label>}
         {(endpointId === "komikuLatest" || endpointId === "komikuPopular" || endpointId === "komikindoPopular" || endpointId === "komikcastLatest" || endpointId === "komikcastPopular") && (
           <div className="playground-field-grid">
             <label className="playground-field">
@@ -1081,7 +1164,7 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
           </div>
         )}
 
-        {(endpointId === "search" || endpointId === "komikuSearch" || endpointId === "komikindoSearch" || endpointId === "komikcastSearch" || endpointId === "mangakuSearch" || endpointId === "mangatoonSearch" || endpointId === "novelSearch" || endpointId === "dramaboxSearch" || endpointId === "reelshortSearch" || endpointId === "shortmaxSearch" || endpointId === "goodshortSearch" || endpointId === "netshortSearch" || endpointId === "flickreelsSearch" || endpointId === "mydramaSearch" || endpointId === "pinedramaSearch" || endpointId === "catalog" || endpointId === "mydramaCatalog" || endpointId === "pinedramaCatalog") && (
+        {(endpointId === "search" || endpointId === "streamingSearch" || endpointId === "komikuSearch" || endpointId === "komikindoSearch" || endpointId === "komikcastSearch" || endpointId === "mangakuSearch" || endpointId === "mangatoonSearch" || endpointId === "novelSearch" || endpointId === "dramaboxSearch" || endpointId === "reelshortSearch" || endpointId === "shortmaxSearch" || endpointId === "goodshortSearch" || endpointId === "netshortSearch" || endpointId === "flickreelsSearch" || endpointId === "mydramaSearch" || endpointId === "pinedramaSearch" || endpointId === "catalog" || endpointId === "mydramaCatalog" || endpointId === "pinedramaCatalog") && (
           <label className="playground-field">
             <span>{endpointId === "novelSearch" ? "Novel search query (q, optional)" : (endpointId === "catalog" || endpointId === "mydramaCatalog" || endpointId === "pinedramaCatalog") ? "Slug filter (q, optional)" : "Search query (q)"}</span>
             <input value={query} onChange={(e) => setQuery(e.target.value)} maxLength={120} placeholder="Enter search term" />
@@ -1266,6 +1349,9 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
                   <div className="playground-error" role="alert">{playerError}</div>
                 )}
 
+                {responseTab === "preview" && sourcesCollecting && <p className="streaming-player-message">Mencari source tambahan di latar belakang…</p>}
+                {responseTab === "preview" && streamingSources.length > 0 && <StreamingPlayer sources={streamingSources} onSourceChange={(url) => { activeStreamingUrl.current = url; }} />}
+
                 {responseTab === "preview" && videoUrl && (
                   <div className="ref-video-wrap">
                     <video
@@ -1410,7 +1496,7 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
                 )}
 
                 {result ? (
-                  (responseTab === "json" || (!videoUrl && !hlsUrl && comicImages.length === 0 && downloadLinks.length === 0 && catalogItems.length === 0)) && (
+                  (responseTab === "json" || (!videoUrl && !hlsUrl && streamingSources.length === 0 && comicImages.length === 0 && downloadLinks.length === 0 && catalogItems.length === 0)) && (
                     <CodeHighlight code={result} language="json" maxHeight={responseTab === "json" ? "520px" : "420px"} />
                   )
                 ) : !loading && !error && (

@@ -138,6 +138,7 @@ export const SERVICE_CATALOG_GROUPS: {
   {
     group: "Komik & Manga Services (5)",
     items: [
+      { slug: "streaming", label: "Streaming", category: "Drama" },
       { slug: "komiku", label: "Komiku", category: "Komik" },
       { slug: "komikindo", label: "KomikIndo", category: "Komik" },
       { slug: "komikcast", label: "Komikcast", category: "Komik" },

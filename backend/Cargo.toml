@@ -13,7 +13,7 @@ sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-r
 uuid = { version = "1", features = ["v4", "serde"] }
 http-body-util = "0.1"
 http = "1"
-tower-http = { version = "0.6", features = ["trace", "limit", "cors"] }
+tower-http = { version = "0.6", features = ["trace", "limit", "cors", "compression-gzip"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
 subtle = "2"
@@ -26,3 +26,10 @@ sha2 = "0.10"
 prometheus = "0.13"
 urlencoding = "2"
 regex = "1"
+
+encoding_rs = "0.8"
+futures-util = "0.3"
+
+zip = { version = "2", default-features = false, features = ["deflate"] }
+chardetng = "0.1"
+rar-reader = "0.1.0"

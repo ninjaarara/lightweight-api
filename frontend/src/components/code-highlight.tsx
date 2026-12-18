@@ -74,6 +74,9 @@ export function CodeHighlight({
   maxHeight?: string;
 }) {
   const rendered = useMemo(() => {
+    // A large response can create hundreds of thousands of React elements.
+    // Rendering it as plain text preserves the complete response and stays responsive.
+    if (code.length > 100_000) return code;
     if (language === "curl") return highlightCurl(code);
     if (language === "js" || language === "python") return highlightGeneric(code);
     const trimmed = code.trimStart();

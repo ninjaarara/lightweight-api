@@ -16,6 +16,7 @@ const SEARCH_DOCS = [
   { id: "flickreels", url: "/docs/services/flickreels", content: "FlickReels API — Trending short dramas and HLS streams" },
   { id: "mydrama", url: "/docs/services/mydrama", content: "MyDrama API — Populer, Eksklusif, HLS and 22-language VTT subtitles" },
   { id: "pinedrama", url: "/docs/services/pinedrama", content: "PineDrama API — 440+ short dramas and MP4 previews" },
+  { id: "streaming", url: "/docs/services/streaming", content: "Streaming API — movie and TV search, metadata, seasons and playback" },
   { id: "komiku", url: "/docs/services/komiku", content: "Komiku API — Indonesian Manga, Manhwa, Manhua, 30 genres, and chapter images" },
   { id: "komikindo", url: "/docs/services/komikindo", content: "KomikIndo API — 40 latest comics, ratings, 28 genres, and chapter images" },
   { id: "komikcast", url: "/docs/services/komikcast", content: "Komikcast API — Fast JSON search and chapter images" },

@@ -29,6 +29,7 @@ const STATIC_ENTRIES: SearchEntry[] = [
   { id: "s-flickreels", group: "Services", title: "FlickReels API", subtitle: "Trending short dramas with HLS streams", href: "/docs/services/flickreels/", badge: "Drama" },
   { id: "s-mydrama", group: "Services", title: "MyDrama API", subtitle: "Localized short dramas with HLS & VTT subtitles", href: "/docs/services/mydrama/", badge: "Drama" },
   { id: "s-pinedrama", group: "Services", title: "PineDrama API", subtitle: "440+ short dramas with public MP4 previews", href: "/docs/services/pinedrama/", badge: "Drama" },
+  { id: "s-streaming", group: "Services", title: "Streaming API", subtitle: "Movies and TV series", href: "/docs/services/streaming/", badge: "Streaming" },
   { id: "s-komiku", group: "Services", title: "Komiku API", subtitle: "Indonesian Manga, Manhwa & Manhua + chapter images", href: "/docs/services/komiku/", badge: "Comics" },
   { id: "s-komikindo", group: "Services", title: "KomikIndo API", subtitle: "40+ latest comics, ratings & chapter images", href: "/docs/services/komikindo/", badge: "Comics" },
   { id: "s-komikcast", group: "Services", title: "Komikcast API", subtitle: "Fast JSON search & CDN chapter images", href: "/docs/services/komikcast/", badge: "Comics" },

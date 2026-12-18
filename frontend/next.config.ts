@@ -5,6 +5,7 @@ const apiPublicUrl = (process.env.API_PUBLIC_URL ?? "http://127.0.0.1:8080").rep
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   compress: true,
+  experimental: { proxyTimeout: 180000 },
   async rewrites() {
     // Behind Nginx in production, /api/v1/* is routed directly to Rust (:8080).
     // These rewrites let local `next dev` / `next start` forward public API

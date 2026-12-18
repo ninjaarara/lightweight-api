@@ -44,6 +44,7 @@ export const docsTree: PageTree.Root = {
       name: "Komik (5)",
       defaultOpen: false,
       children: [
+        { type: "page", name: "Streaming API", url: "/docs/services/streaming" },
         { type: "page", name: "Komiku API", url: "/docs/services/komiku" },
         { type: "page", name: "KomikIndo API", url: "/docs/services/komikindo" },
         { type: "page", name: "Komikcast API", url: "/docs/services/komikcast" },
