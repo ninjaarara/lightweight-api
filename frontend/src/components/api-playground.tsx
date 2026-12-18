@@ -736,7 +736,7 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
       params.set("q", query.trim());
       if (endpointId === "komikindoSearch") params.set("page", dramaboxPage || "1");
     }
-    if (endpointId !== "identity" && endpoint.service !== "Downloader" && endpoint.service !== "Komiku" && endpoint.service !== "KomikIndo" && endpoint.service !== "Komikcast" && endpoint.service !== "Mangaku" && language.trim()) {
+    if (endpointId !== "identity" && endpoint.service !== "Streaming" && endpoint.service !== "Downloader" && endpoint.service !== "Komiku" && endpoint.service !== "KomikIndo" && endpoint.service !== "Komikcast" && endpoint.service !== "Mangaku" && language.trim()) {
       params.set("language", language.trim());
     }
     const qs = params.toString();
@@ -1051,7 +1051,7 @@ export function ApiPlayground({ selectedEndpointId, onSelectEndpointId }: ApiPla
             </div>
             <p className="playground-hint">{endpoint.hint}</p>
 
-        {endpointId !== "identity" && endpoint.service !== "Downloader" && endpoint.service !== "Komiku" && endpoint.service !== "KomikIndo" && endpoint.service !== "Komikcast" && endpoint.service !== "Mangaku" && (
+        {endpointId !== "identity" && endpoint.service !== "Streaming" && endpoint.service !== "Downloader" && endpoint.service !== "Komiku" && endpoint.service !== "KomikIndo" && endpoint.service !== "Komikcast" && endpoint.service !== "Mangaku" && (
           <label className="playground-field">
             <span>Language</span>
             <select value={language} onChange={(e) => setLanguage(e.target.value)}>
